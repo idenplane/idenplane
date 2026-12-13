@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import {
@@ -357,21 +357,28 @@ describe('Bug Reproduction Tests (e2e)', () => {
   // GitHub Issue: #584
   // ═══════════════════════════════════════════════════════════════
 
-  describe('BUG #3: Silent logout failure without warning logs', () => {
-    it('should log warnings when id_token_hint is invalid — BUG: silently fails', async () => {
-      const invalidToken = 'not-a-valid-jwt';
-
-      const res = await request(app.getHttpServer())
-        .post(`/realms/${REALM_NAME}/protocol/openid-connect/logout`)
-        .send({
-          id_token_hint: invalidToken,
-          post_logout_redirect_uri: 'http://localhost:3000',
-        });
-
-      // BUG: Invalid token causes silent failure - no warning logged
-      // Client thinks logout succeeded when it actually didn't
-      // The error is caught and swallowed silently
-      expect(res.status).toBe(204);
+  describe('Invalid RP-initiated logout hints', () => {
+    it('warns and returns the browser to sign-in when the hint cannot identify the client', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      try {
+        await request(app.getHttpServer())
+          .post(`/realms/${REALM_NAME}/protocol/openid-connect/logout`)
+          .type('form')
+          .send({
+            id_token_hint: 'not-a-valid-jwt',
+            post_logout_redirect_uri: 'http://localhost:3000',
+          })
+          .expect(
+            'Location',
+            `/realms/${REALM_NAME}/login?error=msgLogoutReturnFailed`,
+          )
+          .expect(302);
+        expect(warn).toHaveBeenCalledWith(
+          'logoutByIdToken failed: invalid ID token hint',
+        );
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 

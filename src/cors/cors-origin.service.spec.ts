@@ -64,6 +64,18 @@ describe('CorsOriginService', () => {
 
   afterEach(() => jest.useRealTimers());
 
+  it('matches a legacy origin with a trailing slash in the CORS cache', async () => {
+    await build([['https://app.example.com/', 'https://app.example.com/path']]);
+    await service.preloadCache();
+
+    expect(service.getCachedOrigins()?.has('https://app.example.com')).toBe(
+      true,
+    );
+    expect(
+      service.getCachedOrigins()?.has('https://app.example.com/path'),
+    ).toBe(false);
+  });
+
   describe('loading', () => {
     beforeEach(() =>
       build([['https://app.example.com', 'https://admin.example.com']]),

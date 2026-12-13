@@ -46,7 +46,7 @@ func main() {
 		ServerURL:  "https://auth.example.com",
 		Realm:      "my-realm",
 		ClientID:   "my-app",
-		AdminToken: "eyJ...", // service-account token with the realm-management role
+		AdminAPIKey: "iak_...", // scoped admin API key
 	})
 
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func main() {
 
 `NewClientWithDefaults(serverURL, realm, clientID)` is a shorthand for the common case where you don't need to override `Scopes`, `HTTPClient`, `DiscoveryTTL`, or `HTTPTimeout`.
 
-`ServerURL` must be `https://` unless the host is a loopback address (`localhost`, `127.0.0.1`, `::1`) or `Config.AllowInsecureHTTP` is explicitly set — plaintext HTTP would otherwise send `AdminToken` over the wire unencrypted.
+`ServerURL` must be `https://` unless the host is a loopback address (`localhost`, `127.0.0.1`, `::1`) or `Config.AllowInsecureHTTP` is explicitly set — plaintext HTTP would otherwise expose admin credentials.
 
 ---
 
@@ -215,7 +215,7 @@ default:
 
 ## Auth
 
-Every admin-API call (`Users`, `Roles`, `Groups`) is authenticated with `Config.AdminToken`, sent as `Authorization: Bearer <token>`. Typically this is obtained via the OAuth 2.0 client-credentials flow against a service account that holds the `realm-management` role. If `AdminToken` is empty, the `Authorization` header is simply omitted — useful for discovery-only usage.
+Use a scoped admin API key for `Users`, `Roles` and `Groups` calls. Set `Config.AdminAPIKey` to send it in `x-admin-api-key`. The server's `ADMIN_API_KEY` also works in that header. For an interactive admin session, set `Config.AdminToken` to the admin JWT returned by `POST /admin/auth/login`. The SDK sends it as a Bearer token when no API key is configured. Public OIDC discovery needs neither credential.
 
 ---
 

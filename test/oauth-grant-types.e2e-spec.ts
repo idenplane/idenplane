@@ -574,37 +574,45 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
     });
 
     it('should reject reuse of a consumed refresh_token', async () => {
-      // Obtain initial tokens
-      const tokenRes = {
-        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
-      };
+      const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+      const previous = process.env[key];
+      process.env[key] = '0';
+      try {
+        // Obtain initial tokens
+        const tokenRes = {
+          body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+        };
 
-      const oldRefreshToken = tokenRes.body.refresh_token;
+        const oldRefreshToken = tokenRes.body.refresh_token;
 
-      // First refresh — consumes old token and rotates
-      await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'refresh_token',
-          refresh_token: oldRefreshToken,
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-        })
-        .expect(200);
+        // First refresh — consumes old token and rotates
+        await request(app.getHttpServer())
+          .post(TOKEN_URL)
+          .type('form')
+          .send({
+            grant_type: 'refresh_token',
+            refresh_token: oldRefreshToken,
+            client_id: 'test-client',
+            client_secret: 'test-client-secret',
+          })
+          .expect(200);
 
-      // Second refresh with the old (now consumed) token — must fail
-      const replayRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'refresh_token',
-          refresh_token: oldRefreshToken,
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-        });
+        // Second refresh with the old (now consumed) token — must fail
+        const replayRes = await request(app.getHttpServer())
+          .post(TOKEN_URL)
+          .type('form')
+          .send({
+            grant_type: 'refresh_token',
+            refresh_token: oldRefreshToken,
+            client_id: 'test-client',
+            client_secret: 'test-client-secret',
+          });
 
-      expect([400, 401]).toContain(replayRes.status);
+        expect([400, 401]).toContain(replayRes.status);
+      } finally {
+        if (previous === undefined) delete process.env[key];
+        else process.env[key] = previous;
+      }
     });
   });
 });

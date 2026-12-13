@@ -4,6 +4,8 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import java.util.Collections
+import java.util.concurrent.TimeUnit
 
 /**
  * A minimal real HTTP server (via [MockWebServer]) serving OIDC discovery, token, userinfo, and
@@ -20,6 +22,7 @@ class TestOidcServer(val realm: String = "test-realm") : AutoCloseable {
     val baseUrl: String
 
     @Volatile var tokenStatus: Int = 200
+    @Volatile var tokenBodyDelayMs: Long = 0
     @Volatile var tokenBody: String =
         """{"access_token":"at-1","token_type":"Bearer","expires_in":300}"""
 
@@ -28,7 +31,7 @@ class TestOidcServer(val realm: String = "test-realm") : AutoCloseable {
 
     @Volatile var discoveryHitCount: Int = 0
         private set
-    val tokenRequestBodies = mutableListOf<String>()
+    val tokenRequestBodies = Collections.synchronizedList(mutableListOf<String>())
     var lastUserInfoAuthHeader: String? = null
         private set
 
@@ -44,7 +47,7 @@ class TestOidcServer(val realm: String = "test-realm") : AutoCloseable {
                     }
                     "$prefix/protocol/openid-connect/token" -> {
                         tokenRequestBodies.add(request.body.readUtf8())
-                        jsonResponse(tokenStatus, tokenBody)
+                        jsonResponse(tokenStatus, tokenBody).setBodyDelay(tokenBodyDelayMs, TimeUnit.MILLISECONDS)
                     }
                     "$prefix/protocol/openid-connect/userinfo" -> {
                         lastUserInfoAuthHeader = request.getHeader("Authorization")

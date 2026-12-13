@@ -6,7 +6,7 @@ import { pathSegment } from '../schemas.js';
 const RealmSchema = z.object({
   id: z.string(),
   name: z.string(),
-  displayName: z.string().optional(),
+  displayName: z.string().nullable(),
   enabled: z.boolean().optional(),
   createdAt: z.string().optional(),
 });
@@ -56,7 +56,7 @@ export function registerRealmTools(gate: ToolGate, client: IdenplaneClient): voi
     },
   );
 
-  gate.needs('realms:write').registerTool(
+  gate.needsAllRealms('realms:write').registerTool(
     'create_realm',
     {
       description:

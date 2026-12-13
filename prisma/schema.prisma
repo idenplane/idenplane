@@ -868,6 +868,8 @@ model RefreshToken {
   tokenHash  String  @unique @map("token_hash")
   scope      String?
   revoked    Boolean @default(false)
+  /// Set only by rotation, to limit acceptance of a retry of this token.
+  rotatedAt  DateTime? @map("rotated_at")
   isOffline  Boolean @default(false) @map("is_offline")
   /// The client that was granted this refresh token (security fix #456).
   /// Nullable for backwards compatibility with tokens created before this migration.

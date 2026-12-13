@@ -55,6 +55,15 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
+    it('advertises the response modes supported by the authorization endpoint', async () => {
+      const result = await controller.discovery(realm);
+      expect(result.response_modes_supported).toEqual([
+        'query',
+        'fragment',
+        'form_post',
+      ]);
+    });
+
     it('advertises PAR and signed request objects', async () => {
       const result = await controller.discovery(realm);
 

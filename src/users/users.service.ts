@@ -21,6 +21,7 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import type { Realm } from '@prisma/client';
 import { SessionsService } from '../sessions/sessions.service.js';
+import { revokeRefreshToken } from '../sessions/revoke-refresh-token.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import { compositeAncestorIds } from '../roles/effective-roles.js';
 import { parseAttributeQuery } from './user-search.js';
@@ -608,10 +609,7 @@ export class UsersService {
     if (!token) {
       throw new NotFoundException('Offline session not found');
     }
-    await this.prisma.refreshToken.update({
-      where: { id: tokenId },
-      data: { revoked: true },
-    });
+    await revokeRefreshToken(this.prisma, token);
   }
 
   /**

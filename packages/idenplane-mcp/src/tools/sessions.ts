@@ -5,12 +5,13 @@ import { pathSegment } from '../schemas.js';
 
 const SessionSchema = z.object({
   id: z.string(),
-  userId: z.string().optional(),
-  username: z.string().optional(),
-  clientId: z.string().optional(),
-  ipAddress: z.string().optional(),
-  start: z.number().optional(),
-  lastAccess: z.number().optional(),
+  type: z.enum(['oauth', 'sso']),
+  userId: z.string(),
+  username: z.string(),
+  ipAddress: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
 });
 
 /** An active login session, inferred from {@link SessionSchema}. */

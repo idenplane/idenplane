@@ -21,9 +21,33 @@ The Idenplane iOS SDK provides native Swift bindings for the Idenplane Identity 
 
 ## Installation
 
-:::note
-The iOS SDK has no Swift Package Manager release yet. Its `Package.swift` lives in `packages/idenplane-ios` of the main repository, not at the root, and there are no iOS release tags, so SPM cannot resolve it from the repository URL. Use it as a local package.
-:::
+### Swift Package Manager
+
+Add the package to your `Package.swift` dependencies:
+
+```swift
+dependencies: [
+    .package(
+        url: "https://github.com/idenplane/idenplane",
+        from: "1.0.0"
+    )
+]
+```
+
+Swift Package Manager uses the manifest at the repository root and resolves this requirement against the repository's 1.x release tags.
+
+Or in Xcode: **File › Add Package Dependencies…** and paste the repository URL.
+
+Add `Idenplane` to your target:
+
+```swift
+.target(
+    name: "MyApp",
+    dependencies: [
+        .product(name: "Idenplane", package: "idenplane")
+    ]
+)
+```
 
 ### Local Swift package
 

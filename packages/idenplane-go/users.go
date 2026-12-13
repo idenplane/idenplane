@@ -102,8 +102,7 @@ func (us *UserService) usersURL() string {
 
 // doRequest builds, authenticates, and dispatches an admin API request.
 // When body is non-nil it is JSON-encoded and the Content-Type header set.
-// When the client has an AdminToken configured, the Authorization header is
-// attached so admin endpoints don't return 401.
+// Admin requests use the configured API key or Bearer admin JWT.
 //
 // This delegates to Client.doRequest, which is shared across UserService,
 // RoleService, and GroupService.

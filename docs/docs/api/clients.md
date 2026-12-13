@@ -172,7 +172,7 @@ curl -X PUT "http://localhost:3000/admin/realms/my-realm/clients/my-web-app" \
 
 Turning the option off while a `/*` entry is still registered is refused with `400`, because that entry would silently never match.
 
-Web origins (`webOrigins`, CORS) are unchanged: they are whole origins, compared exactly, and `*` is refused.
+Set `webOrigins` (CORS) to bare origins such as `https://app.example.com` or `http://localhost:3000`. The server removes a single trailing slash when saving an origin and when matching origins already stored with one. Paths, query strings, fragments, and `*` are refused. An existing Keycloak-style `+` entry can still be saved. Use concrete origins to grant CORS access.
 
 ## Get Client
 

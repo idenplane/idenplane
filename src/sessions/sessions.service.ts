@@ -285,7 +285,7 @@ export class SessionsService {
     await this.prisma.$transaction([
       this.prisma.refreshToken.updateMany({
         where: { clientId, session: ofUser },
-        data: { revoked: true },
+        data: { revoked: true, rotatedAt: null },
       }),
       this.prisma.session.deleteMany({
         where: { ...ofUser, id: { in: ids } },

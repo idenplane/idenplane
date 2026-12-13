@@ -204,6 +204,29 @@ describe('OAuthService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('requires S256 at authorize when a challenge omits its method', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      await expect(
+        service.validateAuthRequest(mockRealm, {
+          ...validParams,
+          code_challenge: 'challenge',
+        }),
+      ).rejects.toMatchObject({
+        oauthError: 'invalid_request',
+        message: 'code_challenge_method=S256 is required',
+      });
+    });
+
+    it('refuses an unknown code response mode', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      await expect(
+        service.validateAuthRequest(mockRealm, {
+          ...validParams,
+          response_mode: 'unknown',
+        }),
+      ).rejects.toMatchObject({ oauthError: 'invalid_request' });
+    });
+
     it('should throw BadRequestException for unsupported code_challenge_method', async () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       const params = {
@@ -339,6 +362,58 @@ describe('OAuthService', () => {
   });
 
   describe('authorizeWithUser', () => {
+    it('does not fall back to the requested scope when no scope is granted', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([]);
+
+      await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        scope: 'email',
+      });
+
+      expect(prisma.authorizationCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ scope: '' }),
+        }),
+      );
+    });
+
+    it('keeps the callback query and returns code and state in the fragment', async () => {
+      const uri = 'https://example.com/callback?tenant=one';
+      prisma.client.findUnique.mockResolvedValue({
+        ...mockClient,
+        redirectUris: [uri],
+      });
+
+      const result = await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        redirect_uri: uri,
+        response_mode: 'fragment',
+      });
+
+      const callback = new URL(result.redirectUrl!);
+      expect(callback.search).toBe('?tenant=one');
+      const fields = new URLSearchParams(callback.hash.slice(1));
+      expect(fields.get('code')).toEqual(expect.any(String));
+      expect(fields.get('state')).toBe(validParams.state);
+    });
+
+    it('returns code and state as form fields for form_post', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+
+      const result = await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        response_mode: 'form_post',
+      });
+
+      expect(result).toEqual({
+        formPost: {
+          url: validParams.redirect_uri,
+          fields: { code: expect.any(String), state: validParams.state },
+        },
+      });
+    });
+
     it('should generate an authorization code and return a redirect URL', async () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
@@ -350,7 +425,7 @@ describe('OAuthService', () => {
       );
 
       expect(result.redirectUrl).toBeDefined();
-      const url = new URL(result.redirectUrl);
+      const url = new URL(result.redirectUrl!);
       expect(url.origin + url.pathname).toBe('https://example.com/callback');
       expect(url.searchParams.get('code')).toBeTruthy();
       expect(url.searchParams.get('code')).toHaveLength(64); // 32 bytes hex
@@ -395,7 +470,7 @@ describe('OAuthService', () => {
         params,
       );
 
-      const url = new URL(result.redirectUrl);
+      const url = new URL(result.redirectUrl!);
       expect(url.searchParams.has('state')).toBe(false);
     });
 

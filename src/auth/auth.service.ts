@@ -1,6 +1,7 @@
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { Injectable, Logger, Optional, HttpStatus } from '@nestjs/common';
 import { OAuthTokenError } from './oauth-token-error.js';
+import { refreshReuseGraceSeconds } from './refresh-reuse-grace.config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import {
@@ -65,7 +66,10 @@ import {
 } from '../service-accounts/api-key-access.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
-import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
+import {
+  DEVICE_CODE_GRANT_TYPE,
+  TOKEN_EXCHANGE_GRANT_TYPE,
+} from '../clients/grant-types.js';
 import { TokenExchangeService } from '../token-exchange/token-exchange.service.js';
 import { NhiTokenService } from '../nhi/nhi-token.service.js';
 import { JWT_BEARER_GRANT_TYPE } from '../nhi/nhi-token-grants.js';
@@ -167,7 +171,25 @@ export interface CertificateBinding {
   claims?: CertificateBindingClaims;
 }
 
+interface RefreshRetry {
+  tokenId: string;
+  graceMs: number;
+}
+
+function recentRotationWhere(
+  retry: RefreshRetry,
+): Prisma.RefreshTokenWhereInput {
+  const now = new Date();
+  return {
+    id: retry.tokenId,
+    revoked: true,
+    rotatedAt: { gt: new Date(now.getTime() - retry.graceMs) },
+    session: { expiresAt: { gte: now } },
+  };
+}
+
 interface IssueTokensOptions {
+  refreshRetry?: RefreshRetry;
   binding?: CertificateBinding | null;
   /** RFC 9449: the DPoP key the tokens are bound to. */
   dpop?: DpopBinding | null;
@@ -327,6 +349,28 @@ function asTokenError(err: unknown): unknown {
   return err;
 }
 
+const TOKEN_FIELDS_BY_GRANT = new Map<string, string[]>([
+  ['client_credentials', ['scope', 'resource']],
+  ['refresh_token', ['refresh_token', 'scope', 'resource']],
+  ['authorization_code', ['code', 'redirect_uri', 'code_verifier', 'resource']],
+  [DEVICE_CODE_GRANT_TYPE, ['device_code', 'resource']],
+  [API_KEY_GRANT_TYPE, ['api_key', 'scope', 'resource']],
+  [JWT_BEARER_GRANT_TYPE, ['assertion', 'scope', 'resource']],
+  [
+    TOKEN_EXCHANGE_GRANT_TYPE,
+    [
+      'audience',
+      'subject_token',
+      'subject_token_type',
+      'actor_token',
+      'actor_token_type',
+      'requested_token_type',
+      'scope',
+      'resource',
+    ],
+  ],
+]);
+
 /**
  * Throws `unauthorized_client` unless the client may use the grant.
  */
@@ -430,9 +474,33 @@ export class AuthService {
     userAgent?: string,
     ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
-    body = this.withPresentedClientId(body, ctx);
-
     const grantType = body['grant_type'];
+    const fields = [
+      'grant_type',
+      'client_id',
+      'client_secret',
+      'client_assertion',
+      'client_assertion_type',
+      ...(TOKEN_FIELDS_BY_GRANT.get(grantType) ?? []),
+    ];
+    for (const name of fields) {
+      const value: unknown = body[name];
+      if (
+        value !== undefined &&
+        typeof value !== 'string' &&
+        !(
+          name === 'resource' &&
+          Array.isArray(value) &&
+          value.every((v) => typeof v === 'string')
+        )
+      ) {
+        throw new OAuthTokenError(
+          'invalid_request',
+          `${name} must be sent once as a string`,
+        );
+      }
+    }
+    body = this.withPresentedClientId(body, ctx);
 
     if (!grantType) {
       throw new OAuthTokenError(
@@ -912,13 +980,23 @@ export class AuthService {
     // The session's own expiry is checked here too, not left to the hourly
     // clean-up: a session ends when it expires, not up to an hour later.
     const now = new Date();
+    const graceMs = refreshReuseGraceSeconds() * 1000;
+    const rotatedAt = storedToken?.rotatedAt?.getTime();
+    const withinGrace =
+      graceMs > 0 &&
+      rotatedAt !== undefined &&
+      now.getTime() - rotatedAt < graceMs;
     if (
       !storedToken ||
-      storedToken.revoked ||
-      storedToken.expiresAt < now ||
+      storedToken.session.user.realmId !== realm.id ||
+      (storedToken.revoked && !withinGrace) ||
+      (!storedToken.revoked && storedToken.expiresAt < now) ||
       storedToken.session.expiresAt < now
     ) {
-      if (storedToken?.revoked && storedToken.session) {
+      if (
+        storedToken?.revoked &&
+        storedToken.session.user.realmId === realm.id
+      ) {
         await this.endSessionOnRefreshTokenReuse(realm, storedToken.sessionId);
       }
       void this.eventsService.recordLoginEvent({
@@ -1027,15 +1105,29 @@ export class AuthService {
       body,
     );
 
-    // Rotate: the revocation is the claim. Only one request can revoke a
-    // live token; a concurrent one using the same token loses, and is
-    // treated as the reuse it is (RFC 9700 §4.14): the whole session's
-    // refresh tokens are revoked, as for any reuse of a revoked token.
-    const { count } = await this.prisma.refreshToken.updateMany({
-      where: { id: storedToken.id, revoked: false },
-      data: { revoked: true },
-    });
-    if (count === 0) {
+    // Claim the rotation once. A retry can use the old token only within the
+    // window measured from this write, and never updates the timestamp.
+    const rotationTime = new Date();
+    const { count } = storedToken.revoked
+      ? { count: 0 }
+      : await this.prisma.refreshToken.updateMany({
+          where: { id: storedToken.id, revoked: false },
+          data: {
+            revoked: true,
+            ...(graceMs > 0 ? { rotatedAt: rotationTime } : {}),
+          },
+        });
+    const refreshRetry =
+      count === 0 && graceMs > 0
+        ? { tokenId: storedToken.id, graceMs }
+        : undefined;
+    const recentRotation =
+      refreshRetry &&
+      (await this.prisma.refreshToken.findFirst({
+        where: recentRotationWhere(refreshRetry),
+        select: { id: true },
+      }));
+    if (count === 0 && !recentRotation) {
       await this.endSessionOnRefreshTokenReuse(realm, storedToken.sessionId);
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
@@ -1051,6 +1143,40 @@ export class AuthService {
       );
     }
 
+    // Preserve the session's satisfied auth context across refresh so the
+    // rotated tokens keep their acr/amr (and don't silently downgrade to
+    // password level). Legacy sessions with no stored context fall back.
+    const session = storedToken.session;
+    // An empty amr is left empty: a federated sign-in records no method (the
+    // provider's are not known), and claiming `pwd` for it would be false.
+    const acr = session.satisfiedAcr ?? ACR_PASSWORD;
+    const amr = session.amr;
+
+    const result = await this.issueTokens(
+      realm,
+      user,
+      client_id,
+      storedToken.sessionId,
+      scope || (storedToken.scope ?? undefined),
+      undefined,
+      // The original sign-in time, not the refresh time (OIDC Core §12.2).
+      session.authTime ?? session.createdAt,
+      acr,
+      amr,
+      undefined,
+      storedToken.isOffline,
+      // RFC 8705 §3.1: the refreshed access token is bound to the
+      // certificate presented now (for a public client, the same one), and
+      // RFC 9449 §5 to the key of this request's proof.
+      {
+        binding,
+        dpop,
+        sessionExpiresAt: session.expiresAt,
+        resources,
+        refreshRetry,
+      },
+    );
+
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
       type: LoginEventType.TOKEN_REFRESH,
@@ -1064,33 +1190,7 @@ export class AuthService {
       grant_type: 'refresh_token',
     });
 
-    // Preserve the session's satisfied auth context across refresh so the
-    // rotated tokens keep their acr/amr (and don't silently downgrade to
-    // password level). Legacy sessions with no stored context fall back.
-    const session = storedToken.session;
-    // An empty amr is left empty: a federated sign-in records no method (the
-    // provider's are not known), and claiming `pwd` for it would be false.
-    const acr = session.satisfiedAcr ?? ACR_PASSWORD;
-    const amr = session.amr;
-
-    return this.issueTokens(
-      realm,
-      user,
-      client_id,
-      storedToken.sessionId,
-      scope || storedToken.scope || undefined,
-      undefined,
-      // The original sign-in time, not the refresh time (OIDC Core §12.2).
-      session.authTime ?? session.createdAt,
-      acr,
-      amr,
-      undefined,
-      storedToken.isOffline,
-      // RFC 8705 §3.1: the refreshed access token is bound to the
-      // certificate presented now (for a public client, the same one), and
-      // RFC 9449 §5 to the key of this request's proof.
-      { binding, dpop, sessionExpiresAt: session.expiresAt, resources },
-    );
+    return result;
   }
 
   private async handleAuthorizationCodeGrant(
@@ -1697,12 +1797,12 @@ export class AuthService {
       clientId,
     );
 
-    const effectiveScopes = await this.grantedScopes(
-      realm,
-      clientId,
-      scope,
-      offlineAccess,
-    );
+    // An empty scope on an authorization code means none were granted.
+    // Keep it distinct from the default used when the request omitted scope.
+    const effectiveScopes =
+      scope === ''
+        ? []
+        : await this.grantedScopes(realm, clientId, scope, offlineAccess);
     const validatedScope = this.scopesService.toString(effectiveScopes);
     // The ID token's key, resolved before anything is written: a missing key
     // fails the request (server_error) rather than leave a session behind.
@@ -1728,7 +1828,8 @@ export class AuthService {
     const userClaims = resolveUserClaims(user, allowedClaims, attributeClaims);
 
     // Include roles by default (backward compat) or when 'roles' scope is granted
-    const includeRoles = !scope || allowedClaims.has('realm_access');
+    const includeRoles =
+      scope === undefined || allowedClaims.has('realm_access');
 
     // The protocol mappers of the granted scopes. If they cannot be loaded
     // the tokens are issued with the standard claims alone; a mapper that
@@ -1891,9 +1992,30 @@ export class AuthService {
     };
     if (typeof session === 'string') {
       try {
-        await this.prisma.refreshToken.create({
-          data: { ...refreshToken, sessionId },
-        });
+        const data = { ...refreshToken, sessionId };
+        const retry = options.refreshRetry;
+        if (retry) {
+          // Lock the rotated row until the successor is stored. Explicit
+          // revocation uses the same row to close the grace window.
+          const issued = await this.prisma.$transaction(async (tx) => {
+            const { count } = await tx.refreshToken.updateMany({
+              where: recentRotationWhere(retry),
+              data: { revoked: true },
+            });
+            if (count === 0) return false;
+            await tx.refreshToken.create({ data });
+            return true;
+          });
+          if (!issued) {
+            await this.endSessionOnRefreshTokenReuse(realm, sessionId);
+            throw new OAuthTokenError(
+              'invalid_grant',
+              'Invalid or expired refresh token',
+            );
+          }
+        } else {
+          await this.prisma.refreshToken.create({ data });
+        }
       } catch (err) {
         // The session ended (logout, revocation, or evicted by a newer
         // login) after this request was authorised: that is a grant that

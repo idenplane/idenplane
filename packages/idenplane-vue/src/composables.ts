@@ -71,7 +71,6 @@ export function useAuth(): UseAuthReturn {
   let unsubLogin: (() => void) | undefined;
   let unsubLogout: (() => void) | undefined;
   let unsubRefresh: (() => void) | undefined;
-  let unsubReady: (() => void) | undefined;
 
   onMounted(async () => {
     unsubLogin = client.on('login', () => {
@@ -88,55 +87,22 @@ export function useAuth(): UseAuthReturn {
       user.value = client.getUserInfo();
     });
 
-    unsubReady = client.on('ready', (authenticated) => {
-      isAuthenticated.value = authenticated;
-      if (authenticated) user.value = client.getUserInfo();
-      isLoading.value = false;
-    });
-
-    // Handle OIDC callback if URL has a `code` param
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('code')) {
-        try {
-          const success = await client.handleCallback();
-          isAuthenticated.value = success;
-          if (success) user.value = client.getUserInfo();
-        } catch {
-          isAuthenticated.value = false;
-        }
-        isLoading.value = false;
-        return;
-      }
-    }
-
-    // Bug #438-4 fix: use the module-level singleton so all components share
-    // the same init Promise.  If init has already settled (a later-mounted
-    // component), we read the cached result synchronously and skip the async
-    // wait entirely — no loading flicker.
-    const record = getInitRecord(client);
-    if (record?.settled) {
-      isAuthenticated.value = record.result;
-      if (record.result) user.value = client.getUserInfo();
-      isLoading.value = false;
-      return;
-    }
-
     try {
-      const restored = await getOrStartInit(client);
-      isAuthenticated.value = restored;
-      if (restored) user.value = client.getUserInfo();
+      if (!getInitRecord(client)?.settled) await getOrStartInit(client);
+      isAuthenticated.value = client.isAuthenticated();
+      user.value = isAuthenticated.value ? client.getUserInfo() : null;
     } catch {
       isAuthenticated.value = false;
+      user.value = null;
+    } finally {
+      isLoading.value = false;
     }
-    isLoading.value = false;
   });
 
   onUnmounted(() => {
     unsubLogin?.();
     unsubLogout?.();
     unsubRefresh?.();
-    unsubReady?.();
   });
 
   return {

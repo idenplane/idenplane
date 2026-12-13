@@ -14,7 +14,7 @@ export const ALL_PERMISSIONS = [
 ].flatMap((r) => [`${r}:read`, `${r}:write`]);
 
 /**
- * @param {{ status?: number, permissions?: string[], name?: string }} [answer]
+ * @param {{ status?: number, permissions?: string[], name?: string, allRealms?: boolean }} [answer]
  *   What `/admin/auth/permissions` returns (default: 200 with every permission).
  * @returns {Promise<{ url: string, requests: { method: string, url: string, key: string | undefined }[], close: () => Promise<void> }>}
  */
@@ -34,7 +34,7 @@ export async function startFakeIdenplane(answer = {}) {
                 scoped: true,
                 apiKey: { id: 'k1', name: answer.name ?? 'test-key', expiresAt: null, allowedIps: [] },
                 permissions: answer.permissions ?? ALL_PERMISSIONS,
-                allRealms: true,
+                allRealms: answer.allRealms ?? true,
                 realms: [],
               }
             : { statusCode: status, message: 'refused' },

@@ -21,6 +21,7 @@ import {
 } from './client-auth-settings.js';
 import { signingAlgorithmProblem } from '../realms/signing-algorithm-settings.js';
 import { withoutRemovedGrantTypes } from './grant-types.js';
+import { normalizeWebOrigin } from './web-origin.js';
 
 const CLIENT_SELECT = {
   id: true,
@@ -184,7 +185,7 @@ export class ClientsService {
   ) {}
 
   async create(realm: Realm, dto: CreateClientDto) {
-    this.rejectWildcardOrigins(dto.webOrigins);
+    const webOrigins = this.validateWebOrigins(dto.webOrigins);
     assertRedirectUris(
       dto.redirectUris,
       dto.postLogoutRedirectUris,
@@ -270,7 +271,7 @@ export class ClientsService {
         postLogoutRedirectUris: dto.postLogoutRedirectUris ?? [],
         allowInsecureWildcardRedirectUris:
           dto.allowInsecureWildcardRedirectUris ?? false,
-        webOrigins: dto.webOrigins ?? [],
+        webOrigins: webOrigins ?? [],
         grantTypes,
         requireConsent: dto.requireConsent ?? false,
         backchannelLogoutUri: dto.backchannelLogoutUri,
@@ -465,7 +466,7 @@ export class ClientsService {
   }
 
   async update(realm: Realm, clientIdOrUuid: string, dto: UpdateClientDto) {
-    this.rejectWildcardOrigins(dto.webOrigins);
+    const webOrigins = this.validateWebOrigins(dto.webOrigins);
     // Resolve the identifier (may be clientId string OR UUID)
     const existing = await this.findByClientId(realm, clientIdOrUuid);
     const resolvedClientId = existing.clientId;
@@ -537,7 +538,7 @@ export class ClientsService {
         postLogoutRedirectUris: dto.postLogoutRedirectUris,
         allowInsecureWildcardRedirectUris:
           dto.allowInsecureWildcardRedirectUris ?? undefined,
-        webOrigins: dto.webOrigins,
+        webOrigins,
         // Unchanged, still written: a grant type 1.0 removed is dropped from
         // the row on the next save (`existing` no longer lists it).
         grantTypes: dto.grantTypes ?? existing.grantTypes,
@@ -688,13 +689,24 @@ export class ClientsService {
    * CreateClientDto / UpdateClientDto, which catches this at request-validation
    * time and returns a structured 400 before we ever reach the service layer.
    */
-  private rejectWildcardOrigins(webOrigins: string[] | undefined): void {
+  private validateWebOrigins(
+    webOrigins: string[] | undefined,
+  ): string[] | undefined {
     if (webOrigins?.includes('*')) {
       throw new BadRequestException(
         'webOrigins must not contain the wildcard "*". ' +
           'Specify explicit origins (e.g. "https://app.example.com") instead.',
       );
     }
+    return webOrigins?.map((value) => {
+      const origin = normalizeWebOrigin(value);
+      if (origin === null) {
+        throw new BadRequestException(
+          'webOrigins must contain only origins such as https://app.example.com, with no path, query or fragment, or "+".',
+        );
+      }
+      return origin;
+    });
   }
 
   /**

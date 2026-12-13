@@ -159,6 +159,8 @@ Use a group name, ID, or full path such as `/Engineering/Backend`, and a usernam
 
 Run `idenplane <command> --help` for the full option list of any command.
 
+The CLI `upgrade` command applies migrations on the machine where it runs. Take a database backup before running it. Use the [server upgrade workflow](../../docs/docs/deployment/upgrading.mdx) for managed backup and recovery.
+
 ### `idenplane plugins hash`
 
 In production (`NODE_ENV=production`) the server loads a plugin only if the SHA-256 of its entry file matches the plugin's entry in an integrity manifest. This command writes that manifest. It works on files and needs no server connection: run it on the machine, or in the image build, that holds the plugins, after the plugin files are final.

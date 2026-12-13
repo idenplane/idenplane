@@ -103,6 +103,18 @@ describe('Composite roles and role search (e2e)', () => {
     });
   });
 
+  it('looks up a role name containing URL punctuation as one path parameter', async () => {
+    const name = 'docs/read?internal';
+    await asAdmin(http().post(admin('/roles')).send({ name })).expect(201);
+    const path = admin(`/roles/${encodeURIComponent(name)}`);
+    try {
+      const response = await asAdmin(http().get(path)).expect(200);
+      expect(response.body).toMatchObject({ name });
+    } finally {
+      await asAdmin(http().delete(path)).expect(204);
+    }
+  });
+
   it('refuses a cycle, direct or through other roles (400)', async () => {
     await asAdmin(
       http()

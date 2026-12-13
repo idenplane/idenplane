@@ -4,6 +4,7 @@ export type {
   IdenplaneConfig,
   IdenplaneEventMap,
   LoginOptions,
+  LogoutReason,
   OpenIDConfiguration,
   TokenClaims,
   TokenResponse,

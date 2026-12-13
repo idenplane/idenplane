@@ -30,6 +30,6 @@ export interface IdenplaneConfig extends CoreIdenplaneConfig {
 
 /**
  * Angular DI token for the Idenplane configuration object.
- * Provided via `IdenplaneModule.forRoot(config)`.
+ * Provided via `provideIdenplane(config)`.
  */
 export const IDENPLANE_CONFIG = new InjectionToken<IdenplaneConfig>('IDENPLANE_CONFIG');

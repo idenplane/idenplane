@@ -68,6 +68,7 @@ describe('LoginFlowService', () => {
         { record: jest.fn().mockResolvedValue(undefined) } as any,
       ),
       new PostAuthService(oauthService as any, consentService as any),
+      { renderAuthorizationForm: jest.fn() } as never,
     );
     res = { cookie: jest.fn(), redirect: jest.fn() };
   });
@@ -215,6 +216,7 @@ describe('LoginFlowService', () => {
           { record: jest.fn().mockResolvedValue(undefined) } as any,
         ),
         new PostAuthService(oauthService as any, consentService as any),
+        { renderAuthorizationForm: jest.fn() } as never,
       );
 
     it('refuses a built-in (e.g. federated) sign-in before any second factor is challenged', async () => {
