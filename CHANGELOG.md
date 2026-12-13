@@ -52,9 +52,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
 - **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
 - **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
-
-### Security
-
 - **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
