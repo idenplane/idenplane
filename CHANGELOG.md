@@ -29,7 +29,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Security
 
 - **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
+- **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
+- **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+
+### Fixed
+
+- **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
+- **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
+- **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
+- **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
+- **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
+- **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
 
 ## [1.1.0] - 2026-12-10
 
