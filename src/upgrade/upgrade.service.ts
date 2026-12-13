@@ -129,19 +129,17 @@ export class UpgradeService implements OnApplicationBootstrap {
     signal.throwIfAborted();
     // Only a lock holder can create rows with this marker. Acquiring the lock
     // proves those operations no longer own it. Older rows still use the TTL.
-    await this.prisma.upgradeAuditLog.updateMany({
-      where: {
-        status: 'IN_PROGRESS',
-        details: { path: ['holdsUpgradeLock'], equals: true },
-      },
-      data: {
-        status: 'FAILED',
-        completedAt: new Date(),
-        details: {
-          errorMessage: 'The process running the upgrade was interrupted.',
-        },
-      },
-    });
+    await this.prisma.$executeRaw`
+      UPDATE public.upgrade_audit_log
+      SET status = 'FAILED',
+          completed_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP,
+          details = details || jsonb_build_object(
+            'errorMessage', 'The process running the upgrade was interrupted.'
+          )
+      WHERE status = 'IN_PROGRESS'
+        AND details @> '{"holdsUpgradeLock": true}'::jsonb
+    `;
     this.databaseBackupService.cleanupPartialBackups();
   }
 

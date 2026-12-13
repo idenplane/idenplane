@@ -2,6 +2,7 @@
 const mockPrisma = {
   $connect: jest.fn(),
   $queryRaw: jest.fn(),
+  $executeRaw: jest.fn(),
   $disconnect: jest.fn(),
   upgradeAuditLog: {
     create: jest.fn(),
@@ -9,7 +10,6 @@ const mockPrisma = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
-    updateMany: jest.fn(),
   },
 };
 
@@ -106,17 +106,14 @@ describe('UpgradeService', () => {
   describe('interrupted upgrades', () => {
     it('marks lock-tracked interrupted upgrades failed and preserves the legacy TTL', async () => {
       await upgradeService.onApplicationBootstrap();
-      expect(mockPrisma.upgradeAuditLog.updateMany).toHaveBeenCalledWith({
-        where: {
-          status: 'IN_PROGRESS',
-          details: { path: ['holdsUpgradeLock'], equals: true },
-        },
-        data: {
-          status: 'FAILED',
-          completedAt: expect.any(Date),
-          details: { errorMessage: expect.stringContaining('interrupted') },
-        },
-      });
+      const [query] = mockPrisma.$executeRaw.mock.calls[0];
+      expect(query.join('')).toContain("SET status = 'FAILED'");
+      expect(query.join('')).toContain(
+        'details = details || jsonb_build_object',
+      );
+      expect(query.join('')).toContain(
+        `details @> '{"holdsUpgradeLock": true}'::jsonb`,
+      );
       expect(
         mockDatabaseBackupService.cleanupPartialBackups,
       ).toHaveBeenCalled();
@@ -125,7 +122,7 @@ describe('UpgradeService', () => {
     it('leaves the audit and partial backups alone while another instance holds the lock', async () => {
       jest.mocked(acquireUpgradeLock).mockResolvedValueOnce(null);
       await upgradeService.onApplicationBootstrap();
-      expect(mockPrisma.upgradeAuditLog.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.$executeRaw).not.toHaveBeenCalled();
       expect(
         mockDatabaseBackupService.cleanupPartialBackups,
       ).not.toHaveBeenCalled();
@@ -665,7 +662,6 @@ describe('UpgradeService', () => {
           issues: [],
           summary: { errors: 0, warnings: 0 },
         });
-
 
         mockUpgradeHealthService.checkHealth.mockResolvedValue({
           healthy: true,

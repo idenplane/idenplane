@@ -23,7 +23,7 @@ Seven stages, in order. A failure in `DATABASE_MIGRATION` or `POST_HEALTH_CHECK`
 | Stage                | What happens                                                    |
 | -------------------- | --------------------------------------------------------------- |
 | `INITIALIZATION`     | Records the attempt and locks out concurrent upgrades           |
-| `PRE_VALIDATION`     | Nine checks — see below. Stops here if any fail                 |
+| `PRE_VALIDATION`     | Ten checks — see below. Stops here if any fail                 |
 | `BACKUP`             | `pg_dump -Fc` into `BACKUP_DIR`, excluding the upgrade audit log |
 | `CONFIG_CHECK`       | Verifies configuration is compatible with the target version    |
 | `DATABASE_MIGRATION` | `prisma migrate deploy`                                         |
@@ -73,11 +73,19 @@ BACKUP_DIR=/var/lib/idenplane/backups
 
 The default is `./backups`. Mount a durable volume in a container. After a successful backup, Idenplane prunes dumps older than `BACKUP_RETENTION_DAYS` (30 days by default) and always keeps the newest three.
 
+If an earlier Compose image initialized the backup volume as root, fix the existing volume before running an upgrade:
+
+```bash
+docker compose run --rm --no-deps --user root --entrypoint chown app -R node:node /var/lib/idenplane/backups
+```
+
 The dumps are files on the disk of the instance that took them, not in the database. With several instances, a rollback or a list of backups on another instance does not see them. Point `BACKUP_DIR` on every instance at the **same shared volume** (a `ReadWriteMany` volume in Kubernetes, an NFS or similar mount elsewhere), or run upgrades and rollbacks through one instance only (the next step scales to one anyway).
 
 ### 4. Scale to a single replica
 
-Use a dedicated Idenplane database for a live restore. Rollback replaces the `public` schema in a single PostgreSQL transaction and preserves the live audit table. The restore role needs permission to create schemas and replace `public`. Stop application traffic during the operation because the restore takes exclusive locks.
+Stop application traffic during the operation because the restore takes exclusive locks. The restore role needs `USAGE` and `CREATE` on `public` and enough privileges to drop the archived application objects. Pre-validation checks these permissions using the PostgreSQL client connection, including any `PGUSER` override. Use the same effective owner for objects created by migrations and for the restore so rollback can identify the new objects.
+
+Rollback compares the archive inventory with objects owned by the restore role in `public`. In one transaction, it drops the objects missing from the archive and restores the archived objects with `pg_restore --clean --if-exists`. The schema, its ACL and default privileges, and the live audit table are preserved. If a dependency prevents a drop, PostgreSQL rolls back the restore. Resolve the dependency before retrying.
 
 ---
 
@@ -98,6 +106,15 @@ UPGRADE_ALLOW_LIVE_RESTORE=true
 With `UPGRADE_API_ENABLED` unset, both endpoints return `503`.
 
 Set `DATABASE_MIGRATION_URL` when Prisma needs a separate connection, such as a direct URL that bypasses a transaction pooler. Otherwise, the API and the image entrypoint use `DATABASE_URL` and translate PostgreSQL's `sslmode=verify-full` or `verify-ca` and `sslrootcert` into Prisma's strict TLS options.
+
+| Setting | Default | Applies to |
+| --- | --- | --- |
+| `PG_BACKUP_TIMEOUT_MS` | `1800000` (30 minutes) | `pg_dump` |
+| `PG_RESTORE_TIMEOUT_MS` | `1800000` (30 minutes) | The restore stream and its database session |
+| `PG_TOOLS_TIMEOUT_MS` | `60000` (1 minute) | Archive listing and PostgreSQL client probes |
+| `PG_RESTORE_LOCK_TIMEOUT_MS` | `15000` (15 seconds) | Each PostgreSQL lock wait during a restore |
+
+Set these to positive integer milliseconds. A timed-out backup removes its partial file. If a restore fails before commit, PostgreSQL rolls back the transaction.
 
 With `UPGRADE_ALLOW_LIVE_RESTORE` unset, an upgrade is refused before it touches anything:
 
@@ -195,7 +212,47 @@ A failed upgrade looks like this:
 
 `rollbackSucceeded: true` means the database is back to its pre-upgrade state. The instance stays usable and a new upgrade can be started.
 
-If `rollbackSucceeded` is `false`, stop application traffic and inspect the archive named in the `BACKUP` stage. Restore into a clean application schema so objects added by newer migrations are removed. API dumps exclude the `upgrade_audit_log` table, so keep its schema and records separately for a manual restore. The [restore runbook](../operations/backup-and-restore.mdx#restore) shows how to restore an independently taken full backup.
+### Restore an upgrade backup manually
+
+If automatic rollback fails, use the archive path reported in the `BACKUP` stage. The following Compose procedure stops the application, runs the same restore code against the mounted backup, and leaves the database container running. Use an image that includes this restore implementation.
+
+```bash
+archive=/var/lib/idenplane/backups/idenplane-backup-REPLACE-WITH-ARCHIVE.dump
+docker compose stop app
+docker compose run --rm --no-deps -T --entrypoint node app - "$archive" <<'NODE'
+const { PrismaService } = require('./dist/prisma/prisma.service.js');
+const { DatabaseBackupService } = require('./dist/upgrade/database-backup.service.js');
+
+async function restore() {
+  const prisma = new PrismaService();
+  try {
+    const backup = new DatabaseBackupService(prisma);
+    await backup.onModuleInit();
+    const result = await backup.restoreBackup(process.argv[2]);
+    if (!result.success) throw new Error(result.error);
+    console.log('Restore completed.');
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+restore().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+NODE
+```
+
+On a server with a built checkout, run the same Node script from the Idenplane application directory with `DATABASE_URL` and any required PostgreSQL client overrides set. For example, replace the `docker compose run` line with `node - "$archive" <<'NODE'`.
+
+After the command succeeds, set `IDENPLANE_IMAGE` in your Compose environment to the image compatible with the restored database. An image with pending migrations applies them on startup. Start the application and verify readiness and sign-in:
+
+```bash
+docker compose up -d --wait app
+curl -fsS http://127.0.0.1:3000/health/ready
+```
+
+For an independently taken full backup, follow the [restore runbook](../operations/backup-and-restore.mdx#restore).
 
 ### Only one upgrade at a time
 

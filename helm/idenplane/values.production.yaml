@@ -64,29 +64,13 @@ ingress:
       hosts:
         - auth.example.com
 
-# Only ingress-nginx should be able to forward public requests to the app.
-# Change these selectors if the controller uses another namespace or labels.
-networkPolicy:
-  enabled: true
-  ingress:
-    from:
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: ingress-nginx
-        podSelector:
-          matchLabels:
-            app.kubernetes.io/name: ingress-nginx
-            app.kubernetes.io/component: controller
-  egress:
-    enabled: false
-
 # ── Application Environment ───────────────────────────────────────────────────
 env:
   NODE_ENV: "production"
   BASE_URL: "https://auth.example.com"
-  # One hop, for the ingress-only topology above. For multiple proxies, list
-  # their IPs or CIDRs and configure the controller to handle forwarded headers.
-  TRUSTED_PROXIES: "*"
+  # Private IPv4 and IPv6 ranges for an in-cluster ingress. Narrow this to the
+  # ingress controller's source addresses or pod CIDRs in your cluster.
+  TRUSTED_PROXIES: "uniquelocal"
   THROTTLE_TTL: "60000"
   THROTTLE_LIMIT: "100"
 

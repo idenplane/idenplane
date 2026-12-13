@@ -227,7 +227,9 @@ ingress:
     kubernetes.io/ingress.class: nginx
 ```
 
-For ingress-nginx, `values.production.yaml` trusts one proxy hop with `env.TRUSTED_PROXIES: "*"`. Its NetworkPolicy limits inbound application traffic to the ingress-nginx controller in the `ingress-nginx` namespace and this release's test traffic. This requires a CNI that enforces NetworkPolicy. Adjust the controller selectors for your installation, and allow monitoring traffic explicitly if needed. Use the one-hop setting only when clients cannot reach the Service or pods directly and the controller sets the forwarded address. For a chain of proxies, set `env.TRUSTED_PROXIES` to their trusted IP addresses or CIDRs and configure the controller to forward the original client address. Without proxy trust, Idenplane uses the socket peer address for throttling, audit, and geolocation.
+The production overlay sets `env.TRUSTED_PROXIES: "uniquelocal"`. This accepts forwarded addresses from private IPv4 and IPv6 ranges and works with many in-cluster ingress installations. Narrow it to the ingress controller's actual source IPs or pod CIDRs. For example, set `env.TRUSTED_PROXIES: "10.42.8.0/24"` if the controller reaches Idenplane from that dedicated subnet. For a chain of trusted proxies, list their addresses or CIDRs and configure the controller to forward the original client address.
+
+A direct client within a trusted range can supply its own `X-Forwarded-For` header. On a CNI that enforces [NetworkPolicy](#network-policies), restrict ingress to your controller and explicitly allow any in-cluster callers or monitoring systems that need the Service. Use selectors for your controller's namespace and labels. Without proxy trust, Idenplane uses the socket peer address for throttling, audit, and geolocation.
 
 ### Resource Limits
 

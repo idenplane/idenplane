@@ -6,6 +6,11 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { restoreSchema } from './restore-schema.js';
+import { restorePermissionProblems } from './restore-objects.js';
+import {
+  postgresToolKillSignal,
+  postgresToolTimeout,
+} from './postgres-tool-timeouts.js';
 
 const exec = promisify(execFile);
 
@@ -157,6 +162,8 @@ export class DatabaseBackupService implements OnModuleInit {
       await exec(this.pgTool('pg_dump'), pgDumpArgs, {
         env: this.pgEnv(),
         signal,
+        timeout: postgresToolTimeout('PG_BACKUP_TIMEOUT_MS'),
+        killSignal: postgresToolKillSignal,
       });
       fs.renameSync(partialPath, backupPath);
       const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 30);
@@ -230,11 +237,10 @@ export class DatabaseBackupService implements OnModuleInit {
     }
 
     try {
-      const { host, port, user, database } = this.pgConnParams();
       await restoreSchema(
         this.pgTool('pg_restore'),
         this.pgTool('psql'),
-        ['-h', host, '-p', port, '-U', user, '-d', database],
+        this.psqlConnectionArgs(),
         backupPath,
         this.pgEnv(),
         signal,
@@ -384,7 +390,10 @@ export class DatabaseBackupService implements OnModuleInit {
    * @param backupPath Path to backup file
    * @returns true if backup is valid, false otherwise
    */
-  async verifyBackup(backupPath: string): Promise<boolean> {
+  async verifyBackup(
+    backupPath: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     try {
       if (!fs.existsSync(backupPath)) {
         return false;
@@ -398,7 +407,12 @@ export class DatabaseBackupService implements OnModuleInit {
       // Ask PostgreSQL to read the archive's header and table of contents
       // before a rollback depends on it. Reading all the data happens during
       // the transactional restore.
-      await exec(this.pgTool('pg_restore'), ['--list', backupPath]);
+      await exec(this.pgTool('pg_restore'), ['--list', backupPath], {
+        timeout: postgresToolTimeout('PG_TOOLS_TIMEOUT_MS'),
+        killSignal: postgresToolKillSignal,
+        maxBuffer: 16 * 1024 * 1024,
+        signal,
+      });
 
       return true;
     } catch (err) {
@@ -524,7 +538,10 @@ export class DatabaseBackupService implements OnModuleInit {
   async pgToolsAvailable(): Promise<{ available: boolean; detail: string }> {
     for (const tool of ['pg_dump', 'pg_restore', 'psql'] as const) {
       try {
-        await exec(this.pgTool(tool), ['--version']);
+        await exec(this.pgTool(tool), ['--version'], {
+          timeout: postgresToolTimeout('PG_TOOLS_TIMEOUT_MS'),
+          killSignal: postgresToolKillSignal,
+        });
       } catch {
         return {
           available: false,
@@ -545,12 +562,45 @@ export class DatabaseBackupService implements OnModuleInit {
     try {
       const { stdout } = await exec(this.pgTool('pg_dump'), ['--version'], {
         encoding: 'utf-8',
+        timeout: postgresToolTimeout('PG_TOOLS_TIMEOUT_MS'),
+        killSignal: postgresToolKillSignal,
       });
       const match = stdout.match(/(\d+)/);
       return match ? parseInt(match[1], 10) : null;
     } catch {
       return null;
     }
+  }
+
+  /** Check the same connection and role that pg_restore's psql will use. */
+  async checkRestorePermissions(): Promise<string[]> {
+    const { stdout } = await exec(
+      this.pgTool('psql'),
+      [
+        ...this.psqlConnectionArgs(),
+        '-X',
+        '--quiet',
+        '--no-password',
+        '--tuples-only',
+        '--no-align',
+        '--set=ON_ERROR_STOP=1',
+        '--command',
+        'SET search_path = pg_catalog',
+        '--command',
+        restorePermissionProblems,
+      ],
+      {
+        env: this.pgEnv(),
+        timeout: postgresToolTimeout('PG_TOOLS_TIMEOUT_MS'),
+        killSignal: postgresToolKillSignal,
+      },
+    );
+    return stdout.trim().split('\n').filter(Boolean);
+  }
+
+  private psqlConnectionArgs(): string[] {
+    const { host, port, user, database } = this.pgConnParams();
+    return ['-h', host, '-p', port, '-U', user, '-d', database];
   }
 
   /**
@@ -579,8 +629,8 @@ export class DatabaseBackupService implements OnModuleInit {
    *
    * The result was a row stuck at IN_PROGRESS with no backupId, no failure
    * reason and no rollback record — and, since #1199, a stale IN_PROGRESS row
-   * blocks every further upgrade for the two-hour TTL. The restore moves the
-   * audit table out of the application schema before resetting it.
+   * blocks every further upgrade for the two-hour TTL. The restore leaves
+   * the audit table in place and excludes it from object cleanup.
    *
    * Found by test/upgrade-failure-rollback.e2e-spec.ts, which is the first test
    * to run a failing upgrade against a real database.

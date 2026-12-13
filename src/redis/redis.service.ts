@@ -17,7 +17,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   private client: Redis | null = null;
 
   onModuleInit() {
-    const redisUrl = process.env['REDIS_URL'];
+    // ioredis uses a case-sensitive scheme check to turn on data-node TLS.
+    const redisUrl = process.env['REDIS_URL']?.replace(
+      /^rediss?:\/\//i,
+      (scheme) => scheme.toLowerCase(),
+    );
     if (!redisUrl) {
       this.logger.log('REDIS_URL not set — Redis cache disabled');
       return;
@@ -43,7 +47,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       options.sentinelRetryStrategy = redisRetryDelay;
       // In ioredis, this flag enables TLS on the Sentinel-discovered data
       // socket. TLS to the Sentinel endpoints themselves is set separately.
-      options.enableTLSForSentinelMode = /^rediss:\/\//i.test(redisUrl);
+      options.enableTLSForSentinelMode = redisUrl.startsWith('rediss://');
       this.logger.log(
         `Connecting to Redis via Sentinel (${options.sentinels.length} hosts)`,
       );

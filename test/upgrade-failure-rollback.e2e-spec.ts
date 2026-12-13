@@ -66,15 +66,21 @@ if (!HAVE_TOOLS) {
 
 describeMaybe('upgrade failure triggers a real rollback', () => {
   const scratchDb = `idenplane_rb_${process.pid}`;
+  const restoreRole = `idenplane_restore_${process.pid}`;
   let scratchUrl: string;
+  let scratchAdminUrl: string;
+  let validator: PreUpgradeValidatorService;
   let backupDir: string;
   const projectRoot = process.cwd();
   let prisma: PrismaService;
   let upgradeService: UpgradeService;
   const savedEnv: Record<string, string | undefined> = {};
 
-  const onScratch = async <T>(fn: (c: Client) => Promise<T>): Promise<T> => {
-    const c = new Client({ connectionString: scratchUrl });
+  const onScratch = async <T>(
+    fn: (c: Client) => Promise<T>,
+    connectionString = scratchUrl,
+  ): Promise<T> => {
+    const c = new Client({ connectionString });
     await c.connect();
     try {
       return await fn(c);
@@ -86,13 +92,37 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
   beforeAll(async () => {
     const base = new URL(adminUrl);
     base.pathname = `/${scratchDb}`;
+    scratchAdminUrl = base.toString();
+    base.username = restoreRole;
+    base.password = 'scratch_restore_password';
     scratchUrl = base.toString();
 
     const admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     await admin.query(`DROP DATABASE IF EXISTS "${scratchDb}"`);
+    await admin.query(`DROP ROLE IF EXISTS "${restoreRole}"`);
+    await admin.query(
+      `CREATE ROLE "${restoreRole}" LOGIN NOSUPERUSER PASSWORD 'scratch_restore_password'`,
+    );
     await admin.query(`CREATE DATABASE "${scratchDb}"`);
     await admin.end();
+
+    await onScratch(async (c) => {
+      // Mimic a public schema owned by the DBA with CREATE and USAGE granted
+      // to the application. Keep distinct schema and default ACLs to check.
+      await c.query(`GRANT USAGE, CREATE ON SCHEMA public TO "${restoreRole}"`);
+      await c.query(`ALTER DEFAULT PRIVILEGES FOR ROLE "${restoreRole}"
+        IN SCHEMA public GRANT SELECT ON TABLES TO PUBLIC`);
+      await c.query('CREATE SCHEMA rollback_test');
+      await c.query(`GRANT USAGE ON SCHEMA rollback_test TO "${restoreRole}"`);
+      // Create an unrelated object as the DBA from a successful migration,
+      // so it exists at rollback time but was absent from the backup.
+      await c.query(`
+        CREATE FUNCTION rollback_test.add_reporting_table() RETURNS void
+        LANGUAGE SQL SECURITY DEFINER SET search_path = pg_catalog
+        AS $$ CREATE TABLE public.rollback_reporting_data (id int) $$
+      `);
+    }, scratchAdminUrl);
 
     backupDir = fs.mkdtempSync(path.join(os.tmpdir(), 'idenplane-rb-'));
 
@@ -105,6 +135,8 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
       'PGPORT',
       'PGUSER',
       'PGPASSWORD',
+      'DATABASE_USERNAME',
+      'DATABASE_PASSWORD',
     ]) {
       savedEnv[k] = process.env[k];
       delete process.env[k];
@@ -137,9 +169,10 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
 
     const backup = new DatabaseBackupService();
     const rollback = new RollbackService(prisma, backup);
+    validator = new PreUpgradeValidatorService(prisma, backup);
     upgradeService = new UpgradeService(
       prisma,
-      new PreUpgradeValidatorService(prisma, backup),
+      validator,
       backup,
       new ConfigCompatibilityService(prisma),
       rollback,
@@ -169,6 +202,7 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
         [scratchDb],
       );
       await admin.query(`DROP DATABASE IF EXISTS "${scratchDb}"`);
+      await admin.query(`DROP ROLE IF EXISTS "${restoreRole}"`);
       await admin.end();
     } catch {
       /* best effort */
@@ -192,7 +226,14 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
           toVersion: '1.1.0',
           status: 'IN_PROGRESS',
           initiatedBy: 'test',
-          details: { holdsUpgradeLock: true },
+          backupPath: '/backups/interrupted.dump',
+          details: {
+            holdsUpgradeLock: true,
+            note: 'Scheduled maintenance',
+            dryRun: false,
+            initiatedBy: 'test',
+            backup: { size: '8 MB' },
+          },
         },
         {
           id: legacy,
@@ -215,12 +256,72 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
       await lock?.release();
     }
     await upgradeService.onApplicationBootstrap();
-    expect(await status(tracked)).toBe('FAILED');
+    expect(
+      await prisma.upgradeAuditLog.findUniqueOrThrow({
+        where: { id: tracked },
+      }),
+    ).toMatchObject({
+      status: 'FAILED',
+      backupPath: '/backups/interrupted.dump',
+      details: {
+        holdsUpgradeLock: true,
+        note: 'Scheduled maintenance',
+        dryRun: false,
+        initiatedBy: 'test',
+        backup: { size: '8 MB' },
+        errorMessage: expect.stringContaining('interrupted'),
+      },
+    });
     expect(await status(legacy)).toBe('IN_PROGRESS');
     await prisma.upgradeAuditLog.delete({ where: { id: legacy } });
   });
 
-  it('backs up, fails the migration, and rolls back — all for real', async () => {
+  it('pre-validates a table-owning role and refuses objects owned by the DBA', async () => {
+    const permissions = async () =>
+      (await validator.validate()).checks.find(
+        (check) => check.name === 'restore_permissions',
+      );
+    expect(await permissions()).toMatchObject({ status: 'pass' });
+
+    await onScratch(async (c) => {
+      await c.query('CREATE TABLE public.rollback_permission_probe (id int)');
+      await c.query(
+        `GRANT ALL ON public.rollback_permission_probe TO "${restoreRole}"`,
+      );
+    }, scratchAdminUrl);
+    try {
+      expect(await permissions()).toMatchObject({
+        status: 'fail',
+        details: expect.stringContaining(
+          'cannot drop TABLE public.rollback_permission_probe',
+        ),
+      });
+    } finally {
+      await onScratch(
+        (c) => c.query('DROP TABLE public.rollback_permission_probe'),
+        scratchAdminUrl,
+      );
+    }
+  });
+
+  const schemaPrivileges = () =>
+    onScratch(async (c) => {
+      const { rows } = await c.query(`
+      SELECT n.nspowner, n.nspacl::text AS acl, r.rolsuper AS superuser,
+             n.nspowner = r.oid AS owns_schema,
+             (SELECT d.defaclacl::text FROM pg_default_acl d
+               WHERE d.defaclnamespace = n.oid AND d.defaclrole = r.oid
+                 AND d.defaclobjtype = 'r') AS default_acl
+      FROM pg_namespace n JOIN pg_roles r ON r.rolname = current_user
+      WHERE n.nspname = 'public'
+    `);
+      return rows[0];
+    });
+
+  it('rolls back as a non-superuser that owns its tables but does not own public', async () => {
+    const aclBefore = await schemaPrivileges();
+    expect(aclBefore).toMatchObject({ superuser: false, owns_schema: false });
+    expect(aclBefore.default_acl).toContain('=r/');
     await onScratch(async (c) => {
       await c.query(
         `INSERT INTO realms (id, name, display_name, created_at, updated_at)
@@ -249,7 +350,13 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
     for (const [name, sql] of [
       [
         createsTable,
-        'CREATE TABLE public.rollback_fixture (id int PRIMARY KEY);',
+        `CREATE TYPE public.rollback_state AS ENUM ('queued');
+         CREATE TABLE public.rollback_fixture (id int PRIMARY KEY, state public.rollback_state);
+         CREATE VIEW public.rollback_fixture_view AS SELECT id FROM public.rollback_fixture;
+         CREATE SEQUENCE public.rollback_fixture_sequence;
+         CREATE FUNCTION public.rollback_fixture_fn(integer) RETURNS integer
+           LANGUAGE SQL AS 'SELECT $1';
+         SELECT rollback_test.add_reporting_table();`,
       ],
       [
         failsAfter,
@@ -309,15 +416,28 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].name).toBe('rollback-test');
-      const objects = await c.query(
-        "SELECT to_regclass('public.rollback_fixture') AS fixture",
-      );
-      expect(objects.rows[0].fixture).toBeNull();
+      const objects = await c.query(`
+        SELECT to_regclass('public.rollback_fixture') AS fixture,
+               to_regclass('public.rollback_fixture_view') AS view,
+               to_regclass('public.rollback_fixture_sequence') AS sequence,
+               to_regtype('public.rollback_state') AS type,
+               to_regprocedure('public.rollback_fixture_fn(integer)') AS function,
+               to_regclass('public.rollback_reporting_data') AS reporting
+      `);
+      expect(objects.rows[0]).toMatchObject({
+        fixture: null,
+        view: null,
+        sequence: null,
+        type: null,
+        function: null,
+        reporting: 'rollback_reporting_data',
+      });
       const history = await c.query(
         'SELECT migration_name FROM _prisma_migrations WHERE migration_name = ANY($1)',
         [[createsTable, failsAfter]],
       );
       expect(history.rows).toHaveLength(0);
     });
+    expect(await schemaPrivileges()).toEqual(aclBefore);
   }, 300_000);
 });

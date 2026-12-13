@@ -265,14 +265,49 @@ describe('DatabaseBackupService', () => {
     });
   });
 
+  it('sets a configurable timeout that kills a stalled pg_dump', async () => {
+    const service = buildService({ PG_BACKUP_TIMEOUT_MS: '42000' });
+    await service.createBackup();
+    expect(findCall('pg_dump')?.[2]).toMatchObject({
+      timeout: 42000,
+      killSignal: 'SIGKILL',
+    });
+  });
+
+  it('checks ownership with the same PostgreSQL role as a restore', async () => {
+    const service = buildService({
+      DATABASE_URL: 'postgresql://app:p@db/idenplane',
+      PGUSER: 'restore_role',
+      PGHOST: undefined,
+      PG_TOOLS_TIMEOUT_MS: '7000',
+    });
+    mockExec.mockImplementationOnce((...args) =>
+      args.at(-1)(null, {
+        stdout: 'The restore role cannot drop TABLE public.users.\n',
+      }),
+    );
+
+    await expect(service.checkRestorePermissions()).resolves.toEqual([
+      'The restore role cannot drop TABLE public.users.',
+    ]);
+    const probe = findCall('psql')!;
+    expect(callToString(probe)).toContain('-U restore_role');
+    expect(callToString(probe)).toContain("pg_has_role(owner, 'USAGE')");
+    expect(probe[2]).toMatchObject({ timeout: 7000, killSignal: 'SIGKILL' });
+  });
+
   describe('verifyBackup', () => {
     it('reads the archive table of contents, not just the file size', async () => {
-      const service = buildService();
+      const service = buildService({ PG_TOOLS_TIMEOUT_MS: '12000' });
 
       expect(await service.verifyBackup('/backups/x.dump')).toBe(true);
 
       const args = callToString(findCall('pg_restore')!);
       expect(args).toContain('--list');
+      expect(findCall('pg_restore')?.[2]).toMatchObject({
+        timeout: 12000,
+        killSignal: 'SIGKILL',
+      });
     });
 
     it('rejects an archive whose table of contents cannot be read', async () => {
@@ -323,9 +358,7 @@ describe('DatabaseBackupService', () => {
       const dump = mockExec.mock.calls.find((c) =>
         String(c[0]).endsWith('pg_dump'),
       );
-      expect(posix(dump?.[0])).toBe(
-        '/usr/libexec/postgresql17/pg_dump',
-      );
+      expect(posix(dump?.[0])).toBe('/usr/libexec/postgresql17/pg_dump');
     });
 
     it('falls back to the Debian directory, then to PATH', async () => {

@@ -143,7 +143,7 @@ describe('RollbackService', () => {
 
       const result = await rollbackService.executeRollback();
 
-      expect(result.error).toContain('clean application schema');
+      expect(result.error).toContain('manual restore procedure');
       expect(result.error).toContain('/backups/idenplane-backup-x.dump');
     });
 

@@ -145,8 +145,8 @@ export class RollbackService {
 
       return (
         `  Archive: ${archive}\n` +
-        '  Restore into a clean application schema, preserving upgrade_audit_log separately. ' +
-        'See the Upgrading guide for the live restore requirements.'
+        '  Stop application traffic before restoring this archive. ' +
+        'See the manual restore procedure in the Upgrading guide.'
       );
     } catch {
       return '  (could not determine the backup archive for that upgrade)';
@@ -166,10 +166,10 @@ export class RollbackService {
     // separately from UPGRADE_API_ENABLED, because it is a strictly harder
     // operation than running migrations:
     //
-    //   Resetting the schema needs ACCESS EXCLUSIVE locks, which conflict with any query
+    //   Replacing archived tables needs ACCESS EXCLUSIVE locks, which conflict with any query
     //   another replica is running. With more than one replica up, the restore
     //   blocks — and once it does get the lock, the other replicas are talking
-    //   to a schema being dropped and recreated underneath them.
+    //   to tables being dropped and recreated underneath them.
     //
     // Scaling to a single replica first is a deployment decision this service
     // cannot make or verify, so the default is to refuse and identify the archive.
@@ -252,7 +252,9 @@ export class RollbackService {
       }
 
       // Verify backup is valid
-      if (!(await this.databaseBackupService.verifyBackup(backup.path))) {
+      if (
+        !(await this.databaseBackupService.verifyBackup(backup.path, signal))
+      ) {
         return {
           success: false,
           timestamp,

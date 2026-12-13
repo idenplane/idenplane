@@ -130,6 +130,21 @@ export class PreUpgradeValidatorService {
     else if (versionCheck.status === 'warn') warnings++;
     else failures++;
 
+    // 10. Check the role and connection that will perform the restore.
+    const permissionCheck =
+      toolingCheck.status === 'pass'
+        ? await this.checkRestorePermissions()
+        : {
+            name: 'restore_permissions',
+            status: 'warn' as const,
+            message:
+              'Restore permissions could not be checked without the PostgreSQL client tools',
+          };
+    checks.push(permissionCheck);
+    if (permissionCheck.status === 'pass') passed++;
+    else if (permissionCheck.status === 'warn') warnings++;
+    else failures++;
+
     const canProceed = failures === 0;
 
     this.logger.log(
@@ -258,6 +273,32 @@ export class PreUpgradeValidatorService {
     }
 
     return pending;
+  }
+
+  private async checkRestorePermissions(): Promise<PreUpgradeCheck> {
+    try {
+      const problems =
+        await this.databaseBackupService.checkRestorePermissions();
+      return problems.length === 0
+        ? {
+            name: 'restore_permissions',
+            status: 'pass',
+            message: 'The restore role can replace the application objects',
+          }
+        : {
+            name: 'restore_permissions',
+            status: 'fail',
+            message: 'The restore role lacks permissions required for rollback',
+            details: problems.join('\n'),
+          };
+    } catch (err) {
+      return {
+        name: 'restore_permissions',
+        status: 'fail',
+        message: 'Unable to verify restore role permissions',
+        details: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   /**

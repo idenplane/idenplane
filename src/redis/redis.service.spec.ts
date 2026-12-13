@@ -63,41 +63,44 @@ describe('RedisService', () => {
     expect(service.getClient()).toBe(client);
   });
 
-  it('uses the URL credentials, TLS and database with authenticated Sentinel', () => {
-    const log = jest
-      .spyOn(Logger.prototype, 'log')
-      .mockImplementation(() => {});
-    process.env['REDIS_URL'] = 'rediss://app:p%40ss@unused:6380/4';
-    process.env['REDIS_SENTINEL_HOSTS'] = 'first:26380,second';
-    process.env['REDIS_SENTINEL_NAME'] = 'primary';
-    process.env['REDIS_SENTINEL_USERNAME'] = 'monitor';
-    process.env['REDIS_SENTINEL_PASSWORD'] = 'sentinel-secret';
-    process.env['REDIS_SENTINEL_TLS'] = 'true';
+  it.each(['rediss', 'REDISS'])(
+    'uses the URL credentials, TLS and database with authenticated Sentinel (%s)',
+    (scheme) => {
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => {});
+      process.env['REDIS_URL'] = `${scheme}://app:p%40ss@unused:6380/4`;
+      process.env['REDIS_SENTINEL_HOSTS'] = 'first:26380,second';
+      process.env['REDIS_SENTINEL_NAME'] = 'primary';
+      process.env['REDIS_SENTINEL_USERNAME'] = 'monitor';
+      process.env['REDIS_SENTINEL_PASSWORD'] = 'sentinel-secret';
+      process.env['REDIS_SENTINEL_TLS'] = 'true';
 
-    const { options } = captureClient();
-    expect(options).toMatchObject({
-      username: 'app',
-      password: 'p@ss',
-      db: 4,
-      enableTLSForSentinelMode: true,
-      sentinelTLS: {},
-      sentinelUsername: 'monitor',
-      sentinelPassword: 'sentinel-secret',
-      sentinels: [
-        { host: 'first', port: 26380 },
-        { host: 'second', port: 26379 },
-      ],
-      name: 'primary',
-    });
-    expect(options.tls).toBeDefined();
-    expect(options.sentinelRetryStrategy?.(10_000)).toBe(5000);
-    expect(log).toHaveBeenCalledWith(
-      'Connecting to Redis via Sentinel (2 hosts)',
-    );
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(
-      /p%40ss|sentinel-secret/,
-    );
-  });
+      const { options } = captureClient();
+      expect(options).toMatchObject({
+        username: 'app',
+        password: 'p@ss',
+        db: 4,
+        enableTLSForSentinelMode: true,
+        sentinelTLS: {},
+        sentinelUsername: 'monitor',
+        sentinelPassword: 'sentinel-secret',
+        sentinels: [
+          { host: 'first', port: 26380 },
+          { host: 'second', port: 26379 },
+        ],
+        name: 'primary',
+      });
+      expect(options.tls).toBeDefined();
+      expect(options.sentinelRetryStrategy?.(10_000)).toBe(5000);
+      expect(log).toHaveBeenCalledWith(
+        'Connecting to Redis via Sentinel (2 hosts)',
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(
+        /p%40ss|sentinel-secret/,
+      );
+    },
+  );
 
   it('logs the endpoint without credentials and bounds outage warnings', () => {
     const log = jest

@@ -745,6 +745,22 @@
           "type": "string",
           "description": "Maximum backup age in days. Always keeps at least the newest three backups."
         },
+        "PG_BACKUP_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for pg_dump in milliseconds (default 1800000)."
+        },
+        "PG_RESTORE_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for streaming and applying a restore in milliseconds (default 1800000)."
+        },
+        "PG_TOOLS_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for PostgreSQL client probes and archive listing in milliseconds (default 60000)."
+        },
+        "PG_RESTORE_LOCK_TIMEOUT_MS": {
+          "type": "string",
+          "description": "PostgreSQL lock wait limit during restore in milliseconds (default 15000)."
+        },
         "PG_BIN_DIR": {
           "type": "string",
           "description": "Directory containing the PostgreSQL client tools."
@@ -1171,7 +1187,6 @@
     "secrets": {
       "type": "object",
       "description": "Sensitive environment variables stored in a Kubernetes Secret.",
-      "additionalProperties": false,
       "properties": {
         "existingSecret": {
           "type": "string",

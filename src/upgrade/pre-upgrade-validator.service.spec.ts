@@ -63,6 +63,7 @@ describe('PreUpgradeValidatorService', () => {
       // Matching majors by default; the version-match tests override this.
       clientMajorVersion: jest.fn().mockResolvedValue(16),
       setServerMajor: jest.fn(),
+      checkRestorePermissions: jest.fn().mockResolvedValue([]),
     } as unknown as jest.Mocked<DatabaseBackupService>;
 
     // Defaults: directory usable, plenty of space. Individual tests override.
@@ -107,6 +108,25 @@ describe('PreUpgradeValidatorService', () => {
 
       expect(result.canProceed).toBe(true);
       expect(result.summary.failures).toBe(0);
+    });
+
+    it('blocks an upgrade if the restore role cannot drop archived objects', async () => {
+      mockPrisma.$connect.mockResolvedValue(undefined);
+      mockPrisma.$queryRaw.mockResolvedValue([]);
+      (execSync as jest.Mock).mockReturnValue('All migrations are up to date.');
+      mockBackupService.checkRestorePermissions.mockResolvedValue([
+        'The restore role cannot drop TABLE public.users.',
+      ]);
+
+      const result = await validatorService.validate();
+      expect(result.canProceed).toBe(false);
+      expect(result.checks).toContainEqual(
+        expect.objectContaining({
+          name: 'restore_permissions',
+          status: 'fail',
+          details: expect.stringContaining('public.users'),
+        }),
+      );
     });
 
     it('should return canProceed=false when any check fails', async () => {
