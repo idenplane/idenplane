@@ -390,6 +390,31 @@ describe('UsersService', () => {
       expect(sessionsService.revokeAllUserSessions).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])(
+      'clears directory enablement ownership on an explicit enabled=%s update',
+      async (enabled) => {
+        prisma.user.findFirst.mockResolvedValue({
+          ...mockUser,
+          enabled: false,
+          federationDisabled: true,
+        });
+        prisma.user.update.mockResolvedValue({
+          ...mockUser,
+          enabled,
+          federationDisabled: null,
+        });
+        await service.update(mockRealm, 'user-1', { enabled });
+        expect(prisma.user.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              enabled,
+              federationDisabled: null,
+            }),
+          }),
+        );
+      },
+    );
+
     it('should update and return the user', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);
       const updatedUser = { ...mockUser, firstName: 'Updated' };

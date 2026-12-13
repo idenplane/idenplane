@@ -195,7 +195,12 @@ export class Auth0ImporterService {
     // for organization members. A user that already exists (an earlier
     // batch of the same export) counts, so members are added on every run.
     const ids = new Map<string, string>();
-    const collisions = new ImportUserCollisions(this.prisma, realmId, report);
+    const collisions = new ImportUserCollisions(
+      this.prisma,
+      realmId,
+      report,
+      'exact',
+    );
     for (const user of data.users ?? []) {
       const username = user.username ?? user.email ?? user.user_id;
       if (!username) {
@@ -210,7 +215,11 @@ export class Auth0ImporterService {
       try {
         const conflict = await collisions.check(username, user.email);
         if (conflict) {
-          collisions.skip(username, conflict.reason);
+          collisions.skip(
+            username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
           if (user.user_id && conflict.existingId)
             ids.set(user.user_id, conflict.existingId);
           continue;
@@ -240,7 +249,7 @@ export class Auth0ImporterService {
           id = created.id;
         }
         if (user.user_id) ids.set(user.user_id, id);
-        collisions.accept(username, user.email);
+        collisions.accept(username, user.email, id);
         report.summary.users.created++;
       } catch (error: unknown) {
         report.summary.users.failed++;

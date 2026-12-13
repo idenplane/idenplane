@@ -563,7 +563,7 @@ Every linked user keeps the UUID of their entry (`uuidLdapAttr`). A sync and a s
 
 ### Active Directory account status
 
-During sync and sign-in, Idenplane reads the Active Directory account flags. If Active Directory disables or locks a linked account, Idenplane disables it locally and revokes its browser sessions, OAuth sessions and refresh tokens. It re-enables the local account when Active Directory enables and unlocks it if Idenplane recorded the original directory disablement. An explicit local deactivation takes precedence over that restoration.
+During sync and sign-in, Idenplane reads Active Directory's `ACCOUNTDISABLE` flag. When Active Directory disables a linked account, Idenplane disables it locally and revokes its browser sessions, OAuth sessions and refresh tokens. It restores accounts it disabled when Active Directory enables them. An explicit local deactivation takes precedence over that restoration. A temporary Active Directory lockout is handled by the directory's password bind and leaves local sessions in place.
 
 ### Writable LDAP providers
 

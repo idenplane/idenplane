@@ -217,51 +217,47 @@ export class KeycloakImporterService {
             string | undefined) ?? String(data.realm));
     const realmName = options.targetRealm ?? exportRealmName;
 
-    if (options.dryRun) {
-      // Dry-run: simulate without writing — no transaction needed.
-      const realmId = await this.importRealmEntity(
-        data,
-        realmName,
-        report,
-        true,
-      );
-      if (!realmId) {
-        report.completedAt = new Date();
-        return report;
-      }
-      await this.importRoles(data, realmId, report, true);
-      await this.importGroups(data.groups ?? [], realmId, null, report, true);
-      await this.importClientScopes(data, realmId, report, true);
-      await this.importClients(data, realmId, report, true);
-      await this.importClientRoles(data, realmId, report, true);
-      const users = new Map<KeycloakUser, string | null>();
-      const federations = await this.importUserFederations(
-        data,
-        realmId,
-        report,
-        true,
-      );
-      await this.importUsers(data, realmId, report, true, undefined, {
-        users,
-        federations,
-      });
-      const aliases = await this.importIdentityProviders(
-        data,
-        { id: realmId, name: realmName },
-        report,
-        true,
-      );
-      await this.importFederatedIdentities(
-        data,
-        realmId,
-        { users, aliases },
-        report,
-        true,
-      );
-    } else {
-      // Real import: wrap every write in a single transaction so that any
-      // failure causes a full rollback, preventing partial/corrupt data.
-      try {
+    try {
+      if (options.dryRun) {
+        // Dry-run: simulate without writing — no transaction needed.
+        const realmId = await this.importRealmEntity(
+          data,
+          realmName,
+          report,
+          true,
+        );
+        await this.importRoles(data, realmId, report, true);
+        await this.importGroups(data.groups ?? [], realmId, null, report, true);
+        await this.importClientScopes(data, realmId, report, true);
+        await this.importClients(data, realmId, report, true);
+        await this.importClientRoles(data, realmId, report, true);
+        const users = new Map<KeycloakUser, string | null>();
+        const federations = await this.importUserFederations(
+          data,
+          realmId,
+          report,
+          true,
+        );
+        await this.importUsers(data, realmId, report, true, undefined, {
+          users,
+          federations,
+        });
+        const aliases = await this.importIdentityProviders(
+          data,
+          { id: realmId, name: realmName },
+          report,
+          true,
+        );
+        await this.importFederatedIdentities(
+          data,
+          realmId,
+          { users, aliases },
+          report,
+          true,
+        );
+      } else {
+        // Real import: wrap every write in a single transaction so that any
+        // failure causes a full rollback, preventing partial/corrupt data.
         await this.prisma.$transaction(async (tx) => {
           const realmId = await this.importRealmEntity(
             data,
@@ -270,13 +266,6 @@ export class KeycloakImporterService {
             false,
             tx,
           );
-          if (!realmId) {
-            // A fatal realm-level error was already recorded; abort the transaction.
-            throw new Error(
-              `Failed to create realm '${realmName}' — rolling back`,
-            );
-          }
-
           await this.importRoles(data, realmId, report, false, tx);
           const groupIds = new Map<string, string>();
           await this.importGroups(
@@ -331,22 +320,21 @@ export class KeycloakImporterService {
             tx,
           );
         }, IMPORT_TRANSACTION_OPTIONS);
-      } catch (error: unknown) {
-        for (const stats of Object.values(report.summary)) stats.created = 0;
-        const err = error as Error;
-        // If the error was injected by us to trigger a rollback it is already
-        // recorded in report.errors.  For any other unexpected error, add it.
-        const alreadyRecorded = report.errors.some(
-          (e) => e.error === err.message,
-        );
-        if (!alreadyRecorded) {
-          report.errors.push({
-            entity: 'realm',
-            name: realmName,
-            error: err.message,
-          });
-        }
       }
+    } catch (error: unknown) {
+      for (const stats of Object.values(report.summary)) stats.created = 0;
+      const failure = report.errors[0] ?? {
+        entity: 'realm',
+        name: realmName,
+        error: error instanceof Error ? error.message : String(error),
+      };
+      if (!report.errors.length) report.errors.push(failure);
+      report.warnings.push({
+        entity: failure.entity,
+        message: options.dryRun
+          ? `Import would stop at ${failure.entity} '${failure.name}' and roll back all changes.`
+          : `Import stopped at ${failure.entity} '${failure.name}' and rolled back all changes.`,
+      });
     }
 
     report.completedAt = new Date();
@@ -359,7 +347,7 @@ export class KeycloakImporterService {
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
-  ): Promise<string | null> {
+  ): Promise<string> {
     const db = tx ?? this.prisma;
     try {
       const existing = await db.realm.findUnique({
@@ -372,11 +360,6 @@ export class KeycloakImporterService {
           message: `Realm '${realmName}' already exists, using existing`,
         });
         return existing.id;
-      }
-
-      if (dryRun) {
-        report.summary.realms.created++;
-        return 'dry-run-realm-id';
       }
 
       const locales = keycloakLocales(data);
@@ -403,6 +386,11 @@ export class KeycloakImporterService {
       for (const message of signing.warnings) {
         report.warnings.push({ entity: 'realm', message });
       }
+      if (dryRun) {
+        report.summary.realms.created++;
+        return 'dry-run-realm-id';
+      }
+
       const keyPairs = [];
       for (const algorithm of signing.algorithms) {
         keyPairs.push(await this.jwk.generateKeyPair(algorithm));
@@ -467,8 +455,7 @@ export class KeycloakImporterService {
         name: realmName,
         error: (error as Error).message,
       });
-      if (!dryRun) throw error;
-      return null;
+      throw error;
     }
   }
 
@@ -516,7 +503,7 @@ export class KeycloakImporterService {
           name: role.name,
           error: (error as Error).message,
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
   }
@@ -581,13 +568,15 @@ export class KeycloakImporterService {
           );
         }
       } catch (error: unknown) {
+        // A nested group has already recorded the failure at its source.
+        if (report.errors.length) throw error;
         report.summary.groups.failed++;
         report.errors.push({
           entity: 'group',
           name: group.name,
           error: (error as Error).message,
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
   }
@@ -662,7 +651,7 @@ export class KeycloakImporterService {
             name: `${clientId}/${role.name}`,
             error: (error as Error).message,
           });
-          if (!dryRun) throw error;
+          throw error;
         }
       }
     }
@@ -891,7 +880,7 @@ export class KeycloakImporterService {
           name: scope.name,
           error: (error as Error).message,
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
   }
@@ -1043,7 +1032,7 @@ export class KeycloakImporterService {
           name: client.clientId,
           error: (error as Error).message,
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
   }
@@ -1091,7 +1080,7 @@ export class KeycloakImporterService {
         name: client.clientId,
         error: (error as Error).message,
       });
-      if (!dryRun) throw error;
+      throw error;
     }
   }
 
@@ -1197,7 +1186,11 @@ export class KeycloakImporterService {
       try {
         const conflict = await collisions.check(user.username, user.email);
         if (conflict) {
-          collisions.skip(user.username, conflict.reason);
+          collisions.skip(
+            user.username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
           continue;
         }
         const federationLink = user.federationLink
@@ -1344,7 +1337,7 @@ export class KeycloakImporterService {
           name: user.username,
           error: errRecord.message ?? String(error),
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
   }
@@ -1473,7 +1466,7 @@ export class KeycloakImporterService {
           name: idp.alias,
           error: (error as Error).message,
         });
-        if (!dryRun) throw error;
+        throw error;
       }
     }
     return aliases;
@@ -1576,7 +1569,7 @@ export class KeycloakImporterService {
             name: `${user.username}/${alias}`,
             error: (error as Error).message,
           });
-          if (!dryRun) throw error;
+          throw error;
         }
       }
     }

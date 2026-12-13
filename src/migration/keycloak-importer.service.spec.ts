@@ -776,6 +776,46 @@ describe('KeycloakImporterService', () => {
       expect(report.errors).toHaveLength(1);
     });
 
+    it('stops at the same failing entity in the preview and the import', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ id: 'existing-realm' });
+      prisma.user.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where.username === 'broken-user')
+          throw new Error('user lookup failed');
+        return null;
+      });
+      const data = {
+        realm: 'exists',
+        users: [
+          { username: 'first-user' },
+          { username: 'broken-user' },
+          { username: 'later-user' },
+        ],
+      };
+      const preview = await service.importRealm(data, { dryRun: true });
+      const imported = await service.importRealm(data, { dryRun: false });
+      expect(preview.summary).toEqual(imported.summary);
+      expect(preview.summary.users).toEqual({
+        created: 0,
+        skipped: 0,
+        failed: 1,
+      });
+      expect(preview.errors).toEqual([
+        { entity: 'user', name: 'broken-user', error: 'user lookup failed' },
+      ]);
+      expect(imported.errors).toEqual(preview.errors);
+      expect(preview.warnings).toContainEqual({
+        entity: 'user',
+        message:
+          "Import would stop at user 'broken-user' and roll back all changes.",
+      });
+      expect(prisma.user.createManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findFirst).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ username: 'later-user' }),
+        }),
+      );
+    });
+
     it('previews the same accounts skipped by a larger import', async () => {
       prisma.realm.findUnique.mockResolvedValue({ id: 'existing-realm' });
       prisma.user.findFirst.mockImplementation(async ({ where }: any) =>
@@ -812,7 +852,9 @@ describe('KeycloakImporterService', () => {
         expect.arrayContaining([
           expect.stringMatching(/dup-email.*duplicate email/),
           expect.stringMatching(/user-3.*duplicate username/),
-          expect.stringMatching(/already-there.*username already exists/),
+          expect.stringMatching(
+            /1 user record.*already in the target realm.*already-there/,
+          ),
           expect.stringMatching(/exists-email.*email already belongs/),
         ]),
       );

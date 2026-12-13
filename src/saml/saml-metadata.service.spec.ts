@@ -80,6 +80,14 @@ describe('SamlMetadataService', () => {
       expect(certs[0].raw).toEqual(
         (await service.currentCertificate(mockRealm)).raw,
       );
+      const renamed = { ...mockRealm, name: 'renamed-realm' };
+      expect((await service.currentCertificate(renamed)).raw).toEqual(
+        certs[0].raw,
+      );
+      expect(await service.generateMetadata(renamed, baseUrl)).toContain(
+        `<ds:X509Certificate>${certs[0].raw.toString('base64')}</ds:X509Certificate>`,
+      );
+      expect(certs[0].subject).toContain(`CN=${mockRealm.id}`);
       expect(certs[1].serialNumber).not.toBe(certs[0].serialNumber);
       for (const cert of certs) {
         expect(cert.publicKey.export({ type: 'spki', format: 'pem' })).toBe(

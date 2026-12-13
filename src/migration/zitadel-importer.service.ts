@@ -170,7 +170,12 @@ export class ZitadelImporterService {
     report: MigrationReport,
     dryRun: boolean,
   ): Promise<void> {
-    const collisions = new ImportUserCollisions(this.prisma, realmId, report);
+    const collisions = new ImportUserCollisions(
+      this.prisma,
+      realmId,
+      report,
+      'exact',
+    );
     for (const user of data.users ?? []) {
       if (user.machine) {
         report.warnings.push({
@@ -197,7 +202,11 @@ export class ZitadelImporterService {
           user.human?.email?.email,
         );
         if (conflict) {
-          collisions.skip(username, conflict.reason);
+          collisions.skip(
+            username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
           continue;
         }
         if (!dryRun) {

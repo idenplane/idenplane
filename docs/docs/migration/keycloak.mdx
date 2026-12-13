@@ -140,9 +140,9 @@ curl -X POST "http://localhost:3000/admin/migration/keycloak" \
   }'
 ```
 
-A dry run reports the users that would be imported or skipped without writing any data. The preview and import skip duplicate usernames and emails, including collisions with users in the target realm. Email matching is case-insensitive. Each warning names the skipped user and explains the collision.
+A dry run reports the users that would be imported or skipped without writing any data. The preview and import skip duplicate usernames and emails, including collisions with users in the target realm. Email matching is case-insensitive. Collision warnings identify the affected users. Records whose usernames already exist in the realm are counted in one warning with up to five example names.
 
-A real Keycloak import runs in one transaction. It can wait up to two minutes for a transaction slot and run for up to ten minutes. If it fails unexpectedly, the transaction rolls back all writes from that run.
+A real Keycloak import runs in one transaction. It can wait up to two minutes for a transaction slot and run for up to ten minutes. An unexpected failure rolls back all writes from that run. A preview stops at the first failure it can detect and reports that the import would roll back. Database write failures can only surface during a real import.
 
 ### Request Size Limit
 

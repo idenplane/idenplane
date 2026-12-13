@@ -131,7 +131,13 @@ describe('LoginFlowService', () => {
       expect(res.cookie).toHaveBeenCalledWith(
         MFA_ENROLLMENT_COOKIE,
         'enrolment',
-        expect.objectContaining({ httpOnly: true }),
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          maxAge: 900_000,
+          path: '/realms/test-realm',
+        }),
       );
       expect(res.redirect).toHaveBeenCalledWith(
         expect.stringContaining('/realms/test-realm/account/totp-setup'),

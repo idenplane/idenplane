@@ -355,14 +355,25 @@ export class AuthentikImporterService {
       let isNew: boolean;
       try {
         if (!user.username) throw new Error('User has no username');
-        const email = normalizeEmail(user.email);
+        let email = normalizeEmail(user.email);
         const conflict = await collisions.check(user.username, email);
-        if (conflict) {
-          collisions.skip(user.username, conflict.reason);
+        if (conflict && conflict.kind !== 'email') {
+          collisions.skip(
+            user.username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
           if (!conflict.existingId) continue;
           userId = conflict.existingId;
           isNew = false;
         } else {
+          if (conflict) {
+            report.warnings.push({
+              entity: 'user',
+              message: `User '${username}' was imported without an e-mail address (${conflict.reason}).`,
+            });
+            email = null;
+          }
           userId = await this.createUser(
             user,
             realmId,
@@ -372,7 +383,7 @@ export class AuthentikImporterService {
             attributeByName,
             droppedAttributes,
           );
-          collisions.accept(user.username, email);
+          collisions.accept(user.username, email, userId);
           report.summary.users.created++;
           isNew = true;
         }

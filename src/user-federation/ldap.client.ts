@@ -126,10 +126,8 @@ export function rangedAttributeName(
 export function adAccountDisabled(entry: LdapUserEntry): boolean | undefined {
   const accountControl = entry.attributes['useraccountcontrol']?.[0];
   if (!accountControl || !/^\d+$/.test(accountControl)) return undefined;
-  const computed = Number(
-    entry.attributes['msds-user-account-control-computed']?.[0],
-  );
-  return (Number(accountControl) & 0x12) !== 0 || (computed & 0x10) !== 0;
+  // ACCOUNTDISABLE. Password lockout is enforced by the directory's bind.
+  return (Number(accountControl) & 0x2) !== 0;
 }
 
 /** Whether the UUID attribute is Active Directory's binary objectGUID. */
@@ -831,7 +829,6 @@ export class LdapClientWrapper {
         this.searchConfig.uuidLdapAttr,
         'memberOf',
         'userAccountControl',
-        'msDS-User-Account-Control-Computed',
       ]),
     ];
   }

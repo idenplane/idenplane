@@ -114,7 +114,7 @@ describe('Auth0ImporterService', () => {
     service = module.get(Auth0ImporterService);
   });
 
-  it('reports duplicate users consistently in a preview and an import', async () => {
+  it('skips exact collisions and keeps case-variant emails in both modes', async () => {
     prisma.user.findMany.mockResolvedValue([
       { username: 'existing', email: 'Taken@example.test' },
     ]);
@@ -123,6 +123,8 @@ describe('Auth0ImporterService', () => {
       { user_id: 'b', username: 'second', email: 'FIRST@example.test' },
       { user_id: 'c', username: 'first' },
       { user_id: 'd', username: 'third', email: 'TAKEN@example.test' },
+      { user_id: 'e', username: 'exact-export', email: 'first@example.test' },
+      { user_id: 'f', username: 'exact-existing', email: 'Taken@example.test' },
     ];
     const run = (dryRun: boolean) =>
       service.importData({ users }, { targetRealm: 'demo', dryRun });
@@ -131,11 +133,17 @@ describe('Auth0ImporterService', () => {
     expect(preview.summary).toEqual(imported.summary);
     expect(preview.warnings).toEqual(imported.warnings);
     expect(imported.summary.users).toEqual({
-      created: 1,
+      created: 3,
       skipped: 3,
       failed: 0,
     });
-    expect(prisma.user.create).toHaveBeenCalledTimes(1);
+    expect(
+      prisma.user.create.mock.calls.map(([{ data }]: any[]) => data.email),
+    ).toEqual([
+      'first@example.test',
+      'FIRST@example.test',
+      'TAKEN@example.test',
+    ]);
   });
 
   it('should fail if realm does not exist', async () => {

@@ -1,3 +1,5 @@
+import { ThemeService } from '../src/theme/theme.service';
+import { NAMEID_FORMATS } from '../src/identity-providers/saml-config';
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types';
 import { randomUUID, X509Certificate } from 'node:crypto';
@@ -270,30 +272,83 @@ describe('SAML resume after sign-in (e2e)', () => {
     expect(samlResponseOf(resumed.text)).toContain(`InResponseTo="${id}"`);
   });
 
-  it('uses the configured NameID format and returns InvalidNameIDPolicy for another format', async () => {
+  it('negotiates supported NameID formats for an email-configured provider', async () => {
     const user = await newUser();
     const browser = new Browser(app);
-    const format = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
     const policy = (value: string) => `<samlp:NameIDPolicy Format="${value}"/>`;
-    await browser.get(
-      authnRequestUrl(`_${randomUUID()}`, 'rs-1', '', policy(format)),
-    );
+    const ask = (format: string) =>
+      browser.get(
+        authnRequestUrl(`_${randomUUID()}`, 'rs-1', '', policy(format)),
+      );
+
+    // A requested format survives the round trip through sign-in.
+    expect((await ask(NAMEID_FORMATS.persistent)).status).toBe(302);
     const signedIn = await signInWithPassword(browser, user.username);
-    const accepted = await browser.get(signedIn.headers['location']);
-    expect(samlResponseOf(accepted.text)).toContain(
-      `Format="${format}">${user.email}</saml:NameID>`,
+    const resumed = await browser.get(signedIn.headers['location']);
+    expect(samlResponseOf(resumed.text)).toContain(
+      `Format="${NAMEID_FORMATS.persistent}">${user.id}</saml:NameID>`,
     );
-    const refused = await browser.get(
-      authnRequestUrl(
-        `_${randomUUID()}`,
-        'rs-1',
-        '',
-        policy('urn:oasis:names:tc:SAML:2.0:nameid-format:transient'),
+
+    const transient = samlResponseOf(
+      (await ask(NAMEID_FORMATS.transient)).text,
+    );
+    expect(transient).toMatch(
+      new RegExp(
+        `Format="${NAMEID_FORMATS.transient}">_[0-9a-f-]+</saml:NameID>`,
       ),
     );
-    expect(samlResponseOf(refused.text)).toContain(
-      'status:InvalidNameIDPolicy',
+    const unspecified = samlResponseOf(
+      (await ask(NAMEID_FORMATS.unspecified)).text,
     );
+    expect(unspecified).toContain(
+      `Format="${NAMEID_FORMATS.emailAddress}">${user.email}</saml:NameID>`,
+    );
+    const refused = samlResponseOf(
+      (await ask('urn:example:unknown-name-id')).text,
+    );
+    expect(refused).toContain('status:InvalidNameIDPolicy');
+  });
+
+  it('posts a SAML response with the built-in messages when the login theme omits them', async () => {
+    const theme = jest
+      .spyOn(ctx.app.get(ThemeService), 'getRealmThemeName')
+      .mockReturnValueOnce('standalone-test-theme');
+    try {
+      const response = await new Browser(app).get(
+        authnRequestUrl(`_${randomUUID()}`, 'rs-1', 'IsPassive="true"'),
+      );
+      expect(response.status).toBe(200);
+      expect(response.text).toContain('<title>Sign In</title>');
+      expect(response.text).toContain('>Continue</button>');
+      expect(samlResponseOf(response.text)).toContain('status:NoPassive');
+    } finally {
+      theme.mockRestore();
+    }
+  });
+
+  it('guards the public certificate like metadata and serves it with no-store', async () => {
+    const browser = new Browser(app);
+    const endpoint = (realm: string, name: string) =>
+      `/realms/${realm}/protocol/saml/${name}`;
+    const disabled = await ctx.prisma.realm.create({
+      data: { name: 'e2e-saml-resume-disabled', enabled: false },
+    });
+    try {
+      for (const name of ['certificate', 'descriptor']) {
+        const response = await browser.get(endpoint(REALM, name));
+        expect(response.status).toBe(200);
+        expect(response.headers['cache-control']).toBe('no-store');
+        expect((await browser.get(endpoint(disabled.name, name))).status).toBe(
+          403,
+        );
+        expect(
+          (await browser.get(endpoint('e2e-saml-realm-does-not-exist', name)))
+            .status,
+        ).toBe(404);
+      }
+    } finally {
+      await ctx.prisma.realm.delete({ where: { id: disabled.id } });
+    }
   });
 
   it('publishes the certificate used by both signatures and its fingerprints', async () => {

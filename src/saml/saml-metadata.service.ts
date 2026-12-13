@@ -30,7 +30,7 @@ export class SamlMetadataService {
     const key = await this.lookups.activeSigningKey(realm.id);
     if (!key)
       throw new NotFoundException('Realm has no SAML signing certificate');
-    return samlIdpCertificate(realm.name, key);
+    return samlIdpCertificate(realm.id, key);
   }
 
   async generateMetadata(realm: Realm, baseUrl: string): Promise<string> {
@@ -42,7 +42,7 @@ export class SamlMetadataService {
     });
     const certificates = await Promise.all(
       keys.map((key) =>
-        samlIdpCertificate(realm.name, {
+        samlIdpCertificate(realm.id, {
           ...key,
           privateKey: signingKeySecrets.privateKeyPem(this.crypto, key),
         }),

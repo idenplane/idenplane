@@ -41,7 +41,10 @@ import {
   parseSpMetadata,
   type SpMetadataImport,
 } from './saml-sp-metadata.js';
-import { isSamlEndpointUrl } from '../identity-providers/saml-config.js';
+import {
+  isSamlEndpointUrl,
+  NAMEID_FORMATS,
+} from '../identity-providers/saml-config.js';
 import {
   ResponseTooLargeError,
   SsrfBlockedError,
@@ -60,6 +63,17 @@ import {
   type RedirectQuery,
   type SamlAuthnRequest,
 } from './saml-request-verifier.js';
+
+const nameIdResolvers = new Map<string, (user: User) => string>([
+  [NAMEID_FORMATS.unspecified, (user) => user.username],
+  [NAMEID_FORMATS.emailAddress, (user) => user.email ?? user.username],
+  [NAMEID_FORMATS.persistent, (user) => user.id],
+  [NAMEID_FORMATS.transient, () => `_${randomUUID()}`],
+]);
+
+export function supportsSamlNameIdFormat(format: string): boolean {
+  return nameIdResolvers.has(format);
+}
 
 const inflateAsync = promisify(inflate);
 
@@ -435,6 +449,7 @@ export class SamlIdpService {
       inResponseTo?: string | null;
       acsUrl?: string;
       sessionIndex?: string;
+      nameIdFormat?: string;
     } = {},
   ): Promise<IssuedSamlResponse> {
     const inResponseTo = options.inResponseTo || undefined;
@@ -453,20 +468,21 @@ export class SamlIdpService {
     const responseId = `_${randomUUID()}`;
     const assertionId = `_${randomUUID()}`;
 
-    const nameId = this.resolveNameId(sp, user);
+    const nameIdFormat = options.nameIdFormat ?? sp.nameIdFormat;
+    const nameId = this.resolveNameId(nameIdFormat, user);
     const sessionIndex = options.sessionIndex ?? `_${randomUUID()}`;
     const algorithm = signingAlgorithmName(sp.signatureAlgorithm);
 
     const certificatePem =
       sp.signAssertions || sp.signResponses
-        ? (await samlIdpCertificate(realm.name, signingKey)).toString()
+        ? (await samlIdpCertificate(realm.id, signingKey)).toString()
         : undefined;
     const attributeStatement = await this.buildAttributeStatement(sp, user);
 
     const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
   <saml:Issuer>${this.escapeXml(issuer)}</saml:Issuer>
   <saml:Subject>
-    <saml:NameID Format="${this.escapeXml(sp.nameIdFormat)}">${this.escapeXml(nameId)}</saml:NameID>
+    <saml:NameID Format="${this.escapeXml(nameIdFormat)}">${this.escapeXml(nameId)}</saml:NameID>
     <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
       <saml:SubjectConfirmationData${inResponseTo ? ` InResponseTo="${this.escapeXml(inResponseTo)}"` : ''} NotOnOrAfter="${notOnOrAfter.toISOString()}" Recipient="${this.escapeXml(acsUrl)}" />
     </saml:SubjectConfirmation>
@@ -519,7 +535,7 @@ export class SamlIdpService {
     return {
       samlResponse: Buffer.from(finalResponse, 'utf-8').toString('base64'),
       nameId,
-      nameIdFormat: sp.nameIdFormat,
+      nameIdFormat,
       sessionIndex,
     };
   }
@@ -549,7 +565,7 @@ export class SamlIdpService {
         id,
         key.privateKey,
         signingAlgorithmName(sp.signatureAlgorithm),
-        (await samlIdpCertificate(realm.name, key)).toString(),
+        (await samlIdpCertificate(realm.id, key)).toString(),
       );
     }
     return Buffer.from(xml).toString('base64');
@@ -813,18 +829,8 @@ export class SamlIdpService {
 
   // ─── PRIVATE HELPERS ───────────────────────────────────
 
-  private resolveNameId(sp: SamlServiceProvider, user: User): string {
-    switch (sp.nameIdFormat) {
-      case 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress':
-        return user.email ?? user.username;
-      case 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent':
-        return user.id;
-      case 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient':
-        return `_${randomUUID()}`;
-      case 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified':
-      default:
-        return user.username;
-    }
+  private resolveNameId(format: string, user: User): string {
+    return nameIdResolvers.get(format)?.(user) ?? user.username;
   }
 
   /**

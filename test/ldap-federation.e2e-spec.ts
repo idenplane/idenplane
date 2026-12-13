@@ -22,7 +22,10 @@ import { UserFederationService } from '../src/user-federation/user-federation.se
 import { VerificationService } from '../src/verification/verification.service';
 import { LoginService } from '../src/login/login.service';
 import { CryptoService } from '../src/crypto/crypto.service';
-import { EMPTY_MEMBERSHIP_PLACEHOLDER } from '../src/user-federation/ldap.client';
+import {
+  EMPTY_MEMBERSHIP_PLACEHOLDER,
+  LdapClientWrapper,
+} from '../src/user-federation/ldap.client';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import {
   BrokerService,
@@ -408,7 +411,7 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
         expiresAt: apiSession.expiresAt,
       },
     });
-    let accountControl = '514';
+    let accountControl = '528';
     const originalSearch = Client.prototype.search;
     const search = jest
       .spyOn(Client.prototype, 'search')
@@ -420,6 +423,18 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
         }
         return result;
       });
+    const originalVerify = LdapClientWrapper.prototype.verifyPassword;
+    const verify = jest
+      .spyOn(LdapClientWrapper.prototype, 'verifyPassword')
+      .mockImplementation(function (
+        this: LdapClientWrapper,
+        entryDn,
+        password,
+      ) {
+        return accountControl === '528'
+          ? Promise.resolve(false)
+          : originalVerify.call(this, entryDn, password);
+      });
     try {
       const browser = new Browser(app);
       const page = await browser.get(`/realms/${REALM}/login`);
@@ -429,7 +444,19 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
           password: 'alice-pw',
           _csrf: csrf,
         });
-      const rejected = await post(csrfFrom(page.text));
+      const locked = await post(csrfFrom(page.text));
+      expect(locked.headers['location']).toContain('error=');
+      expect((await usersByName()).get('alice')?.enabled).toBe(true);
+      expect(
+        await ctx.prisma.loginSession.count({ where: { userId: alice.id } }),
+      ).toBe(1);
+      expect(
+        await ctx.prisma.refreshToken.findUnique({ where: { id: refresh.id } }),
+      ).toMatchObject({ revoked: false });
+
+      accountControl = '514';
+      const retry = await browser.get(`/realms/${REALM}/login`);
+      const rejected = await post(csrfFrom(retry.text));
       expect(rejected.headers['location']).toContain('error=');
       expect((await usersByName()).get('alice')).toMatchObject({
         enabled: false,
@@ -451,7 +478,48 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
         federationDisabled: null,
       });
     } finally {
+      verify.mockRestore();
       search.mockRestore();
+    }
+  });
+
+  it('keeps an explicit administrator disable when AD enables the linked entry', async () => {
+    const alice = (await usersByName()).get('alice')!;
+    await ctx.prisma.user.update({
+      where: { id: alice.id },
+      data: { enabled: false, federationDisabled: true },
+    });
+    const originalSearch = Client.prototype.search;
+    const search = jest
+      .spyOn(Client.prototype, 'search')
+      .mockImplementation(async function (this: Client, base, options) {
+        const result = await originalSearch.call(this, base, options);
+        for (const entry of result.searchEntries) {
+          if (entry.dn === dn('alice')) entry['userAccountControl'] = '512';
+        }
+        return result;
+      });
+    try {
+      await api()
+        .put(admin(`/users/${alice.id}`))
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ enabled: false })
+        .expect(200);
+      await expect(
+        ctx.app
+          .get(UserFederationService)
+          .authenticateViaFederation(seeded.realm.id, 'alice', 'alice-pw'),
+      ).resolves.toEqual({ authenticated: false });
+      expect((await usersByName()).get('alice')).toMatchObject({
+        enabled: false,
+        federationDisabled: null,
+      });
+    } finally {
+      search.mockRestore();
+      await ctx.prisma.user.update({
+        where: { id: alice.id },
+        data: { enabled: true, federationDisabled: null },
+      });
     }
   });
 

@@ -1,8 +1,7 @@
 import 'reflect-metadata';
 import { createHash, webcrypto, X509Certificate } from 'node:crypto';
 import {
-  KeyUsageFlags,
-  KeyUsagesExtension,
+  SubjectKeyIdentifierExtension,
   X509CertificateGenerator,
 } from '@peculiar/x509';
 import type { RealmSigningKey } from '@prisma/client';
@@ -17,13 +16,14 @@ const certificates = new Map<string, Promise<X509Certificate>>();
 
 /** Builds an X.509 v3 certificate for the RSA key used by the SAML IdP. */
 export async function createSamlIdpCertificate(
-  realmName: string,
+  realmId: string,
   key: SigningKey,
 ): Promise<X509Certificate> {
   if (key.algorithm !== 'RS256')
     throw new Error('SAML IdP requires an RSA signing key');
   const der = (pem: string) =>
     Buffer.from(pem.replace(/-----[^-]+-----|\s/g, ''), 'base64');
+  const spki = der(key.publicKey);
   const [privateKey, publicKey] = await Promise.all([
     webcrypto.subtle.importKey(
       'pkcs8',
@@ -32,9 +32,7 @@ export async function createSamlIdpCertificate(
       false,
       ['sign'],
     ),
-    webcrypto.subtle.importKey('spki', der(key.publicKey), RSA_SHA256, true, [
-      'verify',
-    ]),
+    webcrypto.subtle.importKey('spki', spki, RSA_SHA256, true, ['verify']),
   ]);
   const serial = createHash('sha256').update(key.kid).digest().subarray(0, 16);
   serial[0] = (serial[0] & 0x7f) | 1;
@@ -44,13 +42,17 @@ export async function createSamlIdpCertificate(
   const certificate = await X509CertificateGenerator.createSelfSigned(
     {
       serialNumber: serial.toString('hex'),
-      name: [{ CN: [realmName] }, { O: ['Idenplane'] }],
+      name: [{ CN: [realmId] }, { O: ['Idenplane'] }],
       notBefore,
       notAfter,
       signingAlgorithm: RSA_SHA256,
       keys: { privateKey, publicKey } as CryptoKeyPair,
       extensions: [
-        new KeyUsagesExtension(KeyUsageFlags.digitalSignature, true),
+        await SubjectKeyIdentifierExtension.create(
+          spki,
+          false,
+          webcrypto as unknown as Crypto,
+        ),
       ],
     },
     webcrypto as unknown as Crypto,
@@ -59,11 +61,11 @@ export async function createSamlIdpCertificate(
 }
 
 export function samlIdpCertificate(
-  realmName: string,
+  realmId: string,
   key: SigningKey,
 ): Promise<X509Certificate> {
   const cacheKey = JSON.stringify([
-    realmName,
+    realmId,
     key.kid,
     key.createdAt,
     key.publicKey,
@@ -72,7 +74,7 @@ export function samlIdpCertificate(
   if (!pending) {
     if (certificates.size >= 256)
       certificates.delete(certificates.keys().next().value!);
-    pending = createSamlIdpCertificate(realmName, key);
+    pending = createSamlIdpCertificate(realmId, key);
     certificates.set(cacheKey, pending);
     void pending.catch(() => {
       if (certificates.get(cacheKey) === pending) certificates.delete(cacheKey);

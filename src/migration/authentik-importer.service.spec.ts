@@ -349,7 +349,7 @@ describe('AuthentikImporterService', () => {
     });
 
     it.each([false, true])(
-      'skips users whose email is taken, with a warning (dryRun=%s)',
+      'imports users whose email is taken without that address, with a warning (dryRun=%s)',
       async (dryRun) => {
         prisma.user.findMany.mockResolvedValue([
           { username: 'old', email: 'TAKEN@example.com' },
@@ -358,31 +358,31 @@ describe('AuthentikImporterService', () => {
           {
             users: [
               { pk: 1, username: 'first', email: 'dup@example.com' },
-              { pk: 2, username: 'second', email: 'dup@example.com' },
+              { pk: 2, username: 'second', email: 'DUP@example.com' },
               { pk: 3, username: 'third', email: 'taken@example.com' },
             ],
           },
           dryRun,
         );
         expect(report.summary.users).toEqual({
-          created: 1,
-          skipped: 2,
+          created: 3,
+          skipped: 0,
           failed: 0,
         });
         expect(warnings(report)).toEqual(
           expect.arrayContaining([
             expect.stringContaining(
-              "User 'second' was not imported: duplicate email in the export (already assigned to 'first')",
+              "User 'second' was imported without an e-mail address (duplicate email in the export (already assigned to 'first')).",
             ),
             expect.stringContaining(
-              "User 'third' was not imported: email already belongs to 'old'",
+              "User 'third' was imported without an e-mail address (email already belongs to 'old' in the target realm).",
             ),
           ]),
         );
         if (!dryRun) {
           expect(createdUser('first').email).toBe('dup@example.com');
-          expect(createdUser('second')).toBeUndefined();
-          expect(createdUser('third')).toBeUndefined();
+          expect(createdUser('second').email).toBeNull();
+          expect(createdUser('third').email).toBeNull();
         }
       },
     );

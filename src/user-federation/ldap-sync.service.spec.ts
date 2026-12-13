@@ -577,36 +577,37 @@ describe('LdapSyncService', () => {
       const alice = localUser({ username: 'alice' });
       const bob = localUser({ username: 'bob', enabled: false });
       const locked = localUser({ username: 'locked' });
+      const computedLock = localUser({ username: 'computed-lock' });
       directory.users = [
         entry('alice', { useraccountcontrol: ['514'] }),
         entry('bob', { useraccountcontrol: ['514'] }),
-        entry('locked', {
+        entry('locked', { useraccountcontrol: ['528'] }),
+        entry('computed-lock', {
           useraccountcontrol: ['512'],
           'msds-user-account-control-computed': ['16'],
         }),
         entry('imported-disabled', { useraccountcontrol: ['514'] }),
       ];
       const result = await service.sync(federation(), 'full', 'manual');
-      expect(result.disabled).toBe(2);
+      expect(result.disabled).toBe(1);
       expect(alice).toMatchObject({ enabled: false, federationDisabled: true });
-      expect(locked).toMatchObject({
-        enabled: false,
-        federationDisabled: true,
-      });
+      expect(locked.enabled).toBe(true);
+      expect(computedLock.enabled).toBe(true);
       expect(
         db.users.find((u) => u.username === 'imported-disabled'),
       ).toMatchObject({ enabled: false, federationDisabled: true });
       expect(bob.federationDisabled).toBeUndefined();
       expect(
         sessions.revokeAllUserSessions.mock.calls.map(([, id]) => id),
-      ).toEqual([alice.id, locked.id]);
+      ).toEqual([alice.id]);
 
       directory.users = directory.users.map((u) =>
         entry(u.uid, { useraccountcontrol: ['512'] }),
       );
       await service.sync(federation(), 'full', 'manual');
       expect(alice).toMatchObject({ enabled: true, federationDisabled: null });
-      expect(locked).toMatchObject({ enabled: true, federationDisabled: null });
+      expect(locked.federationDisabled).toBeUndefined();
+      expect(computedLock.federationDisabled).toBeUndefined();
       expect(bob.enabled).toBe(false);
     });
 

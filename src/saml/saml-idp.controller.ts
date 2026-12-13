@@ -18,7 +18,12 @@ import type { Prisma, Realm, SamlServiceProvider, User } from '@prisma/client';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
-import { SamlIdpService, type SamlInboundRequest } from './saml-idp.service.js';
+import {
+  SamlIdpService,
+  supportsSamlNameIdFormat,
+  type SamlInboundRequest,
+} from './saml-idp.service.js';
+import { NAMEID_FORMATS } from '../identity-providers/saml-config.js';
 import {
   SamlRequestError,
   parseRedirectQuery,
@@ -482,9 +487,7 @@ export class SamlIdpController {
     await this.samlIdpService.claimRequestId(sp, parsed);
 
     const nameIdFormat =
-      parsed.nameIdPolicy &&
-      parsed.nameIdPolicy !==
-        'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified'
+      parsed.nameIdPolicy && parsed.nameIdPolicy !== NAMEID_FORMATS.unspecified
         ? parsed.nameIdPolicy
         : undefined;
     const request: PendingSamlRequest = {
@@ -499,7 +502,11 @@ export class SamlIdpController {
     if (parsed.isPassive && parsed.forceAuthn) {
       return this.answerRequest(realm, sp, request, null, res);
     }
-    if (!parsed.isPassive && nameIdFormat && nameIdFormat !== sp.nameIdFormat) {
+    if (
+      !parsed.isPassive &&
+      nameIdFormat &&
+      !supportsSamlNameIdFormat(nameIdFormat)
+    ) {
       return this.sendSamlError(realm, sp, request, 'InvalidNameIDPolicy', res);
     }
     if (parsed.forceAuthn) {
@@ -676,11 +683,12 @@ export class SamlIdpController {
   ) {
     if (!session)
       return this.sendSamlError(realm, sp, request, 'NoPassive', res);
+    const format = request.nameIdFormat;
     if (
-      request.nameIdFormat &&
-      (request.nameIdFormat !== sp.nameIdFormat ||
-        (request.nameIdFormat ===
-          'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress' &&
+      format &&
+      (!supportsSamlNameIdFormat(format) ||
+        (format === NAMEID_FORMATS.emailAddress &&
+          sp.nameIdFormat === format &&
           !session.user.email))
     ) {
       return this.sendSamlError(realm, sp, request, 'InvalidNameIDPolicy', res);
@@ -693,6 +701,7 @@ export class SamlIdpController {
       request.acsUrl,
       request.relayState,
       res,
+      format,
     );
   }
 
@@ -726,6 +735,7 @@ export class SamlIdpController {
     acsUrl: string,
     relayState: string,
     res: Response,
+    nameIdFormat?: string,
   ) {
     const { user, loginSessionId } = session;
     // One SessionIndex per session and service provider: what a
@@ -737,6 +747,7 @@ export class SamlIdpController {
       {
         inResponseTo: inResponseTo || null,
         acsUrl,
+        nameIdFormat,
         sessionIndex: await this.logout.sessionIndexFor(loginSessionId, sp.id),
       },
     );
@@ -762,16 +773,20 @@ export class SamlIdpController {
     const { locale } = this.i18n.resolveAndRemember(res.req, res, realm);
     const theme = this.themes.getRealmThemeName(realm, 'login');
     const messages = this.messages.getMessages(theme, 'login', locale);
+    const defaults = this.messages.getMessages('idenplane', 'login', locale);
+    const title = messages['pageTitleSignIn'] ?? defaults['pageTitleSignIn'];
+    const continueLabel =
+      messages['deviceContinue'] ?? defaults['deviceContinue'];
     const direction = this.i18n.isRtl(locale) ? 'rtl' : 'ltr';
     const nonce = randomBytes(16).toString('base64');
     const html = `<!DOCTYPE html>
 <html lang="${escapeHtml(locale)}" dir="${direction}">
-<head><title>${escapeHtml(messages['pageTitleSignIn'])}</title></head>
+<head><title>${escapeHtml(title)}</title></head>
 <body>
   <form id="saml" method="POST" action="${escapeHtml(acsUrl)}">
     <input type="hidden" name="SAMLResponse" value="${samlResponse}" />
     <input type="hidden" name="RelayState" value="${escapeHtml(relayState)}" />
-    <noscript><button type="submit">${escapeHtml(messages['deviceContinue'])}</button></noscript>
+    <noscript><button type="submit">${escapeHtml(continueLabel)}</button></noscript>
   </form>
   <script nonce="${nonce}">document.getElementById('saml').submit();</script>
 </body>

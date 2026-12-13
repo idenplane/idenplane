@@ -1,3 +1,5 @@
+import 'reflect-metadata';
+import { X509Certificate as PeculiarCertificate } from '@peculiar/x509';
 import {
   createPublicKey,
   generateKeyPairSync,
@@ -28,4 +30,8 @@ it('makes byte-identical, self-signed X.509 certificates for a realm RSA key', a
   );
   expect(cert.verify(createPublicKey(key.publicKey))).toBe(true);
   expect(first.raw.equals(second.raw)).toBe(true);
+  const parsed = new PeculiarCertificate(Uint8Array.from(cert.raw));
+  expect(
+    parsed.extensions.map(({ type, critical }) => ({ type, critical })),
+  ).toEqual([{ type: '2.5.29.14', critical: false }]);
 });

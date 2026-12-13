@@ -212,7 +212,7 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
   });
 
   it.each(['auth0', 'zitadel'] as const)(
-    'skips case-insensitive user collisions in a %s import and preview',
+    'skips exact collisions and imports case-variant emails in a %s import and preview',
     async (source) => {
       const user = (name: string, email: string) =>
         source === 'auth0'
@@ -225,8 +225,15 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
           `${source}-duplicate`,
           `${source.toUpperCase()}-IMPORT@example.test`,
         ),
-        user(`${source}-existing-email`, 'KC-SHA256-PAGE@EXAMPLE.COM'),
+        user(
+          `${source}-existing-email`,
+          source === 'auth0'
+            ? 'KC-SHA256-PAGE@EXAMPLE.COM'
+            : 'kc-sha256-page@EXAMPLE.COM',
+        ),
         user(first, `${source}-other@example.test`),
+        user(`${source}-exact-export`, `${source}-import@example.test`),
+        user(`${source}-exact-existing`, 'kc-sha256-page@example.com'),
       ];
       const run = (dryRun: boolean) =>
         request(app.getHttpServer())
@@ -240,10 +247,13 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
       expect(imported.body.summary).toEqual(preview.body.summary);
       expect(imported.body.warnings).toEqual(preview.body.warnings);
       expect(imported.body.summary.users).toEqual({
-        created: 1,
+        created: 3,
         skipped: 3,
         failed: 0,
       });
+      expect((await userRow(`${source}-duplicate`)).email).toBe(
+        `${source.toUpperCase()}-IMPORT@example.test`,
+      );
       expect((await userRow(first)).email).toBe(
         `${source}-import@example.test`,
       );

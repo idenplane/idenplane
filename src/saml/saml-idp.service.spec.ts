@@ -451,6 +451,24 @@ describe('SamlIdpService', () => {
       );
     });
 
+    it('uses the username fallback when a negotiated email format has no email', async () => {
+      withKey();
+      const issued = await service.issueSamlResponse(
+        mockRealm,
+        {
+          ...mockSp,
+          nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        },
+        { ...mockUser, email: null },
+        { nameIdFormat: mockSp.nameIdFormat },
+      );
+      expect(issued.nameId).toBe(mockUser.username);
+      expect(issued.nameIdFormat).toBe(mockSp.nameIdFormat);
+      expect(decode(issued.samlResponse)).toContain(
+        `<saml:NameID Format="${mockSp.nameIdFormat}">${mockUser.username}</saml:NameID>`,
+      );
+    });
+
     it('is unsolicited without a request: no InResponseTo anywhere', async () => {
       withKey();
       const issued = await service.issueSamlResponse(
