@@ -4,6 +4,7 @@ import {
   prismaClientError,
 } from './http-exception.filter.js';
 import { CertificateBindingError } from '../../mtls/certificate-binding.js';
+import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 import { EmailDeliveryException } from '../../email/email-delivery.exception.js';
 
 describe('GlobalExceptionFilter', () => {
@@ -20,6 +21,7 @@ describe('GlobalExceptionFilter', () => {
     mockHost = {
       switchToHttp: jest.fn().mockReturnValue({
         getResponse: jest.fn().mockReturnValue(mockResponse),
+        getRequest: jest.fn().mockReturnValue({}),
       }),
     };
   });
@@ -45,6 +47,40 @@ describe('GlobalExceptionFilter', () => {
       expect(mockResponse.json).toHaveBeenCalledWith(
         expect.objectContaining({ error: 'invalid_token' }),
       );
+    });
+
+    it('keeps the normal envelope for errors with OAuth-like fields on other routes', () => {
+      const payload = {
+        error: 'invalid_request',
+        error_description: 'Send an action',
+      };
+      mockHost.switchToHttp().getRequest.mockReturnValue({
+        route: { path: '/realms/:realmName/authz/decision' },
+      });
+
+      filter.catch(new BadRequestException(payload), mockHost);
+
+      expect(mockResponse.json).toHaveBeenCalledWith({
+        ...payload,
+        statusCode: 400,
+        timestamp: expect.any(String),
+      });
+    });
+
+    it('returns the OAuth error alone on the logout endpoint', () => {
+      mockHost.switchToHttp().getRequest.mockReturnValue({
+        route: { path: '/realms/:realmName/protocol/openid-connect/logout' },
+      });
+
+      filter.catch(
+        new OAuthTokenError('invalid_request', 'Repeated state'),
+        mockHost,
+      );
+
+      expect(mockResponse.json).toHaveBeenCalledWith({
+        error: 'invalid_request',
+        error_description: 'Repeated state',
+      });
     });
 
     it('should handle HttpException with string message', () => {

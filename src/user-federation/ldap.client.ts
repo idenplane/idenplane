@@ -35,6 +35,8 @@ export interface LdapGroupSearch {
   groupObjectClass: string;
   groupsFilter?: string;
   attributes: string[];
+  /** Read all AD ranges of this attribute before returning each group. */
+  rangedAttribute?: string;
 }
 
 /** One attribute to write: its new values, or none to remove it. */
@@ -108,6 +110,24 @@ export function escapeLdapFilterValue(s: string): string {
     /[\\*()\0/]/g,
     (c) => '\\' + c.charCodeAt(0).toString(16).padStart(2, '0'),
   );
+}
+
+/** Locate the AD range attribute, whose name includes the returned bounds. */
+export function rangedAttributeName(
+  attributes: Record<string, unknown>,
+  attribute: string,
+): string | undefined {
+  return Object.keys(attributes).find((name) =>
+    name.toLowerCase().startsWith(`${attribute.toLowerCase()};range=`),
+  );
+}
+
+/** AD account flags, when the entry has the Active Directory user schema. */
+export function adAccountDisabled(entry: LdapUserEntry): boolean | undefined {
+  const accountControl = entry.attributes['useraccountcontrol']?.[0];
+  if (!accountControl || !/^\d+$/.test(accountControl)) return undefined;
+  // ACCOUNTDISABLE. Password lockout is enforced by the directory's bind.
+  return (Number(accountControl) & 0x2) !== 0;
 }
 
 /** Whether the UUID attribute is Active Directory's binary objectGUID. */
@@ -517,9 +537,66 @@ export class LdapClientWrapper {
   ): Promise<void> {
     let filter = `(objectClass=${search.groupObjectClass})`;
     if (search.groupsFilter) filter = `(&${filter}${search.groupsFilter})`;
-    await this.pagedSearch(search.groupsDn, filter, search.attributes, (e) =>
-      onPage(e.map((entry) => toEntry(entry))),
+    await this.pagedSearch(
+      search.groupsDn,
+      filter,
+      search.attributes,
+      async (entries, client) => {
+        for (const entry of entries) {
+          if (
+            search.rangedAttribute &&
+            rangedAttributeName(entry, search.rangedAttribute)
+          ) {
+            entry[search.rangedAttribute.toLowerCase()] = await this.readRanges(
+              client,
+              entry,
+              search.rangedAttribute,
+            );
+          }
+        }
+        await onPage(entries.map(toEntry));
+      },
     );
+  }
+
+  private async readRanges(
+    client: LdapClient,
+    first: Record<string, unknown>,
+    attribute: string,
+  ): Promise<string[]> {
+    const dn = toEntry(first).dn;
+    const values: string[] = [];
+    let entry = first;
+    let start = 0;
+    for (;;) {
+      const name = rangedAttributeName(entry, attribute);
+      const range = name?.slice(name.indexOf('=') + 1);
+      const bounds = range?.match(/^(\d+)-(\d+|\*)$/);
+      const page = name
+        ? toEntry(entry).attributes[name.toLowerCase()]
+        : undefined;
+      if (!bounds || Number(bounds[1]) !== start || !page?.length) {
+        throw new LdapOperationError(
+          'search',
+          `Incomplete ${attribute} ranges for group '${dn}'; memberships kept`,
+        );
+      }
+      for (const value of page) values.push(value);
+      if (bounds[2] === '*') return values;
+      const end = Number(bounds[2]);
+      if (!Number.isSafeInteger(end) || end - start + 1 !== page.length) {
+        throw new LdapOperationError(
+          'search',
+          `Invalid ${attribute} range for group '${dn}'; memberships kept`,
+        );
+      }
+      start = end + 1;
+      const result = await client.search(dn, {
+        scope: 'base',
+        attributes: [`${attribute};range=${start}-*`],
+      });
+      entry = result.searchEntries[0] ?? {};
+    }
   }
 
   /** What the server supports, from its root DSE; throws on failure. */
@@ -723,7 +800,10 @@ export class LdapClientWrapper {
     base: string,
     filter: string,
     attributes: string[],
-    onPage: (entries: Record<string, unknown>[]) => Promise<void> | void,
+    onPage: (
+      entries: Record<string, unknown>[],
+      client: LdapClient,
+    ) => Promise<void> | void,
   ): Promise<void> {
     await this.withServiceClient(async (client) => {
       const pages = client.searchPaginated(base, {
@@ -736,14 +816,21 @@ export class LdapClientWrapper {
         },
       });
       for await (const page of pages) {
-        await onPage(page.searchEntries);
+        await onPage(page.searchEntries, client);
       }
     });
   }
 
   /** All user attributes, plus the operational ones a sync reads. */
   private userAttributes(): string[] {
-    return [...new Set(['*', this.searchConfig.uuidLdapAttr, 'memberOf'])];
+    return [
+      ...new Set([
+        '*',
+        this.searchConfig.uuidLdapAttr,
+        'memberOf',
+        'userAccountControl',
+      ]),
+    ];
   }
 
   /** Attributes read as bytes: AD's objectGUID, when it is the UUID. */

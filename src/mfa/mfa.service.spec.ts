@@ -78,19 +78,62 @@ describe('MfaService', () => {
   // setupTotp
   // ────────────────────────────────────────────────────────────────────
   describe('setupTotp', () => {
-    it('should delete existing unverified credentials', async () => {
-      prisma.userCredential.create.mockResolvedValue({} as any);
+    const pending = {
+      id: 'cred-1',
+      secretKey: 'sealed:PENDING_SECRET',
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      verified: false,
+      createdAt: new Date(),
+    };
 
-      await service.setupTotp('user-1', 'test-realm', 'user1');
-
-      expect((prisma.userCredential as any).deleteMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1', type: 'totp', verified: false },
-      });
+    beforeEach(() => {
+      prisma.userCredential.findUnique.mockResolvedValue(null);
+      prisma.userCredential.create.mockImplementation(async ({ data }) => ({
+        ...data,
+      }));
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
     });
 
-    it('should create a new unverified TOTP credential', async () => {
-      prisma.userCredential.create.mockResolvedValue({} as any);
+    it('reuses the pending secret and QR without a credential write', async () => {
+      prisma.userCredential.findUnique.mockResolvedValue(pending);
+      const original = await service.setupTotp('user-1', 'test-realm', 'user1');
+      await expect(
+        service.setupTotp('user-1', 'test-realm', 'user1'),
+      ).resolves.toEqual(original);
+      expect(original.secret).toBe('PENDING_SECRET');
+      expect(prisma.userCredential.create).not.toHaveBeenCalled();
+      expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
+      expect(prisma.userCredential.deleteMany).not.toHaveBeenCalled();
+    });
 
+    it.each([false, true])(
+      'replaces an expired or explicitly renewed secret (renew=%s)',
+      async (renew) => {
+        prisma.userCredential.findUnique.mockResolvedValue({
+          ...pending,
+          createdAt: renew ? new Date() : new Date(Date.now() - 16 * 60_000),
+        });
+        const setup = await service.setupTotp(
+          'user-1',
+          'test-realm',
+          'user1',
+          renew,
+        );
+        expect(setup.secret).toBe('MOCKED_BASE32_SECRET');
+        expect(prisma.userCredential.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: pending.id,
+            verified: false,
+            secretKey: pending.secretKey,
+          },
+          data: expect.objectContaining({ createdAt: expect.any(Date) }),
+        });
+      },
+    );
+
+    it('should create a new unverified TOTP credential', async () => {
       await service.setupTotp('user-1', 'test-realm', 'user1');
 
       expect(prisma.userCredential.create).toHaveBeenCalledWith({
@@ -102,13 +145,12 @@ describe('MfaService', () => {
           digits: 6,
           period: 30,
           verified: false,
+          createdAt: expect.any(Date),
         },
       });
     });
 
     it('should construct TOTP with correct issuer label', async () => {
-      prisma.userCredential.create.mockResolvedValue({} as any);
-
       await service.setupTotp('user-1', 'my-realm', 'john');
 
       expect(OTPAuth.TOTP).toHaveBeenCalledWith(
@@ -123,16 +165,12 @@ describe('MfaService', () => {
     });
 
     it('should generate a QR code from the otpauth URL', async () => {
-      prisma.userCredential.create.mockResolvedValue({} as any);
-
       await service.setupTotp('user-1', 'test-realm', 'user1');
 
       expect(QRCode.toDataURL).toHaveBeenCalledWith(expect.any(String));
     });
 
     it('should return secret, qrCodeDataUrl, and otpauthUrl', async () => {
-      prisma.userCredential.create.mockResolvedValue({} as any);
-
       const result = await service.setupTotp('user-1', 'test-realm', 'user1');
 
       expect(result).toEqual({
@@ -156,7 +194,32 @@ describe('MfaService', () => {
       digits: 6,
       period: 30,
       verified: false,
+      createdAt: new Date(),
     };
+
+    it('expires hosted setup and allows an older pending admin setup', async () => {
+      prisma.userCredential.findUnique.mockResolvedValue({
+        ...unverifiedCredential,
+        createdAt: new Date(Date.now() - 16 * 60_000),
+      });
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
+      await expect(
+        service.verifyAndActivateTotp('user-1', '123456'),
+      ).resolves.toBeNull();
+      expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
+
+      await expect(
+        service.verifyAndActivateTotp('user-1', '123456', { expires: false }),
+      ).resolves.toHaveLength(10);
+      expect(prisma.userCredential.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'cred-1',
+          verified: false,
+          secretKey: unverifiedCredential.secretKey,
+        },
+        data: { verified: true },
+      });
+    });
 
     it('should return null when credential is not found', async () => {
       prisma.userCredential.findUnique.mockResolvedValue(null);
@@ -191,14 +254,14 @@ describe('MfaService', () => {
       const result = await service.verifyAndActivateTotp('user-1', 'bad-code');
 
       expect(result).toBeNull();
-      expect(prisma.userCredential.update).not.toHaveBeenCalled();
+      expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
     });
 
     it('should mark credential as verified and return recovery codes when code is valid', async () => {
       prisma.userCredential.findUnique.mockResolvedValue(
         unverifiedCredential as any,
       );
-      prisma.userCredential.update.mockResolvedValue({} as any);
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
       (prisma.recoveryCode as any).deleteMany.mockResolvedValue({} as any);
       (prisma.recoveryCode as any).create.mockResolvedValue({} as any);
 
@@ -212,8 +275,13 @@ describe('MfaService', () => {
 
       expect(result).toBeInstanceOf(Array);
       expect(result).toHaveLength(10);
-      expect(prisma.userCredential.update).toHaveBeenCalledWith({
-        where: { id: 'cred-1' },
+      expect(prisma.userCredential.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'cred-1',
+          verified: false,
+          secretKey: unverifiedCredential.secretKey,
+          createdAt: { gt: expect.any(Date) },
+        },
         data: { verified: true },
       });
     });
@@ -222,7 +290,7 @@ describe('MfaService', () => {
       prisma.userCredential.findUnique.mockResolvedValue(
         unverifiedCredential as any,
       );
-      prisma.userCredential.update.mockResolvedValue({} as any);
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
       (prisma.recoveryCode as any).deleteMany.mockResolvedValue({} as any);
       (prisma.recoveryCode as any).create.mockResolvedValue({} as any);
 
@@ -246,7 +314,7 @@ describe('MfaService', () => {
       prisma.userCredential.findUnique.mockResolvedValue(
         unverifiedCredential as any,
       );
-      prisma.userCredential.update.mockResolvedValue({} as any);
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
       (prisma.recoveryCode as any).count.mockResolvedValue(7);
       (OTPAuth.TOTP as jest.Mock).mockImplementationOnce(() => ({
         toString: jest.fn(),

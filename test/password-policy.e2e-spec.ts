@@ -322,7 +322,7 @@ describe('Password Policy (e2e)', () => {
       },
     );
 
-    it('a reset by email refuses the imported password and keeps the link usable', async () => {
+    it('a pre-upgrade reset link refuses the imported password and stays usable', async () => {
       const user = await ctx.prisma.user.create({
         data: {
           realmId: seeded.realm.id,
@@ -343,7 +343,7 @@ describe('Password Policy (e2e)', () => {
         );
         expect(form.status).toBe(200);
         return browser.post(`/realms/${REALM_NAME}/reset-password`, {
-          token,
+          token: token!,
           password,
           confirmPassword: password,
           _csrf: csrfFrom(form.text),
@@ -352,10 +352,10 @@ describe('Password Policy (e2e)', () => {
 
       const refused = await submit(imported);
       expect(refused.status).toBe(302);
-      expect(refused.headers['location']).toContain('/reset-password?token=');
-      expect(
-        decodeURIComponent(refused.headers['location'] as string),
-      ).toContain('used recently');
+      const retry = new URL(refused.headers['location'] as string, 'http://x');
+      expect(retry.pathname).toBe(`/realms/${REALM_NAME}/reset-password`);
+      expect(retry.searchParams.get('token')).toBe(token);
+      expect(retry.searchParams.get('error')).toContain('used recently');
       // The link was not used up: the user picks another password with it.
       const accepted = await submit(other);
       expect(accepted.headers['location']).toContain('/login?info=');

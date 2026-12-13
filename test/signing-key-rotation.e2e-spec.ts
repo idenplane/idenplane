@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { decodeProtectedHeader } from 'jose';
+import { decodeJwt, decodeProtectedHeader, importPKCS8, SignJWT } from 'jose';
 import {
   createTestApp,
   TEST_ADMIN_API_KEY,
@@ -9,7 +9,7 @@ import {
   type TestContext,
 } from './setup';
 import { CacheBusService } from '../src/cache/cache-bus.service';
-import { userTokens } from './helpers/user-tokens';
+import { TEST_REDIRECT_URI, userTokens } from './helpers/user-tokens';
 
 /**
  * Rotating a realm's signing key through the admin API, against a real
@@ -30,7 +30,10 @@ describe('Signing key rotation (e2e)', () => {
   const admin = (r: request.Test) =>
     r.set('x-admin-api-key', TEST_ADMIN_API_KEY);
 
-  const eventually = async (check: () => Promise<void>, ms = 3000) => {
+  const eventually = async <T>(
+    check: () => Promise<T>,
+    ms = 3000,
+  ): Promise<T> => {
     const deadline = Date.now() + ms;
     for (;;) {
       try {
@@ -163,6 +166,27 @@ describe('Signing key rotation (e2e)', () => {
     expect(await introspect(after!.access)).toBe(true);
     // A refresh token is opaque, not signed with the key: it still introspects and refreshes.
     expect(await introspect(before.refresh)).toBe(true);
+
+    const oldKey = await ctx.prisma.realmSigningKey.findUniqueOrThrow({
+      where: { id: seeded.signingKey.id },
+    });
+    const claims = decodeJwt(before.id);
+    const expiredHint = await new SignJWT(claims)
+      .setIssuer(claims.iss!.replace(`/realms/${REALM}`, `//realms/${REALM}`))
+      .setProtectedHeader({ alg: 'RS256', kid: oldKey.kid })
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .sign(await importPKCS8(oldKey.privateKey, 'RS256'));
+    await http()
+      .get(`${OIDC}/logout`)
+      .query({
+        id_token_hint: expiredHint,
+        post_logout_redirect_uri: TEST_REDIRECT_URI,
+        state: 'return-state',
+      })
+      .expect('Location', `${TEST_REDIRECT_URI}?state=return-state`)
+      .expect(302);
+    expect(await introspect(before.refresh)).toBe(false);
+    expect(await introspect(after!.refresh)).toBe(true);
 
     // SAML metadata publishes both keys, so a service provider can follow the rotation.
     const metadata = (

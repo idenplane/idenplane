@@ -1,5 +1,6 @@
 import { lookupsBackedBy } from '../cache/cached-lookups.mock.js';
-import { generateKeyPairSync } from 'crypto';
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
+import { CryptoService } from '../crypto/crypto.service.js';
 import type { Realm } from '@prisma/client';
 import { SamlMetadataService } from './saml-metadata.service.js';
 import {
@@ -13,6 +14,7 @@ describe('SamlMetadataService', () => {
 
   // Real RSA key pair for signing key tests
   let publicKey: string;
+  let privateKey: string;
 
   beforeAll(() => {
     const keyPair = generateKeyPairSync('rsa', {
@@ -21,6 +23,7 @@ describe('SamlMetadataService', () => {
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
     });
     publicKey = keyPair.publicKey;
+    privateKey = keyPair.privateKey;
   });
 
   const mockRealm: Realm = {
@@ -38,21 +41,31 @@ describe('SamlMetadataService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    service = new SamlMetadataService(lookupsBackedBy(prisma as any) as any);
+    prisma.realmSigningKey.findMany.mockResolvedValue([]);
+    service = new SamlMetadataService(
+      lookupsBackedBy(prisma as any) as any,
+      prisma as any,
+      new CryptoService(),
+    );
   });
 
   describe('generateMetadata', () => {
     it('should generate valid IdP metadata XML with signing key certificate', async () => {
-      prisma.realmSigningKey.findFirst.mockResolvedValue({
+      const key = {
         id: 'key-1',
         realmId: 'realm-1',
         kid: 'kid-1',
         algorithm: 'RS256',
         publicKey,
-        privateKey: 'unused',
+        privateKey,
         active: true,
         createdAt: new Date(),
-      });
+      };
+      prisma.realmSigningKey.findMany.mockResolvedValue([
+        key,
+        { ...key, kid: 'old-key' },
+      ]);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(key);
 
       const xml = await service.generateMetadata(mockRealm, baseUrl);
 
@@ -60,20 +73,33 @@ describe('SamlMetadataService', () => {
       expect(xml).toContain('EntityDescriptor');
       expect(xml).toContain('IDPSSODescriptor');
       expect(xml).toContain('ds:X509Certificate');
-      // The certificate body should be the PEM content without headers
-      const certBody = publicKey
-        .replace(/-----BEGIN [A-Z ]+-----/g, '')
-        .replace(/-----END [A-Z ]+-----/g, '')
-        .replace(/\s+/g, '');
-      expect(xml).toContain(certBody);
+      const certs = [
+        ...xml.matchAll(/<ds:X509Certificate>([^<]+)<\/ds:X509Certificate>/g),
+      ].map(([, body]) => new X509Certificate(Buffer.from(body, 'base64')));
+      expect(certs).toHaveLength(2);
+      expect(certs[0].raw).toEqual(
+        (await service.currentCertificate(mockRealm)).raw,
+      );
+      const renamed = { ...mockRealm, name: 'renamed-realm' };
+      expect((await service.currentCertificate(renamed)).raw).toEqual(
+        certs[0].raw,
+      );
+      expect(await service.generateMetadata(renamed, baseUrl)).toContain(
+        `<ds:X509Certificate>${certs[0].raw.toString('base64')}</ds:X509Certificate>`,
+      );
+      expect(certs[0].subject).toContain(`CN=${mockRealm.id}`);
+      expect(certs[1].serialNumber).not.toBe(certs[0].serialNumber);
+      for (const cert of certs) {
+        expect(cert.publicKey.export({ type: 'spki', format: 'pem' })).toBe(
+          publicKey,
+        );
+      }
     });
 
-    it('should produce empty certificate body when no signing key exists', async () => {
-      prisma.realmSigningKey.findFirst.mockResolvedValue(null);
-
-      const xml = await service.generateMetadata(mockRealm, baseUrl);
-
-      expect(xml).toContain('<ds:X509Certificate></ds:X509Certificate>');
+    it('omits the key descriptor when no signing key exists', async () => {
+      expect(await service.generateMetadata(mockRealm, baseUrl)).not.toContain(
+        '<KeyDescriptor',
+      );
     });
 
     it('should contain correct NameIDFormat entries', async () => {
@@ -122,14 +148,18 @@ describe('SamlMetadataService', () => {
       );
     });
 
-    it('should query for the active signing key of the realm', async () => {
+    it('uses the JWKS publication order for RSA keys', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(null);
 
       await service.generateMetadata(mockRealm, baseUrl);
 
-      expect(prisma.realmSigningKey.findFirst).toHaveBeenCalledWith({
-        where: { realmId: mockRealm.id, active: true },
-        orderBy: { createdAt: 'desc' },
+      expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          algorithm: 'RS256',
+          OR: [{ active: true }, { activatesAt: { not: null } }],
+        },
+        orderBy: [{ active: 'desc' }, { createdAt: 'desc' }],
       });
     });
   });

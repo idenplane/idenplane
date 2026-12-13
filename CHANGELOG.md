@@ -9,7 +9,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Fixed
+### Security
 
 - **Helm passes server settings through to pods.** The chart supports Kubernetes `extraEnv` and `extraEnvFrom`. The ingress-nginx production values configure trusted proxy handling. The server warns once if forwarded addresses arrive in production without proxy trust configured.
 - **Redis reconnects after prolonged outages.** Readiness reports degraded Redis while the server uses its PostgreSQL and local fallbacks, then clears the degraded state when Redis is available.
@@ -32,6 +32,36 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Redis startup logs omit connection credentials.** Standalone logs show the endpoint and database number. Sentinel logs show the number of configured endpoints.
 
+- **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
+- **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
+- **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+
+- **Email verification waits for confirmation.** Opening an emailed link shows a confirmation button, so mail scanners and link previews leave the link usable.
+- **Consent decisions are single use and belong to the signed-in user.** Refreshing the prompt keeps the request. Only the account it was issued for can open it or submit a decision, and simultaneous submissions can issue only one authorization code.
+
+- **An email change revokes links for the old address.** The database revokes pending verification and password-reset links when any writer changes the address. Links issued before the upgrade work until their original expiry unless the address changes. Apply the additive verification-token migration before starting the new server.
+- **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
+- **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
+- **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
+- **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+- **Explicit refresh-token revocation closes the session's retry windows.** The previous token can no longer create a replacement pair after an application or administrator revokes its successor.
+- **Logout hints must be ID tokens.** Access tokens used as hints before this release are now refused. Older ID tokens with a double slash in the issuer from a trailing `BASE_URL` slash remain valid for logout.
+- **CLI client secret rotation works on server 1.x.** `idenplane client rotate-secret` calls the secret regeneration endpoint.
+- **CLI commands handle reserved URL characters in client IDs and role names.**
+- **CLI upgrade reports the server's health checks.** The local migration command no longer calls unavailable backup endpoints. Use the server upgrade workflow when automatic backup and recovery are needed.
+- **MCP realm creation respects key scope.** A key restricted to specific realms no longer offers the realm creation tool.
+- **MCP tools use the server's response fields and audit page limit.**
+- **Concurrent SDK refreshes preserve the session.** The browser, Android, iOS and Java clients share in-flight refreshes. Browser tabs using `localStorage` reuse tokens rotated by another tab.
+- **Expired browser sessions clear framework auth state.** React, Angular and Vue show the user as signed out when the server rejects the refresh token. The `logout` event and `onLogout` callback receive `session-expired`, including during startup. Network errors and server failures preserve the stored session.
+- **Browser refresh can continue when cross-tab locking is unavailable.** Waiting and holding have time limits. The storage fallback retries when a lease expires, even near the wait deadline.
+- **Angular HTTP callers receive the original 401** when refreshing the session fails.
+- **The Vue quickstart completes sign-in at `/callback`.** The bindings stay loading during the code exchange, and the quickstart restores sessions from `sessionStorage`.
+- **Next.js clears the shared session cookie when the current tab's session ends.** Starting a fresh tab without browser tokens preserves the cookie. The quickstart includes login and callback routes and restores browser auth after a reload in the same tab.
+- **Vue restores a session after an unsuccessful callback exchange.** The plugin needs both code and state before trying the exchange.
+- **Android refresh after client destruction returns a client-destroyed error.** Cancelling one caller leaves the shared refresh available to other callers.
+- **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
+- **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
+- **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
 - **Client scope settings save correctly.** The scope name is read-only after creation.
 - **Custom registration field settings save correctly.** The field name is read-only after creation.
 - **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
@@ -56,6 +86,58 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+- **Active Directory account disablement ends local sessions.** Sync or sign-in revokes sessions and refresh tokens when it reads a directory disablement. A directory password lockout blocks password sign-in while existing sessions continue. An administrator’s explicit local disablement survives later directory enablement.
+
+### Fixed
+
+- **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the hosted setup page. Admin console enrolment keeps its existing confirmation window.
+- **Hosted forms work across tabs.** Forms in the same realm share a CSRF token, including after a top-level navigation from an application or an email. If a form expires, the server shows the form again with a translated notice and a fresh token.
+- **Verification emails can be resent from the hosted pages.** The resend form is available when email verification blocks sign-in and when a link is invalid or expired. The passwordless sign-in confirmation keeps its usual email instructions.
+- **Verification results survive a refresh.** A completed confirmation leads to a success page that can be refreshed for five minutes, and reopening a used link shows that the address is already verified.
+- **An emailed password reset verifies the email address.** Users who complete a reset can sign in to realms that require verification and can be assigned to organizations that accept their verified domain.
+- **Registration explains when an administrator must verify the address.** The success notice no longer tells users to check their inbox when the server could not send a verification email.
+- **Application sign-in survives recovery steps.** Password reset, email verification and expired MFA or forced password changes let users return to the application that started sign-in. A browser keeps the most recent emailed return reference for each realm in an encrypted cookie.
+- **Email address matching ignores letter case.** Hosted and API registration and admin user updates refuse duplicates. Password reset and verification resends find the stored address when users type a different case.
+- **Hosted registration validates email addresses.** Invalid addresses get a translated message on the form.
+- **Hosted registration supports multiple selections.** The form saves every selected value for a multi-select custom attribute.
+- **Registration keeps entries after an error.** Users can correct the form without retyping their details or choosing their selections again. Passwords and CAPTCHA answers must be entered again.
+- **Account sign-out shows a translated notice.** Users see confirmation on the sign-in page.
+- **Risk-based sign-in blocks use the page language.**
+- **Pasted sign-in codes can contain spaces.** The hosted passwordless form accepts whitespace in a code.
+- **The language switcher follows the reading direction.** It moves to the left in Arabic in both bundled themes.
+- **SAML metadata and signed messages carry X.509 certificates.** The SAML Providers page offers the active signing certificate as a PEM download and shows both SHA-256 and SHA-1 fingerprints. Metadata also publishes certificates for signing keys still published during rotation.
+- **SAML sign-in honours fresh and passive requests and negotiates NameID formats.** Applications can request an email, persistent or transient ID regardless of their configured default. Applications receive a SAML error at their registered endpoint when the request cannot be satisfied.
+- **SAML signing certificates survive a realm rename.** The subject uses the realm ID and the certificate has no critical extensions.
+- **SAML responses work with standalone login themes.** The ACS form uses bundled translations when the custom theme omits its labels.
+- **Migration previews report the same user collisions as imports.** Keycloak checks email addresses case-insensitively. Authentik keeps accounts and memberships when a duplicate email must be left out. Auth0 and Zitadel keep email addresses that differ only in case. Re-import reports count existing usernames and show up to five examples.
+- **Large Keycloak imports have time to finish.** The import has a ten-minute transaction timeout and rolls back on an unexpected failure. The preview stops at the first failure it detects and reports that the import would roll back.
+- **Large Active Directory groups keep their memberships and roles after sync.** The sync reads every membership range and preserves memberships when the directory returns an incomplete result.
+- **Federated sign-in reaches MFA challenges and required enrolment.** The browser can carry the matching cookie on the return redirect from an external identity provider.
+- **Webhook retries skip subscribers whose delivery already succeeded.**
+- **Replicas starting together no longer deadlock while applying the webhook delivery index migration.**
+- **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
+- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
+- **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
+- **PKCE requests without S256 fail before sign-in.** The authorization endpoint tells the client which challenge method to send.
+- **OAuth endpoints return standard errors.** UserInfo sends an authentication challenge, and malformed token, revocation and introspection requests return OAuth error fields. Other endpoints include their usual status code and timestamp.
+- **Client web origins are validated.** A trailing slash is removed, including for existing entries during CORS checks. The admin console explains when an origin contains a path, query or fragment.
+- **Duplicate authorization parameters return a sign-in error page.** Repeated resource indicators remain supported.
+- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing. URL normalization preserves environment overrides for other server settings.
+- **Clients without built-in scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their custom default scopes. Authorization requests from clients with built-in assignments respect those assignments.
+- **JSON token requests ignore fields their grant does not use.** Older JSON clients can keep sending unused extension data.
+
+### Changed
+
+- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
+- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
+- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
+
+### Before you upgrade
+
+- **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
 
 ## [1.1.0] - 2026-12-10
 

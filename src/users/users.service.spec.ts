@@ -21,7 +21,10 @@ describe('UsersService', () => {
     generateSecret: jest.Mock;
     sha256: jest.Mock;
   };
-  let verificationService: { createToken: jest.Mock; validateToken: jest.Mock };
+  let verificationService: {
+    createEmailToken: jest.Mock;
+    validateToken: jest.Mock;
+  };
   let emailService: { isConfigured: jest.Mock; sendEmail: jest.Mock };
   let configService: { get: jest.Mock };
 
@@ -51,6 +54,10 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
+    // Both forms are in use: a callback, and an array of queued operations.
+    prisma.$transaction.mockImplementation(async (write) =>
+      typeof write === 'function' ? write(prisma) : Promise.all(write),
+    );
     cryptoService = {
       hashPassword: jest.fn(),
       verifyPassword: jest.fn(),
@@ -58,7 +65,7 @@ describe('UsersService', () => {
       sha256: jest.fn(),
     };
     verificationService = {
-      createToken: jest.fn().mockResolvedValue('raw-token'),
+      createEmailToken: jest.fn().mockResolvedValue('raw-token'),
       validateToken: jest.fn(),
     };
     emailService = {
@@ -163,18 +170,37 @@ describe('UsersService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('should throw ConflictException when email already exists', async () => {
-      // First call (username check) returns null, second call (email check) returns existing user
-      prisma.user.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(mockUser);
-
+    it('refuses to create an account with a differently cased address', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      prisma.user.findFirst.mockResolvedValueOnce(mockUser);
       await expect(
         service.create(mockRealm, {
           username: 'newuser',
-          email: 'test@example.com',
+          email: 'TEST@example.com',
         }),
       ).rejects.toThrow(ConflictException);
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          email: { equals: 'TEST@example.com', mode: 'insensitive' },
+        },
+      });
+    });
+
+    it('refuses an email edit that would collide with another account', async () => {
+      prisma.user.findFirst
+        .mockResolvedValueOnce(mockUser)
+        .mockResolvedValueOnce({ id: 'other' });
+      await expect(
+        service.update(mockRealm, mockUser.id, { email: 'OTHER@example.com' }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.user.findFirst).toHaveBeenLastCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          id: { not: mockUser.id },
+          email: { equals: 'OTHER@example.com', mode: 'insensitive' },
+        },
+      });
     });
   });
 
@@ -390,6 +416,31 @@ describe('UsersService', () => {
       expect(sessionsService.revokeAllUserSessions).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])(
+      'clears directory enablement ownership on an explicit enabled=%s update',
+      async (enabled) => {
+        prisma.user.findFirst.mockResolvedValue({
+          ...mockUser,
+          enabled: false,
+          federationDisabled: true,
+        });
+        prisma.user.update.mockResolvedValue({
+          ...mockUser,
+          enabled,
+          federationDisabled: null,
+        });
+        await service.update(mockRealm, 'user-1', { enabled });
+        expect(prisma.user.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              enabled,
+              federationDisabled: null,
+            }),
+          }),
+        );
+      },
+    );
+
     it('should update and return the user', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);
       const updatedUser = { ...mockUser, firstName: 'Updated' };
@@ -505,6 +556,26 @@ describe('UsersService', () => {
         NotFoundException,
       );
     });
+  });
+
+  it('revokes an offline token and closes its session grace windows in one transaction', async () => {
+    prisma.user.findFirst.mockResolvedValue(mockUser);
+    prisma.refreshToken.findFirst.mockResolvedValue({
+      id: 'rt-2',
+      sessionId: 'session-1',
+    });
+
+    await service.revokeOfflineSession(mockRealm, mockUser.id, 'rt-2');
+
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { sessionId: 'session-1', rotatedAt: { not: null } },
+      data: { rotatedAt: null },
+    });
+    expect(prisma.refreshToken.update).toHaveBeenCalledWith({
+      where: { id: 'rt-2' },
+      data: { revoked: true, rotatedAt: null },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   describe('setPassword', () => {

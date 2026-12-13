@@ -285,6 +285,37 @@ describe('DPoP, RFC 9449 (e2e)', () => {
         jkt: key.jkt,
       });
     });
+
+    it('accepts a rotated refresh token in the window only with its original DPoP key', async () => {
+      const env = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+      const previous = process.env[env];
+      process.env[env] = '60';
+      try {
+        const { form } = await spaCode();
+        const first = await token(form, await proof(key, 'POST', TOKEN_URL));
+        expect(first.status).toBe(200);
+        const data = {
+          grant_type: 'refresh_token',
+          refresh_token: first.body.refresh_token as string,
+          client_id: 'spa',
+        };
+        const rotate = await token(data, await proof(key, 'POST', TOKEN_URL));
+        expect(rotate.status).toBe(200);
+        const refused = await token(
+          data,
+          await proof(await newKey(), 'POST', TOKEN_URL),
+        );
+        expect(refused.status).toBe(400);
+        expect(refused.body.error).toBe('invalid_grant');
+        const retry = await token(data, await proof(key, 'POST', TOKEN_URL));
+        expect(retry.status).toBe(200);
+        expect(retry.body.refresh_token).not.toBe(rotate.body.refresh_token);
+        expect(claimsOf(retry.body.access_token).cnf).toEqual({ jkt: key.jkt });
+      } finally {
+        if (previous === undefined) delete process.env[env];
+        else process.env[env] = previous;
+      }
+    });
   });
 
   describe('proof checks at the token endpoint', () => {

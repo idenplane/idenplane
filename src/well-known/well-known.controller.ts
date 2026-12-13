@@ -1,3 +1,4 @@
+import { RESPONSE_MODES } from '../oauth/authorization-response.js';
 import { Controller, Get, Inject, Optional, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
@@ -125,6 +126,7 @@ export class WellKnownController {
           }
         : {}),
       response_types_supported: ['code'],
+      response_modes_supported: [...RESPONSE_MODES],
       device_authorization_endpoint: `${protocolUrl}/auth/device`,
       // The same list a client's grantTypes is validated against.
       grant_types_supported: [...SUPPORTED_GRANT_TYPES],

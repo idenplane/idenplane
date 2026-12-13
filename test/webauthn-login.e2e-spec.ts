@@ -238,6 +238,11 @@ describe('WebAuthn passwordless login (e2e)', () => {
     const res = await passkeySignIn(browser);
 
     expect(res.status).toBe(403);
+    const retry = new URL(res.body.redirectUrl as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/verify-email`);
+    expect(retry.searchParams.get('client_id')).toBe(oauthBody.client_id);
+    const page = await browser.get(retry.pathname + retry.search);
+    expect(page.text).toContain('Send the email again');
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
   });
 
@@ -330,12 +335,21 @@ describe('WebAuthn passwordless login (e2e)', () => {
     expect(claims['acr']).toBe(ACR_WEBAUTHN);
   });
 
-  it('the login page script sends prompt and remember-me with the passkey', async () => {
-    const page = await new Browser(app).get(
-      `/realms/${REALM}/login?${new URLSearchParams({ ...oauthBody, prompt: 'consent' }).toString()}`,
-    );
-    expect(page.text).toContain(
-      "['prompt', 'acr_values', 'claims', 'resource', 'dpop_jkt'].forEach",
+  it('the login page script sends prompt, response mode and remember-me with the passkey', async () => {
+    const query = new URLSearchParams({
+      ...oauthBody,
+      prompt: 'consent',
+      response_mode: 'form_post',
+    });
+    const page = await new Browser(app).get(`/realms/${REALM}/login?${query}`);
+
+    expect(page.text).toContain('name="response_mode" value="form_post"');
+    const carriedFields =
+      /\[([^\]]*'prompt'[^\]]*)\]\.forEach\(function\(name\)/.exec(
+        page.text,
+      )?.[1];
+    expect(carriedFields?.match(/'[^']+'/g)).toEqual(
+      expect.arrayContaining(["'prompt'", "'response_mode'"]),
     );
     expect(page.text).toContain("body.rememberMe = 'true'");
   });

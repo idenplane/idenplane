@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Post,
   UseGuards,
@@ -179,30 +179,6 @@ export class AccountController {
     );
   }
 
-  /** Set a fresh CSRF cookie and return the token for embedding in the form. */
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
-  }
-
-  /** Throw `ForbiddenException` when the double-submit CSRF token is invalid. */
-  private validateCsrf(realm: Realm, body: object, req: Request): void {
-    const bodyToken = (body as Record<string, unknown>)['_csrf'] as
-      string | undefined;
-    const cookieToken = (req.cookies as Record<string, string | undefined>)?.[
-      this.csrfService.cookieName(realm.name)
-    ];
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
-  }
-
   private async getSessionUser(realm: Realm, req: Request) {
     const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (!sessionToken) return null;
@@ -318,7 +294,7 @@ export class AccountController {
         },
       })) > 0;
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -427,7 +403,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -485,7 +461,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -659,7 +635,7 @@ export class AccountController {
 
     const query = req.query as Record<string, string>;
     const totpEnabled = await this.mfaService.isTotpEnabled(user.id);
-    if (enrollmentToken && totpEnabled) {
+    if (enrollmentToken && (totpEnabled || enrollmentVerified)) {
       if (!enrollmentVerified) {
         // Enrolled somewhere else meanwhile: sign in normally with the code.
         res.clearCookie(MFA_ENROLLMENT_COOKIE, {
@@ -668,7 +644,7 @@ export class AccountController {
         return res.redirect(`/realms/${realm.name}/login`);
       }
       // Activated here but the page was reloaded before "Continue".
-      const csrfToken = this.setCsrfCookie(realm, res);
+      const csrfToken = this.csrfService.formToken(realm.name, req, res);
       return this.themeRender.render(
         res,
         realm,
@@ -677,6 +653,7 @@ export class AccountController {
         {
           pageTitle: serverText('pageTitleTwoFactorEnabled'),
           activated: true,
+          error: query['error'] ?? '',
           continueAction: this.enrollmentContinueAction(realm),
           csrfToken,
         },
@@ -689,13 +666,19 @@ export class AccountController {
       );
     }
 
-    const setup = await this.mfaService.setupTotp(
-      user.id,
-      realm.name,
-      user.username,
-    );
+    let setup;
+    try {
+      setup = await this.mfaService.setupTotp(
+        user.id,
+        realm.name,
+        user.username,
+      );
+    } catch (err) {
+      if (!(err instanceof ConflictException)) throw err;
+      return res.redirect(`/realms/${realm.name}/account/totp-setup`);
+    }
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -739,12 +722,26 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/totp-setup');
     const setupUser = await this.getTotpSetupUser(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
     }
     const { user, enrollmentToken } = setupUser;
+
+    if (body['newSecret'] === '1') {
+      try {
+        await this.mfaService.setupTotp(
+          user.id,
+          realm.name,
+          user.username,
+          true,
+        );
+      } catch (err) {
+        if (!(err instanceof ConflictException)) throw err;
+      }
+      return res.redirect(303, `/realms/${realm.name}/account/totp-setup`);
+    }
 
     const code = body['code'];
     if (!code) {
@@ -776,7 +773,9 @@ export class AccountController {
 
     // After required enrolment the "Done" button finishes the paused sign-in
     // (a POST, so it carries a fresh CSRF token).
-    const csrfToken = enrollmentToken ? this.setCsrfCookie(realm, res) : '';
+    const csrfToken = enrollmentToken
+      ? this.csrfService.formToken(realm.name, req, res)
+      : '';
     this.themeRender.render(
       res,
       realm,
@@ -841,7 +840,7 @@ export class AccountController {
     }
     const { user, enrollmentToken, enrollmentVerified } = setupUser;
     const query = req.query as Record<string, string>;
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
 
     if (enrollmentToken && enrollmentVerified) {
       // Activated here but the page was reloaded before "Continue".
@@ -907,7 +906,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/sms-setup');
     const setupUser = await this.getTotpSetupUser(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1018,7 +1017,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/sms-setup');
     const setupUser = await this.getTotpSetupUser(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1088,7 +1087,9 @@ export class AccountController {
       `User ${user.id} enrolled an SMS phone in realm ${realm.name}`,
     );
 
-    const csrfToken = enrollmentToken ? this.setCsrfCookie(realm, res) : '';
+    const csrfToken = enrollmentToken
+      ? this.csrfService.formToken(realm.name, req, res)
+      : '';
     return this.themeRender.render(
       res,
       realm,
@@ -1116,7 +1117,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1200,7 +1201,7 @@ export class AccountController {
     }
     const { user, enrollmentToken, enrollmentVerified } = setupUser;
     const query = req.query as Record<string, string>;
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
 
     if (enrollmentToken && enrollmentVerified) {
       // Activated here but the page was reloaded before "Continue".
@@ -1262,7 +1263,12 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/email-otp-setup',
+    );
     const setupUser = await this.getTotpSetupUser(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1348,7 +1354,12 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/email-otp-setup',
+    );
     const setupUser = await this.getTotpSetupUser(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1417,7 +1428,9 @@ export class AccountController {
       `User ${user.id} turned on email codes in realm ${realm.name}`,
     );
 
-    const csrfToken = enrollmentToken ? this.setCsrfCookie(realm, res) : '';
+    const csrfToken = enrollmentToken
+      ? this.csrfService.formToken(realm.name, req, res)
+      : '';
     return this.themeRender.render(
       res,
       realm,
@@ -1445,7 +1458,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1531,7 +1544,7 @@ export class AccountController {
       return res.redirect(`/realms/${realm.name}/account`);
     }
     const query = req.query as Record<string, string>;
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
 
     if (setupUser.enrollmentVerified) {
       // Activated here but the page was reloaded before "Continue".
@@ -1585,7 +1598,7 @@ export class AccountController {
     @Body() body: Record<string, string>,
     @Req() req: Request,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req);
     const setupUser = await this.securityKeyEnrollment(realm, req);
     if (!setupUser || !webAuthnCountsAsSecondFactor(realm)) {
       throw new BadRequestException(
@@ -1615,7 +1628,12 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/security-key-setup',
+    );
     const setupUser = await this.securityKeyEnrollment(realm, req);
     if (!setupUser) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1663,7 +1681,7 @@ export class AccountController {
       `User ${user.id} set up a security key for required MFA in realm ${realm.name}`,
     );
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     return this.themeRender.render(
       res,
       realm,
@@ -1693,7 +1711,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1794,7 +1812,7 @@ export class AccountController {
       user.id,
     );
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -1820,7 +1838,12 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/delete-account',
+    );
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
@@ -1874,7 +1897,7 @@ export class AccountController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account');
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);

@@ -219,7 +219,7 @@ describe('FlowRuntimeService.dispatch', () => {
       {} as never,
       { recordLoginEvent: jest.fn() } as never,
       theme as never,
-      { generateToken: () => 'csrf', cookieName: () => 'csrf' } as never,
+      { formToken: () => 'csrf' } as never,
     );
     req = {
       cookies: { [AUTHN_TXN_COOKIE]: 'cookie-token' },

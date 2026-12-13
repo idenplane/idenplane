@@ -6,7 +6,7 @@
 # injected without anything in the application cooperating.
 #
 # Everything runs on *.localhost, which resolves to 127.0.0.1 in every modern
-# browser. Idenplane and the app are therefore siblings under `.localhost`,
+# browser. Idenplane and the app are therefore siblings under `.demo.localhost`,
 # which is what lets one cookie reach both.
 #
 # The fixed secrets below are for local, throwaway use only — never reuse them
@@ -40,7 +40,7 @@ services:
   idenplane:
     # IDENPLANE_IMAGE lets CI run this stack against an image built from the
     # commit under test.
-    image: ${IDENPLANE_IMAGE:-islamawad/idenplane:0.7.0}
+    image: ${IDENPLANE_IMAGE:-islamawad/idenplane:1.1.0}
     environment:
       DATABASE_URL: postgresql://idenplane:idenplane@db:5432/idenplane
       PORT: '3000'
@@ -52,7 +52,7 @@ services:
       # Must match the URL the BROWSER uses, not the internal service name:
       # it is what the proxy callback URL is built from, and the token exchange
       # compares that value between the two hops.
-      BASE_URL: http://auth.localhost
+      BASE_URL: http://auth.demo.localhost
     depends_on:
       db:
         condition: service_healthy
@@ -69,7 +69,7 @@ services:
       retries: 20
     labels:
       - 'traefik.enable=true'
-      - 'traefik.http.routers.idenplane.rule=Host(`auth.localhost`)'
+      - 'traefik.http.routers.idenplane.rule=Host(`auth.demo.localhost`)'
       - 'traefik.http.services.idenplane.loadbalancer.server.port=3000'
 
   seed:
@@ -83,7 +83,7 @@ services:
     environment:
       IDENPLANE_URL: http://idenplane:3000
       ADMIN_API_KEY: forward-auth-demo-admin-key-do-not-use-in-production
-      CALLBACK_URL: http://auth.localhost/realms/demo/proxy/whoami/callback
+      CALLBACK_URL: http://auth.demo.localhost/realms/demo/proxy/whoami/callback
 
   # The protected application. No SDK, no config, no awareness of Idenplane —
   # it just prints whatever headers arrive.
@@ -94,7 +94,7 @@ services:
         condition: service_completed_successfully
     labels:
       - 'traefik.enable=true'
-      - 'traefik.http.routers.app.rule=Host(`app.localhost`)'
+      - 'traefik.http.routers.app.rule=Host(`app.demo.localhost`)'
       - 'traefik.http.routers.app.middlewares=idenplane-auth'
       - 'traefik.http.services.app.loadbalancer.server.port=80'
 

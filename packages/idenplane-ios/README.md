@@ -23,12 +23,12 @@ Add the package to your `Package.swift` dependencies:
 dependencies: [
     .package(
         url: "https://github.com/idenplane/idenplane",
-        from: "0.15.0"
+        from: "1.0.0"
     )
 ]
 ```
 
-Versions are the repository's release tags, from `v0.15.0` (the first with the manifest at the repository root). Swift Package Manager clones the whole repository, so the first resolve takes a little longer than for a Swift-only repository.
+Swift Package Manager uses the manifest at the repository root and resolves this requirement against the repository's 1.x release tags. Swift Package Manager clones the whole repository, so the first resolve takes a little longer than for a Swift-only repository.
 
 Or in Xcode: **File › Add Package Dependencies…** and paste the repository URL.
 

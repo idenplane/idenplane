@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { RegistrationModule } from '../registration/registration.module.js';
 import { LoginController } from './login.controller.js';
 import { LoginCoreModule } from './login-core.module.js';
 import { LoginFlowModule } from './login-flow.module.js';
@@ -19,6 +20,7 @@ import { PasswordlessLoginService } from './passwordless-login.service.js';
 @Module({
   imports: [
     LoginCoreModule,
+    RegistrationModule,
     LoginFlowModule,
     OAuthCoreModule,
     ThemeModule,

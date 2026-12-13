@@ -10,9 +10,10 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { federationSecrets } from './federation-secrets.js';
-import type { User } from '@prisma/client';
+import type { Realm, User } from '@prisma/client';
 import {
   LdapOperationError,
+  adAccountDisabled,
   writeTransportProblem,
   type LdapUserEntry,
 } from './ldap.client.js';
@@ -388,7 +389,7 @@ export class UserFederationService {
     const federations = await this.prisma.userFederation.findMany({
       where: { realmId, enabled: true },
       orderBy: { priority: 'asc' },
-      include: { mappers: true },
+      include: { mappers: true, realm: { select: { name: true } } },
     });
 
     for (const federation of federations) {
@@ -402,7 +403,16 @@ export class UserFederationService {
       ]);
       if (match.kind === 'skip') continue;
       if (match.kind === 'linked') {
-        if (!match.user.enabled) return { authenticated: false };
+        const enabled =
+          adAccountDisabled(entry) === undefined
+            ? match.user.enabled
+            : await this.ldapSync.syncAccountStatus(
+                { id: realmId, name: federation.realm.name },
+                match.user,
+                entry,
+                federation.id,
+              );
+        if (!enabled) return { authenticated: false };
         await hooks.beforePasswordCheck?.(match.user);
         if (!(await client.verifyPassword(entry.dn, password))) {
           await hooks.onWrongPassword?.(match.user);
@@ -411,7 +421,11 @@ export class UserFederationService {
         await this.recordEntryIdentity(match.user, entry);
         return { authenticated: true, userId: match.user.id };
       }
-      if (!(await client.verifyPassword(entry.dn, password))) continue;
+      if (
+        adAccountDisabled(entry) ||
+        !(await client.verifyPassword(entry.dn, password))
+      )
+        continue;
       if (federation.importEnabled && entry.uid) {
         const created = await this.ldapSync.importUser(federation, entry);
         return { authenticated: true, userId: created.id };
@@ -419,6 +433,29 @@ export class UserFederationService {
     }
 
     return { authenticated: false };
+  }
+
+  /** Check directory status for a linked user's non-password sign-in. */
+  async accountEnabled(realm: Realm, user: User): Promise<boolean> {
+    if (!user.federationLink) return user.enabled;
+    const provider = await this.prisma.userFederation.findFirst({
+      where: { id: user.federationLink, realmId: realm.id, enabled: true },
+    });
+    if (!provider) return user.enabled;
+    const client = createLdapClient(this.crypto, provider);
+    let entry: LdapUserEntry | null;
+    try {
+      entry = await client.findUser({
+        uuid: user.federationExternalId,
+        username: user.username,
+      });
+    } catch (error) {
+      if (!(error instanceof LdapOperationError)) throw error;
+      return user.enabled;
+    }
+    return entry
+      ? this.ldapSync.syncAccountStatus(realm, user, entry, provider.id)
+      : user.enabled;
   }
 
   private async localUserFor(

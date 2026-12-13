@@ -1,4 +1,4 @@
-import { findUserByLoginName } from './login-identifier.js';
+import { findUserByEmail, findUserByLoginName } from './login-identifier.js';
 
 describe('findUserByLoginName', () => {
   const alice = { id: 'u-1', username: 'alice', email: 'Alice@Example.com' };
@@ -38,6 +38,23 @@ describe('findUserByLoginName', () => {
       take: 2,
     });
   });
+
+  it.each([findUserByLoginName, findUserByEmail])(
+    '%p finds a literal underscore without matching other characters',
+    async (lookup) => {
+      const literal = { ...alice, email: 'a_b@example.test' };
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.findMany.mockImplementation(async ({ where }) =>
+        where.email.equals === 'A\\_B@example.test' ? [literal] : [],
+      );
+      await expect(
+        lookup(prisma as never, 'r-1', 'A_B@example.test'),
+      ).resolves.toBe(literal);
+      await expect(
+        lookup(prisma as never, 'r-1', 'AXB@example.test'),
+      ).resolves.toBeNull();
+    },
+  );
 
   it('names nobody when two accounts have the address in different case', async () => {
     prisma.user.findUnique.mockResolvedValue(null);

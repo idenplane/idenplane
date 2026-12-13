@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Optional,
   Post,
@@ -99,28 +98,6 @@ export class AccountPortalController {
     return token ? this.crypto.sha256(token) : undefined;
   }
 
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
-  }
-
-  private validateCsrf(realm: Realm, body: object, req: Request): void {
-    const bodyToken = (body as Record<string, unknown>)['_csrf'] as
-      string | undefined;
-    const cookieToken = (req.cookies as Record<string, string | undefined>)?.[
-      this.csrfService.cookieName(realm.name)
-    ];
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
-  }
-
   /**
    * The current password, checked like a sign-in (see AccountController):
    * refused without a check while the account is locked, a wrong one is a
@@ -201,7 +178,7 @@ export class AccountPortalController {
       user.id,
       this.currentTokenHash(req),
     );
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -241,7 +218,7 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/sessions');
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
@@ -306,7 +283,7 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/sessions');
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
@@ -337,7 +314,7 @@ export class AccountPortalController {
     if (!user) return this.toLogin(realm, res);
 
     const applications = await this.portal.listApplications(realm, user.id);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -366,7 +343,12 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/applications',
+    );
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
@@ -440,7 +422,7 @@ export class AccountPortalController {
 
     const pending = await this.portal.pendingEmailChange(user.id);
     const blocked = await this.portal.emailChangeBlocked(user);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -474,7 +456,7 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/email');
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
@@ -556,7 +538,7 @@ export class AccountPortalController {
       this.portal.listLinkedAccounts(realm, user),
       this.portal.listLinkableProviders(realm, user),
     ]);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -596,7 +578,12 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/linked-accounts',
+    );
     const user = await this.getSessionUser(realm, req);
     const sessionHash = this.currentTokenHash(req);
     if (!user || !sessionHash) return this.toLogin(realm, res);
@@ -650,7 +637,12 @@ export class AccountPortalController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/linked-accounts',
+    );
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 

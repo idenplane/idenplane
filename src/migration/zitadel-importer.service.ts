@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import type { ZitadelExport, ZitadelUser } from './zitadel-types.js';
+import { ImportUserCollisions } from './import-user-collisions.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { partitionClientGrantTypes } from '../clients/grant-types.js';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
@@ -169,6 +170,12 @@ export class ZitadelImporterService {
     report: MigrationReport,
     dryRun: boolean,
   ): Promise<void> {
+    const collisions = new ImportUserCollisions(
+      this.prisma,
+      realmId,
+      report,
+      'exact',
+    );
     for (const user of data.users ?? []) {
       if (user.machine) {
         report.warnings.push({
@@ -190,11 +197,16 @@ export class ZitadelImporterService {
       }
 
       try {
-        const existing = await this.prisma.user.findFirst({
-          where: { realmId, username },
-        });
-        if (existing) {
-          report.summary.users.skipped++;
+        const conflict = await collisions.check(
+          username,
+          user.human?.email?.email,
+        );
+        if (conflict) {
+          collisions.skip(
+            username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
           continue;
         }
         if (!dryRun) {
@@ -213,6 +225,7 @@ export class ZitadelImporterService {
             },
           });
         }
+        collisions.accept(username, user.human?.email?.email);
         report.summary.users.created++;
       } catch (error: unknown) {
         report.summary.users.failed++;

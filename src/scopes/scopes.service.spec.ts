@@ -83,6 +83,53 @@ describe('ScopesService', () => {
     });
   });
 
+  it('keeps requested built-in scopes when only a custom default scope is assigned', async () => {
+    const prisma = {
+      clientDefaultScope: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ clientScope: { name: 'custom-default' } }]),
+      },
+      clientOptionalScope: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const svc = new ScopesService(prisma as never);
+    await expect(
+      svc.getClientEffectiveScopes('client-1', 'realm-1', [
+        'openid',
+        'profile',
+        'email',
+      ]),
+    ).resolves.toEqual(['custom-default', 'openid', 'profile', 'email']);
+  });
+
+  it.each(['default', 'optional'])(
+    'keeps a removed built-in scope off the code with a %s assignment',
+    async (kind) => {
+      const assignment = [{ clientScope: { name: 'openid' } }];
+      const prisma = {
+        clientDefaultScope: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue(kind === 'default' ? assignment : []),
+        },
+        clientOptionalScope: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue(kind === 'optional' ? assignment : []),
+        },
+      };
+      const svc = new ScopesService(prisma as never);
+      await expect(
+        svc.getClientEffectiveScopes('client-1', 'realm-1', [
+          'openid',
+          'profile',
+          'email',
+          'roles',
+        ]),
+      ).resolves.toEqual(['openid']);
+    },
+  );
+
   describe('resolveClientScopes', () => {
     const client = { id: 'client-1', realmId: 'realm-1' };
     const row = (name: string, builtIn = false) => ({

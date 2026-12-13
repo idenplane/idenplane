@@ -312,9 +312,12 @@ describe('Login parity (e2e)', () => {
     expect(wrong.status).toBe(302);
     // With brute-force protection off (the default) there is no attempt
     // limit to warn about: a wrong code just says so.
-    expect(wrong.headers['location']).toBe(
-      `/realms/${REALM}/totp?error=${encodeURIComponent('Invalid code. Please try again.')}`,
+    const retry = new URL(wrong.headers['location'] as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/totp`);
+    expect(retry.searchParams.get('error')).toBe(
+      'Invalid code. Please try again.',
     );
+    expect(retry.searchParams.get('method')).toBeFalsy();
     expect(browser.jar.has('IDENPLANE_MFA_CHALLENGE')).toBe(true);
 
     const res = await answerSecondFactor(browser, {
@@ -346,9 +349,12 @@ describe('Login parity (e2e)', () => {
       { smsCode: wrongCode },
       `/realms/${REALM}/totp?method=sms`,
     );
-    expect(wrong.headers['location']).toBe(
-      `/realms/${REALM}/totp?error=${encodeURIComponent('Invalid code. Please try again.')}&method=sms`,
+    const retry = new URL(wrong.headers['location'] as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/totp`);
+    expect(retry.searchParams.get('error')).toBe(
+      'Invalid code. Please try again.',
     );
+    expect(retry.searchParams.get('method')).toBe('sms');
 
     const res = await answerSecondFactor(
       browser,
@@ -395,15 +401,50 @@ describe('Login parity (e2e)', () => {
       consentPage.text,
     )?.[1];
     expect(reqId).toBeTruthy();
+    const refreshed = await browser.get(
+      `${afterMfa.headers['location']}&lang=fr`,
+    );
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.text).toContain(`name="auth_req_id" value="${reqId}"`);
+    const anonymous = new Browser(app);
+    const otherUser = new Browser(app);
+    await signIn(otherUser, { query: null });
+    expect(otherUser.jar.has('IDENPLANE_SESSION')).toBe(true);
+    for (const outsider of [anonymous, otherUser]) {
+      const outsiderLogin = await outsider.get(`/realms/${REALM}/login`);
+      const rejectedGet = await outsider.get(
+        afterMfa.headers.location as string,
+      );
+      expect(rejectedGet.status).toBe(400);
+      expect(rejectedGet.text).toContain('auth-error-page');
+      for (const action of ['grant', 'deny']) {
+        const rejectedPost = await outsider.post(`/realms/${REALM}/consent`, {
+          auth_req_id: reqId!,
+          action,
+          _csrf: csrfFrom(outsiderLogin.text),
+        });
+        expect(rejectedPost.status).toBe(400);
+        expect(rejectedPost.text).toContain('auth-error-page');
+      }
+    }
     // Linger on the consent page past a second boundary.
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    const res = await browser.post(`/realms/${REALM}/consent`, {
-      _csrf: csrfFrom(consentPage.text),
-      auth_req_id: reqId as string,
-      action: 'grant',
-    });
-
-    const claims = await idTokenClaims(codeFrom(res));
+    const decide = () =>
+      browser.post(`/realms/${REALM}/consent`, {
+        _csrf: csrfFrom(consentPage.text),
+        auth_req_id: reqId as string,
+        action: 'grant',
+      });
+    const decisions = await Promise.all([decide(), decide()]);
+    const winner = decisions.find((res) => res.status === 302);
+    const replay = decisions.find((res) => res.status === 400);
+    expect(winner).toBeDefined();
+    expect(replay?.headers['content-type']).toContain('text/html');
+    expect(replay?.text).toContain('auth-error-page');
+    const reused = await browser.get(afterMfa.headers['location'] as string);
+    expect(reused.status).toBe(400);
+    expect(reused.headers['content-type']).toContain('text/html');
+    const claims = await idTokenClaims(codeFrom(winner!));
     expect(claims['acr']).toBe(ACR_MFA);
     expect(claims['amr']).toEqual(['pwd', 'otp']);
     // auth_time is when the user signed in, not when they clicked Allow.
@@ -420,13 +461,14 @@ describe('Login parity (e2e)', () => {
     });
     const browser = new Browser(app);
 
-    const params = loginError(await signIn(browser));
-
-    expect(params.get('error')).toBe(
-      'Please verify your email address before signing in. Check your inbox for the verification link.',
-    );
-    expect(params.get('client_id')).toBe('test-client');
-    expect(params.get('redirect_uri')).toBe(REDIRECT_URI);
+    const refused = await signIn(browser);
+    const location = new URL(refused.headers.location as string, 'http://x');
+    expect(location.pathname).toBe(`/realms/${REALM}/verify-email`);
+    expect(location.searchParams.get('client_id')).toBe('test-client');
+    expect(location.searchParams.get('redirect_uri')).toBe(REDIRECT_URI);
+    const page = await browser.get(location.pathname + location.search);
+    expect(page.text).toContain('Send the email again');
+    expect(page.text).toContain('state&#x3D;xyz');
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
   });
 
@@ -471,6 +513,43 @@ describe('Login parity (e2e)', () => {
         passwordChangedAt: null,
       },
     });
+
+  it('restarts sign-in with the application after a forced change token expires', async () => {
+    await setRealm({ passwordMaxAgeDays: 30 });
+    const browser = new Browser(app);
+    const signInResponse = await signIn(browser, {
+      query: { state: 'change-expired', nonce: 'change-nonce' },
+    });
+    await ctx.prisma.verificationToken.updateMany({
+      where: { userId: seeded.user.id, type: 'change_password' },
+      data: { expiresAt: new Date(Date.now() - 1) },
+    });
+    const expired = await changeExpiredPassword(
+      browser,
+      signInResponse.headers.location as string,
+    );
+    const retry = new URL(expired.headers.location as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/login`);
+    expect(retry.searchParams.get('state')).toBe('change-expired');
+    expect(retry.searchParams.get('nonce')).toBe('change-nonce');
+    expect(retry.searchParams.get('error')).toContain('expired');
+  });
+
+  it('restarts sign-in with the application if the second-factor page is opened after expiry', async () => {
+    const browser = new Browser(app);
+    const signInResponse = await signIn(browser, {
+      username: users.totp.username,
+      query: { state: 'totp-expired' },
+    });
+    browser.jar.delete('IDENPLANE_MFA_CHALLENGE');
+    const expired = await browser.get(
+      signInResponse.headers.location as string,
+    );
+    const retry = new URL(expired.headers.location as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/login`);
+    expect(retry.searchParams.get('state')).toBe('totp-expired');
+    expect(retry.searchParams.get('error')).toContain('session expired');
+  });
 
   it('continues to the application after the expired password is changed', async () => {
     await setRealm({ passwordMaxAgeDays: 30 });
@@ -558,15 +637,18 @@ describe('Login parity (e2e)', () => {
     const spies = mockRisk('BLOCK');
     const browser = new Browser(app);
 
-    const params = loginError(await signIn(browser));
+    const res = await signIn(browser);
+    const params = loginError(res);
 
     expect(params.get('error')).toBe(
-      'Login blocked due to suspicious activity. Check your email for details.',
+      'Sign-in was blocked due to suspicious activity. Check your email for details.',
     );
     expect(params.get('client_id')).toBe('test-client');
     expect(spies.blockedEmail).toHaveBeenCalledTimes(1);
     expect(spies.profile).not.toHaveBeenCalled();
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    const translated = await browser.get(`${res.headers.location}&lang=ar`);
+    expect(translated.text).toContain('تم حظر تسجيل الدخول بسبب نشاط مريب.');
   });
 
   it('ignores risk assessment when adaptive authentication is off', async () => {

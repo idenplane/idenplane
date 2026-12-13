@@ -98,7 +98,7 @@ The `AuthProvider` is the root component that initializes authentication and pro
 | `autoHandleCallback` | `boolean` | No | Auto-handle callback when URL has `?code=` (default: `true`) |
 | `onReady` | `(authenticated: boolean) => void` | No | Called when initialization completes |
 | `onLogin` | `(tokens: TokenResponse) => void` | No | Called on successful login |
-| `onLogout` | `() => void` | No | Called on logout |
+| `onLogout` | `(reason?: 'session-expired') => void` | No | Called on explicit logout or when refresh is rejected |
 | `onError` | `(error: Error) => void` | No | Called on authentication error |
 | `onTokenRefresh` | `(tokens: TokenResponse) => void` | No | Called after token refresh |
 

@@ -147,6 +147,9 @@ sealed class IdenplaneException(message: String, cause: Throwable? = null) :
     /** No refresh token is available in storage. */
     class NoRefreshToken : IdenplaneException("No refresh token available")
 
+    /** The client has already been destroyed. */
+    class ClientDestroyed : IdenplaneException("Idenplane client has been destroyed")
+
     /** The redirect URI registered in the app does not match the config. */
     class InvalidRedirectUri(uri: String) :
         IdenplaneException("Invalid redirect URI: $uri")

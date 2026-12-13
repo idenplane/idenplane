@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { ForbiddenException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { AccountPortalController } from './account-portal.controller.js';
@@ -13,6 +14,10 @@ describe('AccountPortalController', () => {
     resetFailures: jest.Mock;
   };
   let csrf: {
+    formToken: CsrfService['formToken'];
+    refreshFormToken: CsrfService['refreshFormToken'];
+    isToken: (value: unknown) => boolean;
+    assertValid: CsrfService['assertValid'];
     validate: jest.Mock;
     generateToken: jest.Mock;
     cookieName: jest.Mock;
@@ -51,6 +56,10 @@ describe('AccountPortalController', () => {
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
     csrf = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       validate: jest.fn().mockReturnValue(true),
       generateToken: jest.fn().mockReturnValue('csrf-token'),
       cookieName: jest.fn().mockReturnValue('IDENPLANE_CSRF'),

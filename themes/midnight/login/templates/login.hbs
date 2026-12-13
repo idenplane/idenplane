@@ -31,13 +31,14 @@
       <input type="checkbox" id="rememberMe" name="rememberMe" value="true">
       <label for="rememberMe">{{msg "loginRememberMe"}}</label>
     </div>
-    <a href="/realms/{{realmName}}/forgot-password" style="font-size: 0.8rem;">{{msg "loginForgotPassword"}}</a>
+    <a href="{{#if forgotPasswordUrl}}{{forgotPasswordUrl}}{{else}}/realms/{{realmName}}/forgot-password{{/if}}" style="font-size: 0.8rem;">{{msg "loginForgotPassword"}}</a>
   </div>
 
   <input type="hidden" name="_csrf" value="{{csrfToken}}">
   <input type="hidden" name="client_id" value="{{client_id}}">
   <input type="hidden" name="redirect_uri" value="{{redirect_uri}}">
   <input type="hidden" name="response_type" value="{{response_type}}">
+  {{#if response_mode}}<input type="hidden" name="response_mode" value="{{response_mode}}">{{/if}}
   <input type="hidden" name="scope" value="{{scope}}">
   <input type="hidden" name="state" value="{{state}}">
   <input type="hidden" name="nonce" value="{{nonce}}">
@@ -176,7 +177,7 @@
   // The rest of the request the password form carries (prompt, and what is
   // asked of acr), read from its hidden fields.
   var _authForm = document.querySelector('form.auth-form');
-  ['prompt', 'acr_values', 'claims', 'resource', 'dpop_jkt'].forEach(function(name) {
+  ['prompt', 'acr_values', 'claims', 'resource', 'dpop_jkt', 'response_mode'].forEach(function(name) {
     var field = _authForm && _authForm.querySelector('input[name="' + name + '"]');
     if (field && field.value) oauthParams[name] = field.value;
   });
@@ -242,8 +243,33 @@
       body: JSON.stringify(body),
       credentials: 'same-origin',
     });
-    if (!verifyRes.ok) throw new Error();
+    if (!verifyRes.ok) {
+      if (verifyRes.status === 403) {
+        var refusal = await verifyRes.json();
+        if (typeof refusal.redirectUrl === 'string' &&
+            refusal.redirectUrl.startsWith('/realms/' + realmName + '/verify-email?')) {
+          window.location.href = refusal.redirectUrl;
+          return;
+        }
+      }
+      throw new Error();
+    }
     var data = await verifyRes.json();
+    if (data.formPost) {
+      var form = document.createElement('form');
+      form.method = 'POST';
+      form.action = data.formPost.url;
+      Object.keys(data.formPost.fields).forEach(function(name) {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = data.formPost.fields[name];
+        form.appendChild(input);
+      });
+      document.body.appendChild(form);
+      form.submit();
+      return;
+    }
     window.location.href = data.redirectUrl || ('/realms/' + realmName + '/account');
   }
 

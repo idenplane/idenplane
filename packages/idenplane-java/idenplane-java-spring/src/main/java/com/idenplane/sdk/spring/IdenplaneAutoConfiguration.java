@@ -52,7 +52,9 @@ public class IdenplaneAutoConfiguration {
                 .build();
 
         OAuth2TokenValidator<Jwt> withIssuer = JwtValidators.createDefaultWithIssuer(properties.getIssuerUri());
-        OAuth2TokenValidator<Jwt> withAudience = new IdenplaneAudienceValidator(properties.getClientId());
+        OAuth2TokenValidator<Jwt> withAudience = properties.getAcceptedAudiences().isEmpty()
+                ? new IdenplaneAudienceValidator(properties.getClientId())
+                : new IdenplaneAudienceValidator(properties.getAcceptedAudiences());
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(withIssuer, withAudience));
 
         return decoder;
@@ -70,7 +72,8 @@ public class IdenplaneAutoConfiguration {
     @ConditionalOnMissingBean(IdenplaneClient.class)
     public IdenplaneClient idenplaneClient() {
         IdenplaneClient.Builder builder =
-                IdenplaneClient.builder(properties.getIssuerUri(), properties.getClientId());
+                IdenplaneClient.builder(properties.getIssuerUri(), properties.getClientId())
+                        .acceptedAudiences(properties.getAcceptedAudiences());
         if (properties.getClientSecret() != null) {
             builder.clientSecret(properties.getClientSecret());
         }

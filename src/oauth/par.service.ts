@@ -45,6 +45,7 @@ interface BoundParams {
   client_id?: unknown;
   redirect_uri?: unknown;
   response_type?: unknown;
+  response_mode?: unknown;
   scope?: unknown;
   state?: unknown;
   nonce?: unknown;
@@ -324,5 +325,7 @@ function grantKey(
       values.push(boundValue(params.acr_values), boundValue(params.claims));
     }
   }
+  // Keep existing grants without an explicit response mode redeemable.
+  if (params.response_mode) values.push(boundValue(params.response_mode));
   return JSON.stringify([realmId, ...values]);
 }

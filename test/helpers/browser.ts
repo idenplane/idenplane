@@ -51,7 +51,7 @@ export class Browser {
     );
   }
 
-  async post(url: string, form: Record<string, string>) {
+  async post(url: string, form: Record<string, string> | string) {
     return this.store(
       await request(this.app.getHttpServer())
         .post(url)

@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { ForbiddenException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import {
@@ -26,6 +27,10 @@ describe('OrganizationInvitationController', () => {
   };
   let themeRender: { render: jest.Mock };
   let csrf: {
+    formToken: CsrfService['formToken'];
+    refreshFormToken: CsrfService['refreshFormToken'];
+    isToken: (value: unknown) => boolean;
+    assertValid: CsrfService['assertValid'];
     generateToken: jest.Mock;
     cookieName: jest.Mock;
     validate: jest.Mock;
@@ -51,6 +56,10 @@ describe('OrganizationInvitationController', () => {
     };
     themeRender = { render: jest.fn() };
     csrf = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       generateToken: jest.fn().mockReturnValue('csrf-1'),
       cookieName: jest.fn().mockReturnValue('IDENPLANE_CSRF_acme'),
       validate: jest.fn().mockReturnValue(true),

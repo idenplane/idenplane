@@ -395,7 +395,9 @@ describe('Organization invitations (e2e)', () => {
       const browser = new Browser(ctx.app);
       await openAndSignIn(browser, linkFromMail());
       const res = await browser.post(PAGE, { action: 'accept' });
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(303);
+      const retry = await browser.get(res.headers.location as string);
+      expect(retry.text).toContain('This page has expired. Please try again.');
       await expect(
         ctx.prisma.organizationMember.count({
           where: { userId: seeded.user.id },

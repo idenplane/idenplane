@@ -10,6 +10,7 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { serverText } from '../theme/server-messages.js';
+import { verificationRequiredUrl } from './hosted-oauth.js';
 
 /** The request a password sign-in came with, as the gates need it. */
 export interface PrimaryAuthRequest {
@@ -122,11 +123,7 @@ export class PrimaryAuthGatesService {
           error: `Login blocked by risk assessment (score=${assessment.riskScore})`,
         });
 
-        return this.backToLogin(
-          realm,
-          'Login blocked due to suspicious activity. Check your email for details.',
-          form,
-        );
+        return this.backToLogin(realm, serverText('msgRiskBlocked'), form);
       }
 
       // STEP_UP is applied after the account gates below, so a risky
@@ -147,7 +144,10 @@ export class PrimaryAuthGatesService {
 
     // Check email verification requirement
     if (realm.requireEmailVerification && user.email && !user.emailVerified) {
-      return this.backToLogin(realm, serverText('msgVerifyEmailFirst'), form);
+      return {
+        kind: 'block',
+        redirectUrl: verificationRequiredUrl(realm.name, form),
+      };
     }
 
     // Check password expiry
@@ -205,6 +205,21 @@ export class PrimaryAuthGatesService {
     const data = row.data as unknown as PasswordChangeResume;
     if (data.realmId !== realmId || data.userId !== userId) return null;
     return data;
+  }
+
+  /** The expired credential can only be used to restart sign-in. */
+  async passwordChangeRestartParams(changeToken: string, realmId: string) {
+    const row = await this.prisma.pendingAction.findUnique({
+      where: { tokenHash: this.resumeHash(changeToken) },
+    });
+    if (
+      !row ||
+      row.type !== PASSWORD_CHANGE_RESUME_TYPE ||
+      row.expiresAt.getTime() + 15 * 60_000 <= Date.now()
+    )
+      return {};
+    const data = row.data as unknown as PasswordChangeResume;
+    return data.realmId === realmId ? data.oauthParams : {};
   }
 
   private async storeResume(

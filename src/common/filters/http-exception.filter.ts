@@ -7,6 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { HostedCsrfException } from '../csrf/csrf.service.js';
+import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 
 /**
  * A database error that the request itself caused, as an HTTP client error.
@@ -83,6 +85,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const isProduction = process.env.NODE_ENV === 'production';
+
+    if (exception instanceof HostedCsrfException) {
+      response.clearCookie(exception.cookieName, {
+        path: exception.cookiePath,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+      });
+      response.redirect(HttpStatus.SEE_OTHER, exception.retryUrl);
+      return;
+    }
 
     const clientError = prismaClientError(exception);
     if (clientError) {
@@ -162,6 +175,24 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException
         ? exception.getResponse()
         : 'Internal server error';
+
+    // These protocol endpoints also use plain HttpExceptions for client and
+    // binding failures. Keep the usual envelope on other endpoints.
+    const route = ctx.getRequest<{ route?: { path?: unknown } }>()?.route?.path;
+    if (
+      typeof route === 'string' &&
+      /^\/realms\/:realmName\/protocol\/openid-connect\/(?:token(?:\/introspect)?|revoke|userinfo|logout)$/.test(
+        route,
+      ) &&
+      (exception instanceof OAuthTokenError ||
+        (message &&
+          typeof message === 'object' &&
+          'error' in message &&
+          'error_description' in message))
+    ) {
+      response.status(status).json(message);
+      return;
+    }
 
     response.status(status).json({
       statusCode: status,

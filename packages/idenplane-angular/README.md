@@ -1,6 +1,6 @@
 # idenplane-angular
 
-Angular SDK for [Idenplane](https://github.com/idenplane/idenplane) — an injectable `AuthService`, a route guard, an HTTP interceptor, and an `NgModule` entry point.
+Angular SDK for [Idenplane](https://github.com/idenplane/idenplane) — an injectable `AuthService`, functional providers, a route guard, and an HTTP interceptor.
 
 ## Installation
 
@@ -10,56 +10,58 @@ npm install idenplane-angular idenplane-sdk rxjs
 
 ## Quick Start
 
-### 1. Import `IdenplaneModule.forRoot()`
+### 1. Register the providers
 
 ```typescript
-// app.module.ts
-import { NgModule } from '@angular/core';
-import { HttpClientModule } from '@angular/common/http';
-import { IdenplaneModule } from 'idenplane-angular';
+// app.config.ts
+import { type ApplicationConfig } from '@angular/core';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
+import { authInterceptor, provideIdenplane } from 'idenplane-angular';
+import { routes } from './app.routes';
 
-@NgModule({
-  imports: [
-    HttpClientModule,
-    IdenplaneModule.forRoot({
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideRouter(routes),
+    provideIdenplane({
       url: 'http://localhost:3000',
       realm: 'my-realm',
       clientId: 'my-app',
       redirectUri: 'http://localhost:4200/callback',
-      // Origins of your own APIs that should receive the access token.
-      bearerTokenOrigins: ['https://api.example.com'],
+      storage: 'sessionStorage',
+      bearerTokenOrigins: ['http://localhost:8080'],
     }),
+    provideHttpClient(withInterceptors([authInterceptor])),
   ],
-  bootstrap: [AppComponent],
-})
-export class AppModule {}
+};
 ```
+
+Use `appConfig` in `bootstrapApplication(AppComponent, appConfig)`. Register the callback URI with your Idenplane client and give the Angular app a public `/callback` route. `AuthService` exchanges the code when it starts up on that route.
 
 ### 2. Inject `AuthService`
 
 ```typescript
-import { Component } from '@angular/core';
+import { AsyncPipe } from '@angular/common';
+import { Component, inject } from '@angular/core';
 import { AuthService } from 'idenplane-angular';
 
 @Component({
   selector: 'app-nav',
+  standalone: true,
+  imports: [AsyncPipe],
   template: `
-    <ng-container *ngIf="auth.isLoading$ | async; else content">
+    @if (auth.isLoading$ | async) {
       <span>Loading...</span>
-    </ng-container>
-    <ng-template #content>
-      <button *ngIf="!(auth.isAuthenticated$ | async)" (click)="auth.login()">
-        Sign In
-      </button>
-      <div *ngIf="auth.isAuthenticated$ | async">
-        <span>{{ (auth.user$ | async)?.name }}</span>
-        <button (click)="auth.logout()">Sign Out</button>
-      </div>
-    </ng-template>
+    } @else if (auth.isAuthenticated$ | async) {
+      <span>{{ (auth.user$ | async)?.name }}</span>
+      <button (click)="auth.logout()">Sign Out</button>
+    } @else {
+      <button (click)="auth.login()">Sign In</button>
+    }
   `,
 })
 export class NavComponent {
-  constructor(public auth: AuthService) {}
+  readonly auth = inject(AuthService);
 }
 ```
 
@@ -74,99 +76,42 @@ this.auth.login({ idpHint: 'google' });                   // kc_idp_hint
 this.auth.login({ prompt: 'login', acrValues: 'mfa', extraParams: { max_age: '300' } });
 ```
 
-To send a language on every login, add `uiLocales` to the configuration (`IdenplaneModule.forRoot({ ..., uiLocales: 'ar' })`, for example from Angular's `LOCALE_ID`); a `uiLocales` passed to `login()` wins. `useBrowserLocale: true` sends the browser's languages instead. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
+To send a language on every login, add `uiLocales` to the configuration (`provideIdenplane({ ..., uiLocales: 'ar' })`, for example from Angular's `LOCALE_ID`); a `uiLocales` passed to `login()` wins. `useBrowserLocale: true` sends the browser's languages instead. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
 
-### 3. Protect routes with `AuthGuard`
+### 3. Protect routes with `authGuard`
 
 ```typescript
 // app.routes.ts
 import { Routes } from '@angular/router';
-import { AuthGuard } from 'idenplane-angular';
+import { authGuard } from 'idenplane-angular';
 
 export const routes: Routes = [
   { path: '', component: HomeComponent },
   {
     path: 'dashboard',
     component: DashboardComponent,
-    canActivate: [AuthGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'admin',
     component: AdminComponent,
-    canActivate: [AuthGuard],
+    canActivate: [authGuard],
     data: { roles: ['admin'] },
   },
 ];
 ```
 
-### 4. Automatically attach Bearer tokens (HTTP interceptor)
+### 4. Attach access tokens to API requests
 
-The HTTP interceptor is registered automatically when you use `IdenplaneModule.forRoot()`.
-
-It adds `Authorization: Bearer <access token>` **only** to requests for:
-
-- the Idenplane server (the origin of `url`), and
-- the origins you list in `bearerTokenOrigins`.
-
-Requests to any other origin go out without the token, and a `401` from them
-does not trigger a token refresh. Origins are compared exactly, by scheme,
-host and port: `https://api.example.com` does not match
-`http://api.example.com`, `https://api.example.com:8443`,
-`https://sub.api.example.com` or `https://api.example.com.evil.com`.
-Entries must be bare origins (no path, query, credentials or `*`); an invalid
-entry throws when `AuthService` is created.
-
-Relative URLs such as `/api/orders` resolve to the origin the app is served
-from, so to send the token to a same-origin API, list that origin. Write it out (or build it from your environment config) rather than reading `window.location`, which does not exist during server-side rendering:
-
-```typescript
-IdenplaneModule.forRoot({
-  url: 'https://auth.example.com',
-  realm: 'my-realm',
-  clientId: 'my-app',
-  redirectUri: 'https://app.example.com/callback',
-  bearerTokenOrigins: [
-    'https://api.example.com',   // a separate API
-    'https://app.example.com',    // the app's own origin, for same-origin /api/... calls
-  ],
-});
-```
-
-> **Upgrading from 1.x:** before 2.0.0 the interceptor sent the token to
-> every URL the app requested, including third-party hosts. If your app calls
-> its own API on any origin other than the Idenplane server, add that origin to
-> `bearerTokenOrigins` (for same-origin `/api/...` calls, the app's own
-> origin), or those requests will now be sent without a token.
-
-For standalone / functional interceptor style (Angular 15+), provide the configuration with `IDENPLANE_CONFIG`; the same origin rules apply:
-
-```typescript
-// app.config.ts
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
-import { authInterceptor, IDENPLANE_CONFIG } from 'idenplane-angular';
-
-export const appConfig = {
-  providers: [
-    {
-      provide: IDENPLANE_CONFIG,
-      useValue: {
-        url: 'https://auth.example.com',
-        realm: 'my-realm',
-        clientId: 'my-app',
-        redirectUri: 'https://app.example.com/callback',
-        bearerTokenOrigins: ['https://api.example.com'],
-      },
-    },
-    provideHttpClient(withInterceptors([authInterceptor])),
-  ],
-};
-```
+The `authInterceptor` registered above attaches the access token to the Idenplane server and the exact origins in `bearerTokenOrigins`. Add your application's origin to that list to authenticate relative URLs such as `/api/orders`. For a trusted request that returns a 401, the interceptor refreshes the session and retries once. If refresh fails, the caller receives the original 401.
 
 ## API Reference
 
-### `IdenplaneModule`
+### `provideIdenplane(config)`
 
-- `IdenplaneModule.forRoot(config: IdenplaneConfig)` — registers all providers. `IdenplaneConfig` is the `idenplane-sdk` client configuration plus `bearerTokenOrigins?: string[]`.
+Registers the configuration and the `AuthService` factory. In an NgModule application, use the module's `providers` array. Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in application providers. Applications that provide `IDENPLANE_CONFIG` directly can still inject `AuthService` from the root injector.
+
+The deprecated `IdenplaneModule.forRoot(config)` can also go directly in `providers`. It includes the class-based interceptor provider for `provideHttpClient(withInterceptorsFromDi())`.
 
 ### `AuthService`
 
@@ -184,13 +129,13 @@ export const appConfig = {
 | `hasPermission(perm)` | `boolean` | Permission check |
 | `getRoles()` | `string[]` | All realm roles |
 
-### `AuthGuard`
+### `authGuard`
 
-Route guard implementing `CanActivate`. Reads `route.data.roles` and `route.data.loginPath`.
+Functional `CanActivateFn` guard. Reads `route.data.roles` and `route.data.loginPath`. `AuthGuard` remains an alias.
 
-### `AuthInterceptor`
+### `AUTH_INTERCEPTOR_PROVIDER`
 
-Class-based HTTP interceptor. Adds `Authorization: Bearer <token>` to requests for the Idenplane server and `bearerTokenOrigins` only; on a `401` from those origins it refreshes the tokens and retries once.
+Registers the legacy `AuthInterceptor` class through a factory. Use it with `provideHttpClient(withInterceptorsFromDi())` when you configure the SDK separately from `IdenplaneModule.forRoot()`.
 
 ### `authInterceptor`
 

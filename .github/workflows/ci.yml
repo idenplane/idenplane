@@ -483,6 +483,140 @@ jobs:
       - name: Test
         run: npm run ${{ matrix.package == 'idenplane-mcp' && 'test:all' || 'test' }}
 
+  angular-aot:
+    name: Angular SDK production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NG_CLI_ANALYTICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/idenplane-js/package-lock.json
+            packages/idenplane-angular/package-lock.json
+            admin-ui/package-lock.json
+
+      - name: Build and pack both SDKs
+        run: |
+          for package in idenplane-js idenplane-angular; do
+            npm ci --prefix "packages/$package"
+            npm run build --prefix "packages/$package"
+            (cd "packages/$package" && npm pack --pack-destination "$RUNNER_TEMP")
+          done
+
+      - name: Build a fresh Angular app using the quick start
+        working-directory: ${{ runner.temp }}
+        run: |
+          npx --yes --package @angular/cli@latest ng new idenplane-aot --defaults --interactive=false --skip-git --skip-install --routing --ssr=false --package-manager npm
+          cd idenplane-aot
+          npm install "$RUNNER_TEMP"/idenplane-sdk-*.tgz "$RUNNER_TEMP"/idenplane-angular-*.tgz
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const guide = readFileSync(process.env.GITHUB_WORKSPACE + '/docs/docs/guides/sdks/angular.mdx', 'utf8');
+          const fence = '```';
+          for (const file of ['app.config.ts', 'nav.component.ts']) {
+            const start = fence + 'typescript\n// ' + file + '\n';
+            const snippet = guide.split(start)[1]?.split('\n' + fence)[0];
+            if (!snippet) throw new Error('Missing Angular quick start snippet for ' + file);
+            writeFileSync('src/app/' + file, snippet);
+          }
+          JS
+          cat > src/app/app.routes.ts <<'TS'
+          import { Component } from '@angular/core';
+          import { Routes } from '@angular/router';
+          import { authGuard } from 'idenplane-angular';
+
+          @Component({ standalone: true, template: '' })
+          class Page {}
+
+          export const routes: Routes = [
+            { path: '', component: Page, pathMatch: 'full' },
+            { path: 'login', component: Page },
+            { path: 'callback', component: Page },
+            { path: 'dashboard', component: Page, canActivate: [authGuard] },
+          ];
+          TS
+          cat > src/main.ts <<'TS'
+          import { Component } from '@angular/core';
+          import { bootstrapApplication } from '@angular/platform-browser';
+          import { RouterOutlet } from '@angular/router';
+          import { appConfig } from './app/app.config';
+          import { NavComponent } from './app/nav.component';
+
+          @Component({
+            selector: 'app-root',
+            standalone: true,
+            imports: [NavComponent, RouterOutlet],
+            template: '<app-nav /><router-outlet />',
+          })
+          class AppComponent {}
+
+          bootstrapApplication(AppComponent, appConfig).catch(error => console.error(error));
+          TS
+          npx ng build --configuration production
+
+      - name: Install Playwright and Chromium
+        working-directory: admin-ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Verify the production app renders in Chromium
+        working-directory: admin-ui
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { createServer } from 'node:http';
+          import { join, extname } from 'node:path';
+          import { chromium, expect } from '@playwright/test';
+
+          const output = join(process.env.RUNNER_TEMP, 'idenplane-aot/dist/idenplane-aot/browser');
+          const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+          const server = createServer(async (req, res) => {
+            const path = new URL(req.url, 'http://localhost').pathname;
+            const file = extname(path) ? path : '/index.html';
+            try {
+              const content = await readFile(join(output, file));
+              res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+              res.end(content);
+            } catch {
+              res.writeHead(404).end();
+            }
+          });
+          await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+          const errors = [];
+          let browser;
+          try {
+            browser = await chromium.launch();
+            const page = await browser.newPage();
+            page.on('pageerror', error => errors.push(error.message));
+            page.on('console', message => {
+              if (message.type() === 'error') errors.push(message.text());
+            });
+            await page.route('http://localhost:3000/realms/my-realm/.well-known/openid-configuration', route =>
+              route.fulfill({
+                headers: { 'Access-Control-Allow-Origin': '*' },
+                json: { issuer: 'http://localhost:3000/realms/my-realm' },
+              }),
+            );
+            const app = 'http://127.0.0.1:' + server.address().port;
+            await page.goto(app + '/dashboard');
+            await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+            await expect(page).toHaveURL(/\/login\?/);
+            assert.equal(new URL(page.url()).searchParams.get('next'), '/dashboard');
+          } finally {
+            if (errors.length) console.error(errors.join('\n'));
+            await browser?.close();
+            server.close();
+          }
+          assert.equal(errors.some(error => /JIT compiler (?:is )?unavailable|JIT compilation failed|needs to be compiled using the JIT compiler/i.test(error)), false);
+          JS
+
   go-modules:
     # No job in this workflow touched Go at all, so 35 tests in
     # packages/idenplane-go had never run and terraform-provider-idenplane had

@@ -26,7 +26,8 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
-import { userTokens } from './helpers/user-tokens';
+import { Browser } from './helpers/browser';
+import { TEST_REDIRECT_URI, userTokens } from './helpers/user-tokens';
 
 const REALM = 'e2e-bc-logout-admin';
 const EVENT = 'http://schemas.openid.net/event/backchannel-logout';
@@ -347,24 +348,120 @@ describe('Back-channel logout on administrative sign-out (e2e)', () => {
   });
 
   it('a session ended by refresh token reuse is announced', async () => {
+    const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+    const previous = process.env[key];
+    process.env[key] = '0';
+    try {
+      await quietlyClearSessions();
+      const { sid, refreshToken } = await signInTokens();
+      await refresh(refreshToken).expect(200);
+
+      // The first token again: reuse, so the whole session ends.
+      const reuse = await refresh(refreshToken);
+      expect(reuse.status).toBe(400);
+
+      const tokens = await waitForTokens(1);
+      expect(tokens).toHaveLength(1);
+      const payload = await verifyLogoutToken(
+        tokens[0].logoutToken,
+        'test-client',
+      );
+      expect(payload.sid).toBe(sid);
+      expect(
+        await ctx.prisma.session.findUnique({ where: { id: sid } }),
+      ).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+
+  it('posts RP logout with an expired hint, clears browser SSO and tells only the RP', async () => {
     await quietlyClearSessions();
-    const { sid, refreshToken } = await signInTokens();
-    await refresh(refreshToken).expect(200);
+    const browser = new Browser(app);
+    const body = await userTokens(app, {
+      realm: REALM,
+      scope: 'openid',
+      browser,
+    });
+    const claims = decodeJwt(body.id_token!);
+    const token = await new SignJWT(claims)
+      .setProtectedHeader({ alg: 'RS256', kid })
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+      .sign(await importPKCS8(privateKeyPem, 'RS256'));
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(true);
 
-    // The first token again: reuse, so the whole session ends.
-    const reuse = await refresh(refreshToken);
-    expect(reuse.status).toBe(400);
-
-    const tokens = await waitForTokens(1);
-    expect(tokens).toHaveLength(1);
-    const payload = await verifyLogoutToken(
-      tokens[0].logoutToken,
-      'test-client',
+    const logout = await browser.post(
+      `/realms/${REALM}/protocol/openid-connect/logout`,
+      {
+        id_token_hint: token,
+        client_id: 'test-client',
+        post_logout_redirect_uri: TEST_REDIRECT_URI,
+        state: 'return-state',
+      },
     );
-    expect(payload.sid).toBe(sid);
+
+    expect(logout.status).toBe(302);
+    expect(logout.headers['location']).toBe(
+      `${TEST_REDIRECT_URI}?state=return-state`,
+    );
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
     expect(
-      await ctx.prisma.session.findUnique({ where: { id: sid } }),
+      await ctx.prisma.session.findUnique({
+        where: { id: claims['sid'] as string },
+      }),
     ).toBeNull();
+    const tokens = await waitForTokens(1);
+    expect(tokens.map((event) => event.path)).toEqual(['/used']);
+    expect(
+      (await verifyLogoutToken(tokens[0].logoutToken, 'test-client')).sid,
+    ).toBe(claims['sid']);
+  });
+
+  it('leaves SSO active on state-only POST and refuses repeated RP form fields', async () => {
+    const browser = new Browser(app);
+    await userTokens(app, { realm: REALM, scope: 'openid', browser });
+    const sso = browser.jar.get('IDENPLANE_SESSION');
+    expect(sso).toBeTruthy();
+    const url = `/realms/${REALM}/protocol/openid-connect/logout`;
+
+    const noOp = await browser.post(url, { state: 'return-state' });
+    expect(noOp.status).toBe(204);
+    expect(browser.jar.get('IDENPLANE_SESSION')).toBe(sso);
+
+    await http()
+      .post(url)
+      .set('Cookie', `IDENPLANE_SESSION=${sso}`)
+      .type('form')
+      .send('client_id=test-client&client_id=unused-client')
+      .expect(400, {
+        error: 'invalid_request',
+        error_description: 'client_id must be sent once as a string',
+      })
+      .expect((res) => expect(res.headers['set-cookie']).toBeUndefined());
+  });
+
+  it('clears browser SSO on client_id-only logout without ending an OAuth session', async () => {
+    await quietlyClearSessions();
+    const browser = new Browser(app);
+    const body = await userTokens(app, {
+      realm: REALM,
+      scope: 'openid',
+      browser,
+    });
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(true);
+
+    const logout = await browser.get(
+      `/realms/${REALM}/protocol/openid-connect/logout?${new URLSearchParams({
+        client_id: 'test-client',
+        post_logout_redirect_uri: TEST_REDIRECT_URI,
+      })}`,
+    );
+
+    expect(logout.status).toBe(302);
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    await refresh(body.refresh_token!).expect(200);
+    expect(await waitForTokens(0)).toEqual([]);
   });
 
   it("the user's own logout reaches every client with a URI when no token records its client", async () => {

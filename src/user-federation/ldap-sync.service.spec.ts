@@ -80,6 +80,7 @@ interface UserRow {
   enabled: boolean;
   federationLink: string | null;
   federationExternalId: string | null;
+  federationDisabled?: boolean | null;
 }
 
 function inList(value: unknown, cond: unknown): boolean {
@@ -119,7 +120,8 @@ function fakePrisma() {
     inList(u.realmId, w['realmId']) &&
     inList(u.username, w['username']) &&
     inList(u.federationLink, w['federationLink']) &&
-    inList(u.enabled, w['enabled']);
+    inList(u.enabled, w['enabled']) &&
+    inList(u.federationDisabled, w['federationDisabled']);
   const prisma = {
     userFederation: {
       updateMany: jest.fn(
@@ -569,6 +571,44 @@ describe('LdapSyncService', () => {
 
       expect(result).toMatchObject({ added: 1, failed: 1 });
       expect(db.users.map((u) => u.username)).toEqual(['someone', 'bob']);
+    });
+
+    it('disables and signs out AD accounts, and restores only accounts it disabled', async () => {
+      const alice = localUser({ username: 'alice' });
+      const bob = localUser({ username: 'bob', enabled: false });
+      const locked = localUser({ username: 'locked' });
+      const computedLock = localUser({ username: 'computed-lock' });
+      directory.users = [
+        entry('alice', { useraccountcontrol: ['514'] }),
+        entry('bob', { useraccountcontrol: ['514'] }),
+        entry('locked', { useraccountcontrol: ['528'] }),
+        entry('computed-lock', {
+          useraccountcontrol: ['512'],
+          'msds-user-account-control-computed': ['16'],
+        }),
+        entry('imported-disabled', { useraccountcontrol: ['514'] }),
+      ];
+      const result = await service.sync(federation(), 'full', 'manual');
+      expect(result.disabled).toBe(1);
+      expect(alice).toMatchObject({ enabled: false, federationDisabled: true });
+      expect(locked.enabled).toBe(true);
+      expect(computedLock.enabled).toBe(true);
+      expect(
+        db.users.find((u) => u.username === 'imported-disabled'),
+      ).toMatchObject({ enabled: false, federationDisabled: true });
+      expect(bob.federationDisabled).toBeUndefined();
+      expect(
+        sessions.revokeAllUserSessions.mock.calls.map(([, id]) => id),
+      ).toEqual([alice.id]);
+
+      directory.users = directory.users.map((u) =>
+        entry(u.uid, { useraccountcontrol: ['512'] }),
+      );
+      await service.sync(federation(), 'full', 'manual');
+      expect(alice).toMatchObject({ enabled: true, federationDisabled: null });
+      expect(locked.federationDisabled).toBeUndefined();
+      expect(computedLock.federationDisabled).toBeUndefined();
+      expect(bob.enabled).toBe(false);
     });
 
     it('disables (never deletes) linked users LDAP no longer returns, and signs them out', async () => {

@@ -29,8 +29,11 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
         create: jest.fn().mockResolvedValue({ id: 'realm-1' }),
       },
       user: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn(() => Promise.resolve({ id: `user-${++userN}` })),
+        createManyAndReturn: jest.fn(() =>
+          Promise.resolve([{ id: `user-${++userN}` }]),
+        ),
       },
       userCredential: { create: jest.fn().mockResolvedValue({}) },
       identityProvider: {
@@ -39,7 +42,7 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
       },
       federatedIdentity: {
         findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({}),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn((cb: (tx: any) => Promise<any>) => cb(prisma)),
     };
@@ -95,8 +98,9 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
   it('links users to the imported identity provider', async () => {
     const report = await service.importRealm(fixture(), { dryRun: false });
 
-    expect(prisma.federatedIdentity.create).toHaveBeenCalledTimes(1);
-    expect(prisma.federatedIdentity.create).toHaveBeenCalledWith({
+    expect(prisma.federatedIdentity.createMany).toHaveBeenCalledTimes(1);
+    expect(prisma.federatedIdentity.createMany).toHaveBeenCalledWith({
+      skipDuplicates: true,
       data: {
         userId: 'user-1',
         identityProviderId: 'idp-1',
@@ -126,7 +130,7 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
       where: { identityProviderId: 'idp-old', externalUserId: 'corp-sub-1001' },
       select: { id: true },
     });
-    expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    expect(prisma.federatedIdentity.createMany).not.toHaveBeenCalled();
     expect(report.summary.federatedIdentities.created).toBe(0);
   });
 
@@ -135,7 +139,7 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
     const report = await service.importRealm(fixture(), { dryRun: false });
 
     expect(prisma.userCredential.create).not.toHaveBeenCalled();
-    expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    expect(prisma.federatedIdentity.createMany).not.toHaveBeenCalled();
     expect(report.summary.otpCredentials.created).toBe(0);
   });
 
@@ -143,7 +147,7 @@ describe('KeycloakImporterService OTP credentials and federated identities', () 
     const report = await service.importRealm(fixture(), { dryRun: true });
 
     expect(prisma.userCredential.create).not.toHaveBeenCalled();
-    expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    expect(prisma.federatedIdentity.createMany).not.toHaveBeenCalled();
     expect(report.summary.otpCredentials.created).toBe(2);
     expect(report.summary.federatedIdentities.created).toBe(1);
   });

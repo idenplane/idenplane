@@ -261,11 +261,43 @@ describe('Offline sessions (e2e)', () => {
   });
 
   it('still rotates offline tokens and revokes the family on reuse', async () => {
-    const first = await offlineSignIn();
-    const second = await refreshed(first.refresh_token);
-    await refused(first.refresh_token);
-    // The reuse revoked the whole family, the newest token included.
-    await refused(second.refresh_token);
+    const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+    const previous = process.env[key];
+    process.env[key] = '0';
+    try {
+      const first = await offlineSignIn();
+      const second = await refreshed(first.refresh_token);
+      await refused(first.refresh_token);
+      // The reuse revoked the whole family, the newest token included.
+      await refused(second.refresh_token);
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+
+  it('closes the retry window when an admin revokes the new offline token', async () => {
+    const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+    const previous = process.env[key];
+    process.env[key] = '60';
+    try {
+      const original = await offlineSignIn();
+      await refreshed(original.refresh_token);
+      const current = await ctx.prisma.refreshToken.findFirstOrThrow({
+        where: { sessionId: original.sid, isOffline: true, revoked: false },
+      });
+
+      await admin(
+        'delete',
+        `/users/${seeded.user.id}/offline-sessions/${current.id}`,
+      ).expect(204);
+      expect(await sessionExists(original.sid)).toBe(true);
+      await refused(original.refresh_token);
+      expect(await sessionExists(original.sid)).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
   });
 
   describe('the per-user session cap (maxSessionsPerUser)', () => {
@@ -345,14 +377,19 @@ describe('Offline sessions (e2e)', () => {
       const { sid, refresh_token } = await offlineSignIn();
       const token = await app
         .get(VerificationService)
-        .createToken(seeded.user.id, 'password_reset', 3600);
+        .createEmailToken(
+          seeded.user.id,
+          seeded.user.email!,
+          'password_reset',
+          3600,
+        );
       const browser = new Browser(app);
       const form = await browser.get(
         `/realms/${REALM}/reset-password?token=${token}`,
       );
       expect(form.status).toBe(200);
       const res = await browser.post(`/realms/${REALM}/reset-password`, {
-        token,
+        token: token!,
         password: PASSWORD,
         confirmPassword: PASSWORD,
         _csrf: csrfFrom(form.text),

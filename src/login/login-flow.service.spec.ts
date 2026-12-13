@@ -68,6 +68,7 @@ describe('LoginFlowService', () => {
         { record: jest.fn().mockResolvedValue(undefined) } as any,
       ),
       new PostAuthService(oauthService as any, consentService as any),
+      { renderAuthorizationForm: jest.fn() } as never,
     );
     res = { cookie: jest.fn(), redirect: jest.fn() };
   });
@@ -97,7 +98,13 @@ describe('LoginFlowService', () => {
       expect(res.cookie).toHaveBeenCalledWith(
         MFA_CHALLENGE_COOKIE,
         'challenge',
-        expect.objectContaining({ httpOnly: true, path: '/realms/test-realm' }),
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          maxAge: 300_000,
+          path: '/realms/test-realm',
+        }),
       );
       expect(res.redirect).toHaveBeenCalledWith('/realms/test-realm/totp');
       expect(loginService.createLoginSession).not.toHaveBeenCalled();
@@ -125,7 +132,13 @@ describe('LoginFlowService', () => {
       expect(res.cookie).toHaveBeenCalledWith(
         MFA_ENROLLMENT_COOKIE,
         'enrolment',
-        expect.objectContaining({ httpOnly: true }),
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          maxAge: 900_000,
+          path: '/realms/test-realm',
+        }),
       );
       expect(res.redirect).toHaveBeenCalledWith(
         expect.stringContaining('/realms/test-realm/account/totp-setup'),
@@ -203,6 +216,7 @@ describe('LoginFlowService', () => {
           { record: jest.fn().mockResolvedValue(undefined) } as any,
         ),
         new PostAuthService(oauthService as any, consentService as any),
+        { renderAuthorizationForm: jest.fn() } as never,
       );
 
     it('refuses a built-in (e.g. federated) sign-in before any second factor is challenged', async () => {

@@ -11,18 +11,28 @@ import {
   NotFoundException,
   Param,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { ApiExcludeController, ApiResponse } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Prisma, Realm, SamlServiceProvider, User } from '@prisma/client';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
-import { SamlIdpService, type SamlInboundRequest } from './saml-idp.service.js';
+import {
+  SamlIdpService,
+  supportsSamlNameIdFormat,
+  type SamlInboundRequest,
+} from './saml-idp.service.js';
+import { NAMEID_FORMATS } from '../identity-providers/saml-config.js';
 import {
   SamlRequestError,
   parseRedirectQuery,
   type RedirectQuery,
 } from './saml-request-verifier.js';
+import { I18nService } from '../theme/i18n.service.js';
+import { ThemeMessageService } from '../theme/theme-message.service.js';
+import { ThemeService } from '../theme/theme.service.js';
+import { escapeHtml, postBindingCsp } from './saml-messages.js';
 import { SamlMetadataService } from './saml-metadata.service.js';
 import { LoginService } from '../login/login.service.js';
 import {
@@ -49,6 +59,7 @@ const SAML_REQUEST_TTL_MS = 10 * 60 * 1000;
 interface BrowserSession {
   user: User;
   loginSessionId: string;
+  createdAt: Date;
 }
 
 /** What a pending AuthnRequest needs to be answered after the sign-in. */
@@ -59,6 +70,9 @@ interface PendingSamlRequest {
   requestId: string;
   acsUrl: string;
   relayState: string;
+  nameIdFormat?: string;
+  freshAfter?: number;
+  passive?: boolean;
 }
 
 @ApiExcludeController()
@@ -78,6 +92,9 @@ export class SamlIdpController {
     private readonly stepUpService: StepUpService,
     private readonly usage: UsageActivityRecorder,
     private readonly logout: SamlLogoutService,
+    private readonly i18n: I18nService,
+    private readonly themes: ThemeService,
+    private readonly messages: ThemeMessageService,
   ) {}
 
   // ─── SSO ENDPOINT (HTTP-Redirect binding) ──────────────
@@ -215,7 +232,11 @@ export class SamlIdpController {
     }
 
     const session = await this.browserSession(realm, req);
-    if (!session) {
+    if (
+      (!session ||
+        session.createdAt.getTime() <= (pending.data.freshAfter ?? 0)) &&
+      !pending.data.passive
+    ) {
       // Not signed in (or not strongly enough): sign in first, then back here.
       return res.redirect(302, `/realms/${realm.name}/login?saml=1`);
     }
@@ -237,15 +258,7 @@ export class SamlIdpController {
       this.clearSamlCookie(realm, res);
       return res.redirect(302, `/realms/${realm.name}/account`);
     }
-    return this.completeSamlLogin(
-      realm,
-      sp,
-      session,
-      pending.data.requestId,
-      pending.data.acsUrl,
-      pending.data.relayState,
-      res,
-    );
+    return this.answerRequest(realm, sp, pending.data, session, res);
   }
 
   // ─── IDP-INITIATED SSO ─────────────────────────────────
@@ -421,6 +434,27 @@ export class SamlIdpController {
     res.send(xml);
   }
 
+  @Get('certificate')
+  async certificate(@CurrentRealm() realm: Realm, @Res() res: Response) {
+    const certificate =
+      await this.samlMetadataService.currentCertificate(realm);
+    res.attachment('saml-signing-certificate.pem');
+    res.set('Content-Type', 'application/x-pem-file');
+    res.send(certificate.toString());
+  }
+
+  @Get('certificate/fingerprints')
+  async fingerprints(@CurrentRealm() realm: Realm) {
+    const certificate =
+      await this.samlMetadataService.currentCertificate(realm);
+    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    return {
+      metadataUrl: `${baseUrl}/realms/${realm.name}/protocol/saml/descriptor`,
+      sha256: certificate.fingerprint256,
+      sha1: certificate.fingerprint,
+    };
+  }
+
   // ─── PRIVATE ──────────────────────────────────────────
 
   private async handleSsoRequest(
@@ -452,34 +486,42 @@ export class SamlIdpController {
     // Last: a request is used up only once it has passed every other check.
     await this.samlIdpService.claimRequestId(sp, parsed);
 
-    const acsUrl = parsed.acsUrl ?? sp.acsUrl;
-
-    // An existing session that may serve this realm answers at once.
-    const session = await this.browserSession(realm, req);
-    if (session) {
-      this.clearSamlCookie(realm, res);
-      return this.completeSamlLogin(
-        realm,
-        sp,
-        session,
-        parsed.id,
-        acsUrl,
-        relayState,
-        res,
-      );
+    const nameIdFormat =
+      parsed.nameIdPolicy && parsed.nameIdPolicy !== NAMEID_FORMATS.unspecified
+        ? parsed.nameIdPolicy
+        : undefined;
+    const request: PendingSamlRequest = {
+      realmId: realm.id,
+      spId: sp.id,
+      requestId: parsed.id,
+      acsUrl: parsed.acsUrl ?? sp.acsUrl,
+      relayState,
+      nameIdFormat,
+      passive: parsed.isPassive,
+    };
+    if (parsed.isPassive && parsed.forceAuthn) {
+      return this.answerRequest(realm, sp, request, null, res);
     }
-
-    return this.waitForSignIn(
-      realm,
-      {
-        realmId: realm.id,
-        spId: sp.id,
-        requestId: parsed.id,
-        acsUrl,
-        relayState,
-      },
-      res,
-    );
+    if (
+      !parsed.isPassive &&
+      nameIdFormat &&
+      !supportsSamlNameIdFormat(nameIdFormat)
+    ) {
+      return this.sendSamlError(realm, sp, request, 'InvalidNameIDPolicy', res);
+    }
+    if (parsed.forceAuthn) {
+      // Like OIDC prompt=login, enter the hosted sign-in without SSO.
+      // Resume may only use a session established after this request.
+      request.freshAfter = Date.now();
+      return this.waitForSignIn(realm, request, res);
+    }
+    const session = await this.browserSession(realm, req);
+    if (session || (parsed.isPassive && inbound.binding === 'redirect')) {
+      return this.answerRequest(realm, sp, request, session, res);
+    }
+    // A cross-site POST omits the Lax SSO cookie. A top-level GET can
+    // check it for a passive request without sending the user to sign-in.
+    return this.waitForSignIn(realm, request, res);
   }
 
   /**
@@ -543,6 +585,9 @@ export class SamlIdpController {
       maxAge: SAML_REQUEST_TTL_MS,
       path: `/realms/${realm.name}`,
     });
+    if (data.passive) {
+      return res.redirect(303, `/realms/${realm.name}/protocol/saml/resume`);
+    }
     // The sign-in that follows is for this request: a device verification
     // this browser left waiting must not take it over. The newest request
     // wins, as when a device code is entered after this (DeviceController).
@@ -574,7 +619,11 @@ export class SamlIdpController {
     if (!loginSession) return null;
     const binding = await this.flowRuntime.resolveBinding(realm, null);
     if (binding.kind === 'legacy')
-      return { user, loginSessionId: loginSession.id };
+      return {
+        user,
+        loginSessionId: loginSession.id,
+        createdAt: loginSession.createdAt,
+      };
     if (binding.kind === 'misconfigured') return null;
     const sessionAcr =
       await this.stepUpService.getLoginSessionAcr(loginSession);
@@ -585,7 +634,11 @@ export class SamlIdpController {
       '',
     );
     return this.stepUpService.satisfiesAcr(sessionAcr, required)
-      ? { user, loginSessionId: loginSession.id }
+      ? {
+          user,
+          loginSessionId: loginSession.id,
+          createdAt: loginSession.createdAt,
+        }
       : null;
   }
 
@@ -621,6 +674,54 @@ export class SamlIdpController {
     res.clearCookie(SAML_REQUEST_COOKIE, { path: `/realms/${realm.name}` });
   }
 
+  private async answerRequest(
+    realm: Realm,
+    sp: SamlServiceProvider,
+    request: PendingSamlRequest,
+    session: BrowserSession | null,
+    res: Response,
+  ) {
+    if (!session)
+      return this.sendSamlError(realm, sp, request, 'NoPassive', res);
+    const format = request.nameIdFormat;
+    if (
+      format &&
+      (!supportsSamlNameIdFormat(format) ||
+        (format === NAMEID_FORMATS.emailAddress &&
+          sp.nameIdFormat === format &&
+          !session.user.email))
+    ) {
+      return this.sendSamlError(realm, sp, request, 'InvalidNameIDPolicy', res);
+    }
+    return this.completeSamlLogin(
+      realm,
+      sp,
+      session,
+      request.requestId,
+      request.acsUrl,
+      request.relayState,
+      res,
+      format,
+    );
+  }
+
+  private async sendSamlError(
+    realm: Realm,
+    sp: SamlServiceProvider,
+    request: PendingSamlRequest,
+    status: 'NoPassive' | 'InvalidNameIDPolicy',
+    res: Response,
+  ) {
+    const response = await this.samlIdpService.issueSamlError(
+      realm,
+      sp,
+      request.requestId,
+      request.acsUrl,
+      status,
+    );
+    this.postResponse(realm, request.acsUrl, request.relayState, response, res);
+  }
+
   /**
    * After a successful login, call this to send the SAML Response
    * back to the SP via auto-submitting POST form.
@@ -634,6 +735,7 @@ export class SamlIdpController {
     acsUrl: string,
     relayState: string,
     res: Response,
+    nameIdFormat?: string,
   ) {
     const { user, loginSessionId } = session;
     // One SessionIndex per session and service provider: what a
@@ -645,6 +747,7 @@ export class SamlIdpController {
       {
         inResponseTo: inResponseTo || null,
         acsUrl,
+        nameIdFormat,
         sessionIndex: await this.logout.sessionIndexFor(loginSessionId, sp.id),
       },
     );
@@ -656,33 +759,41 @@ export class SamlIdpController {
     // month. At most one write per user per month; never throws.
     await this.usage.record(realm.id, user.id);
 
-    // Clear the SAML request cookie
-    this.clearSamlCookie(realm, res);
+    this.postResponse(realm, acsUrl, relayState, samlResponse, res);
+  }
 
-    // Send an auto-submitting HTML form (POST binding)
+  private postResponse(
+    realm: Realm,
+    acsUrl: string,
+    relayState: string,
+    samlResponse: string,
+    res: Response,
+  ) {
+    this.clearSamlCookie(realm, res);
+    const { locale } = this.i18n.resolveAndRemember(res.req, res, realm);
+    const theme = this.themes.getRealmThemeName(realm, 'login');
+    const messages = this.messages.getMessages(theme, 'login', locale);
+    const defaults = this.messages.getMessages('idenplane', 'login', locale);
+    const title = messages['pageTitleSignIn'] ?? defaults['pageTitleSignIn'];
+    const continueLabel =
+      messages['deviceContinue'] ?? defaults['deviceContinue'];
+    const direction = this.i18n.isRtl(locale) ? 'rtl' : 'ltr';
+    const nonce = randomBytes(16).toString('base64');
     const html = `<!DOCTYPE html>
-<html>
-<head><title>SAML SSO</title></head>
-<body onload="document.forms[0].submit()">
-  <noscript><p>Completing SAML sign-in, please click Submit.</p></noscript>
-  <form method="POST" action="${this.escapeHtml(acsUrl)}">
+<html lang="${escapeHtml(locale)}" dir="${direction}">
+<head><title>${escapeHtml(title)}</title></head>
+<body>
+  <form id="saml" method="POST" action="${escapeHtml(acsUrl)}">
     <input type="hidden" name="SAMLResponse" value="${samlResponse}" />
-    <input type="hidden" name="RelayState" value="${this.escapeHtml(relayState)}" />
-    <noscript><button type="submit">Submit</button></noscript>
+    <input type="hidden" name="RelayState" value="${escapeHtml(relayState)}" />
+    <noscript><button type="submit">${escapeHtml(continueLabel)}</button></noscript>
   </form>
+  <script nonce="${nonce}">document.getElementById('saml').submit();</script>
 </body>
 </html>`;
 
+    res.set('Content-Security-Policy', postBindingCsp(acsUrl, nonce));
     res.set('Content-Type', 'text/html');
     res.send(html);
-  }
-
-  private escapeHtml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
   }
 }

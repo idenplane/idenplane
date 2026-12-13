@@ -61,7 +61,7 @@ export class LoginService {
 
     // If user exists with a federation link, authenticate via LDAP
     if (user && user.federationLink && this.federationService) {
-      if (!user.enabled) {
+      if (!user.enabled && !user.federationDisabled) {
         throw new UnauthorizedException(serverText('msgInvalidCredentials'));
       }
 
@@ -77,7 +77,9 @@ export class LoginService {
 
       if (result.authenticated) {
         await this.bruteForceService.resetFailures(realm.id, user.id);
-        return user;
+        return user.enabled
+          ? user
+          : { ...user, enabled: true, federationDisabled: null };
       }
 
       await this.bruteForceService.recordFailure(realm, user.id, ip);
@@ -174,6 +176,15 @@ export class LoginService {
       rememberMe?: boolean;
     } = {},
   ): Promise<string> {
+    if (
+      user.federationLink &&
+      !authContext.amr?.includes('pwd') &&
+      this.federationService &&
+      !(await this.federationService.accountEnabled(realm, user))
+    ) {
+      throw new UnauthorizedException(serverText('msgInvalidCredentials'));
+    }
+
     // Session-fixation prevention: invalidate the pre-existing session cookie
     // before issuing a new one so an attacker cannot pre-plant a known token.
     if (existingSessionToken) {

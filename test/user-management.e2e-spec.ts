@@ -75,6 +75,45 @@ describe('User Management API (e2e)', () => {
     expect(res.body).toHaveProperty('emailVerified', true);
   });
 
+  it('refuses email duplicates differing only by case on create and update', async () => {
+    const users = `/admin/realms/${REALM_NAME}/users`;
+    await withKey(
+      adminRequest().post(users).send({
+        username: 'duplicate-address',
+        email: 'MGMT-USER@example.com',
+      }),
+    ).expect(409);
+    const second = await withKey(
+      adminRequest().post(users).send({
+        username: 'update-address',
+        email: 'update-address@example.com',
+      }),
+    ).expect(201);
+    await withKey(
+      adminRequest().put(`${users}/${second.body.id}`).send({
+        email: 'MGMT-USER@example.com',
+      }),
+    ).expect(409);
+  });
+
+  it('serializes concurrent writes for the same email when the case differs', async () => {
+    const users = `/admin/realms/${REALM_NAME}/users`;
+    const first = withKey(
+      adminRequest().post(users).send({
+        username: 'concurrent-one',
+        email: 'Concurrent@example.com',
+      }),
+    );
+    const second = withKey(
+      adminRequest().post(users).send({
+        username: 'concurrent-two',
+        email: 'concurrent@example.com',
+      }),
+    );
+    const results = await Promise.all([first, second]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+  });
+
   // ─── 2. LIST USERS ────────────────────────────────────────
 
   it('GET /admin/realms/:name/users — should return array containing created user', async () => {

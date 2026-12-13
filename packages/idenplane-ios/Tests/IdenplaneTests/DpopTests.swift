@@ -8,6 +8,31 @@ final class DpopTests: XCTestCase {
     private let userinfoURL = URL(string: "https://id.example/userinfo")!
 
     @MainActor
+    func testConcurrentRefreshSendsOneTokenRequest() async throws {
+        let realm = "refresh-test"
+        let clientId = UUID().uuidString
+        let config = AuthConfig(serverUrl: URL(string: "https://id.example")!, realm: realm, clientId: clientId,
+                                redirectUri: "test.app://callback", autoRefresh: false)
+        let storage = TokenStorage(realm: realm, clientId: clientId)
+        defer { storage.clear() }
+        storage.refreshToken = "old-refresh-token"
+        let session = testSession([
+            .init(status: 200, body: #"{"issuer":"https://id.example/realms/refresh-test","authorization_endpoint":"https://id.example/auth","token_endpoint":"https://id.example/token","userinfo_endpoint":"https://id.example/userinfo","jwks_uri":"https://id.example/jwks"}"#),
+            .init(status: 200, body: #"{"access_token":"new-access-token","token_type":"Bearer","expires_in":300,"refresh_token":"new-refresh-token"}"#),
+        ])
+        defer { session.invalidateAndCancel() }
+        let client = IdenplaneClient(config: config, urlSession: session)
+
+        let first = Task { try await client.refreshToken() }
+        let second = Task { try await client.refreshToken() }
+        try await first.value
+        try await second.value
+
+        XCTAssertEqual(DpopURLProtocol.exchanges.requests().filter { $0.httpMethod == "POST" }.count, 1)
+        XCTAssertEqual(storage.refreshToken, "new-refresh-token")
+    }
+
+    @MainActor
     func testSignsES256ProofWithPublicJWKAndFreshID() async throws {
         let key = P256.Signing.PrivateKey()
         let signer = DpopSigner { .software(key) }

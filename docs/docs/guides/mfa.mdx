@@ -50,6 +50,8 @@ sequenceDiagram
     Idenplane->>User: 5. App active + recovery codes (shown once)
 ```
 
+The hosted account and required-MFA setup QR code stays usable for 15 minutes across refreshes, language changes, tabs and retries. A pending admin console setup stays usable until the admin starts a new setup or removes the credential. Select **Generate a new secret** to replace it before it expires. When the sign-in challenge expires, the user starts sign-in again for the original application while the browser still has the authorization request.
+
 The user gets 10 recovery codes with their first factor. They are shown once; save them.
 
 ---

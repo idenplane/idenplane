@@ -101,7 +101,12 @@ function setup(
       upsert: jest.fn((args: unknown) => Promise.resolve(args)),
       deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
-    $transaction: jest.fn((list: Array<Promise<unknown>>) => Promise.all(list)),
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(
+      async (
+        ops: Array<Promise<unknown>> | ((db: unknown) => Promise<unknown>),
+      ) => (typeof ops === 'function' ? ops(prisma) : Promise.all(ops)),
+    ),
     passwordHistory: {
       findMany: jest.fn(() => Promise.resolve([...history])),
       findFirst: jest.fn(() => Promise.resolve(history[0] ?? null)),
@@ -178,6 +183,23 @@ async function scimErrorOf(promise: Promise<unknown>) {
 
 describe('ScimUsersService', () => {
   describe('patch', () => {
+    it('keeps an explicit deactivation when LDAP later enables the account', async () => {
+      const { service, prisma } = setup({
+        ...makeUser(),
+        enabled: false,
+        federationDisabled: true,
+      });
+      await service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: 'active', value: false }]),
+      );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { federationDisabled: null },
+      });
+    });
+
     it('disables the user and ends their sessions on deactivation', async () => {
       const { service, prisma, sessions } = setup();
       await service.patch(
@@ -477,7 +499,7 @@ describe('ScimUsersService', () => {
       await service.delete(realm, 'user-1');
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
-        data: { enabled: false },
+        data: { enabled: false, federationDisabled: null },
       });
       expect(sessions.revokeAllUserSessions).toHaveBeenCalledWith(
         realm,
