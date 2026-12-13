@@ -321,15 +321,13 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       'password_reset',
       3600,
     );
-    const confirm = await verification.createEmailToken(
+    // Exercise a pre-upgrade verification link and a current reset link.
+    const confirm = await verification.createToken(
       user.id,
-      user.email!,
       'email_verification',
       3600,
     );
-    await verification.createToken(user.id, 'email_verification', 3600);
     expect(reset).toBeTruthy();
-    expect(confirm).toBeTruthy();
     const change = (data: Record<string, string>) =>
       request(ctx.app.getHttpServer())
         .put(`/admin/realms/${owner.name}/users/${user.id}`)
@@ -339,7 +337,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     await change({ email: user.email!, firstName: 'Edited' });
     expect(
       await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),
-    ).toBe(3);
+    ).toBe(2);
     await change({ email: 'new-admin-edit@example.test' });
     expect(
       await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),

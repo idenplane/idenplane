@@ -5381,6 +5381,313 @@ paths:
       summary: Remove client roles from a group
       tags:
         - Groups
+  /realms/{realmName}/registration/register:
+    post:
+      operationId: RegistrationController_register
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterDto'
+      responses:
+        '201':
+          description: User registered successfully
+        '400':
+          description: Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification
+        '403':
+          description: Registration is disabled
+        '409':
+          description: Username or email already exists
+        '503':
+          description: The realm requires CAPTCHA but its configuration is incomplete, or the provider is unreachable
+      summary: Register a new user
+      tags:
+        - Registration
+  /realms/{realmName}/registration/verify-email:
+    post:
+      operationId: RegistrationController_verifyEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailDto'
+      responses:
+        '200':
+          description: Email verified successfully
+        '400':
+          description: Invalid or expired token
+      summary: Verify email address with token
+      tags:
+        - Registration
+  /realms/{realmName}/registration/resend-verification:
+    post:
+      operationId: RegistrationController_resendVerification
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendVerificationDto'
+      responses:
+        '200':
+          description: Verification email sent
+      summary: Resend email verification
+      tags:
+        - Registration
+  /realms/{realmName}/registration/fields:
+    get:
+      operationId: RegistrationController_getPublicRegistrationFields
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of enabled registration fields
+      summary: Get enabled registration fields for a realm
+      tags:
+        - Registration
+  /realms/{realmName}/registration/pending:
+    get:
+      operationId: RegistrationController_getPendingRegistrations
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 20
+      responses:
+        '200':
+          description: List of pending registrations
+        '400':
+          description: Invalid first or max
+      security:
+        - bearer: []
+      summary: Get pending registrations
+      tags:
+        - Registration
+  /realms/{realmName}/registration/approve/{userId}:
+    post:
+      operationId: RegistrationController_approveRegistration
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveRegistrationDto'
+      responses:
+        '200':
+          description: Registration approved
+        '404':
+          description: Pending registration not found
+      security:
+        - bearer: []
+      summary: Approve a pending registration
+      tags:
+        - Registration
+  /realms/{realmName}/registration/reject/{userId}:
+    post:
+      operationId: RegistrationController_rejectRegistration
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectRegistrationDto'
+      responses:
+        '200':
+          description: Registration rejected
+        '404':
+          description: Pending registration not found
+      security:
+        - bearer: []
+      summary: Reject a pending registration
+      tags:
+        - Registration
+  /realms/{realmName}/registration/admin/fields:
+    get:
+      operationId: RegistrationController_getAllRegistrationFields
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: List of all registration fields
+        '400':
+          description: Invalid first or max
+      security:
+        - bearer: []
+      summary: Get all registration fields (admin)
+      tags:
+        - Registration
+    post:
+      operationId: RegistrationController_createRegistrationField
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistrationFieldDto'
+      responses:
+        '201':
+          description: Registration field created
+      security:
+        - bearer: []
+      summary: Create a new registration field
+      tags:
+        - Registration
+  /realms/{realmName}/registration/admin/fields/{fieldId}:
+    put:
+      operationId: RegistrationController_updateRegistrationField
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: fieldId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRegistrationFieldDto'
+      responses:
+        '200':
+          description: Registration field updated
+        '404':
+          description: Registration field not found
+      security:
+        - bearer: []
+      summary: Update a registration field
+      tags:
+        - Registration
+    delete:
+      operationId: RegistrationController_deleteRegistrationField
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: fieldId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Registration field deleted
+        '404':
+          description: Registration field not found
+      security:
+        - bearer: []
+      summary: Delete a registration field
+      tags:
+        - Registration
   /api/v1/admin/realms/{realmName}/consent-categories:
     get:
       operationId: ConsentCategoriesController_findAll
@@ -15764,313 +16071,6 @@ paths:
       summary: Import Authentik REST API responses (users, groups, OAuth2 providers, OAuth sources)
       tags:
         - Migration
-  /realms/{realmName}/registration/register:
-    post:
-      operationId: RegistrationController_register
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RegisterDto'
-      responses:
-        '201':
-          description: User registered successfully
-        '400':
-          description: Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification
-        '403':
-          description: Registration is disabled
-        '409':
-          description: Username or email already exists
-        '503':
-          description: The realm requires CAPTCHA but its configuration is incomplete, or the provider is unreachable
-      summary: Register a new user
-      tags:
-        - Registration
-  /realms/{realmName}/registration/verify-email:
-    post:
-      operationId: RegistrationController_verifyEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VerifyEmailDto'
-      responses:
-        '200':
-          description: Email verified successfully
-        '400':
-          description: Invalid or expired token
-      summary: Verify email address with token
-      tags:
-        - Registration
-  /realms/{realmName}/registration/resend-verification:
-    post:
-      operationId: RegistrationController_resendVerification
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ResendVerificationDto'
-      responses:
-        '200':
-          description: Verification email sent
-      summary: Resend email verification
-      tags:
-        - Registration
-  /realms/{realmName}/registration/fields:
-    get:
-      operationId: RegistrationController_getPublicRegistrationFields
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of enabled registration fields
-      summary: Get enabled registration fields for a realm
-      tags:
-        - Registration
-  /realms/{realmName}/registration/pending:
-    get:
-      operationId: RegistrationController_getPendingRegistrations
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: first
-          required: false
-          in: query
-          description: How many results to skip (offset).
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 2147483647
-            default: 0
-        - name: max
-          required: false
-          in: query
-          description: How many results to return, at most 1000.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 1000
-            default: 20
-      responses:
-        '200':
-          description: List of pending registrations
-        '400':
-          description: Invalid first or max
-      security:
-        - bearer: []
-      summary: Get pending registrations
-      tags:
-        - Registration
-  /realms/{realmName}/registration/approve/{userId}:
-    post:
-      operationId: RegistrationController_approveRegistration
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ApproveRegistrationDto'
-      responses:
-        '200':
-          description: Registration approved
-        '404':
-          description: Pending registration not found
-      security:
-        - bearer: []
-      summary: Approve a pending registration
-      tags:
-        - Registration
-  /realms/{realmName}/registration/reject/{userId}:
-    post:
-      operationId: RegistrationController_rejectRegistration
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RejectRegistrationDto'
-      responses:
-        '200':
-          description: Registration rejected
-        '404':
-          description: Pending registration not found
-      security:
-        - bearer: []
-      summary: Reject a pending registration
-      tags:
-        - Registration
-  /realms/{realmName}/registration/admin/fields:
-    get:
-      operationId: RegistrationController_getAllRegistrationFields
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: first
-          required: false
-          in: query
-          description: How many results to skip (offset).
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 2147483647
-            default: 0
-        - name: max
-          required: false
-          in: query
-          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 1000
-      responses:
-        '200':
-          description: List of all registration fields
-        '400':
-          description: Invalid first or max
-      security:
-        - bearer: []
-      summary: Get all registration fields (admin)
-      tags:
-        - Registration
-    post:
-      operationId: RegistrationController_createRegistrationField
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateRegistrationFieldDto'
-      responses:
-        '201':
-          description: Registration field created
-      security:
-        - bearer: []
-      summary: Create a new registration field
-      tags:
-        - Registration
-  /realms/{realmName}/registration/admin/fields/{fieldId}:
-    put:
-      operationId: RegistrationController_updateRegistrationField
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: fieldId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateRegistrationFieldDto'
-      responses:
-        '200':
-          description: Registration field updated
-        '404':
-          description: Registration field not found
-      security:
-        - bearer: []
-      summary: Update a registration field
-      tags:
-        - Registration
-    delete:
-      operationId: RegistrationController_deleteRegistrationField
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: fieldId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Registration field deleted
-        '404':
-          description: Registration field not found
-      security:
-        - bearer: []
-      summary: Delete a registration field
-      tags:
-        - Registration
   /scim/v2/ServiceProviderConfig:
     get:
       operationId: ScimController_getServiceProviderConfig
@@ -20170,6 +20170,154 @@ components:
           type: string
         path:
           type: string
+    RegisterDto:
+      type: object
+      properties:
+        username:
+          type: string
+          example: johndoe
+          description: Username for the new account
+        email:
+          type: string
+          example: john@example.com
+          description: Email address for the new account
+        password:
+          type: string
+          example: SecurePassword123!
+          description: Password for the new account
+        firstName:
+          type: string
+          example: John
+        lastName:
+          type: string
+          example: Doe
+        captchaToken:
+          type: string
+          description: CAPTCHA response token from the realm's provider. Required when the realm has CAPTCHA enabled (reCAPTCHA v3 tokens must be generated with action `register`).
+        acceptTerms:
+          type: boolean
+          description: Consent to terms of service
+          default: false
+        attributes:
+          type: object
+          description: Custom registration field values as key-value pairs
+      required:
+        - username
+        - email
+        - password
+    VerifyEmailDto:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Email verification token
+      required:
+        - token
+    ResendVerificationDto:
+      type: object
+      properties:
+        email:
+          type: string
+          example: john@example.com
+      required:
+        - email
+    ApproveRegistrationDto:
+      type: object
+      properties:
+        note:
+          type: string
+          description: Optional note for the approval
+    RejectRegistrationDto:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Reason for rejecting the registration
+    CreateRegistrationFieldDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: company_name
+          description: Field name (unique per realm)
+        displayName:
+          type: string
+          example: Company Name
+          description: Display label for the field
+        type:
+          type: string
+          enum:
+            - text
+            - email
+            - password
+            - number
+            - select
+            - checkbox
+          default: text
+        required:
+          type: boolean
+          default: false
+          description: Whether the field is required during registration
+        placeholder:
+          type: string
+          description: Placeholder text shown in the input field
+        helpText:
+          type: string
+          description: Help text displayed below the field
+        options:
+          description: Options for select-type fields
+          type: array
+          items:
+            type: string
+        validationPattern:
+          type: string
+          description: Validation regex pattern
+        defaultValue:
+          type: string
+          description: Default value for the field
+        sortOrder:
+          type: number
+          default: 0
+          description: Sort order for display
+        enabled:
+          type: boolean
+          default: true
+          description: Whether this field is enabled
+      required:
+        - name
+        - displayName
+    UpdateRegistrationFieldDto:
+      type: object
+      properties:
+        displayName:
+          type: string
+        type:
+          type: string
+          enum:
+            - text
+            - email
+            - password
+            - number
+            - select
+            - checkbox
+        required:
+          type: boolean
+        placeholder:
+          type: string
+        helpText:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        validationPattern:
+          type: string
+        defaultValue:
+          type: string
+        sortOrder:
+          type: number
+        enabled:
+          type: boolean
     CreateConsentCategoryDto:
       type: object
       properties:
@@ -22904,154 +23052,6 @@ components:
     AuthentikImportDto:
       type: object
       properties: {}
-    RegisterDto:
-      type: object
-      properties:
-        username:
-          type: string
-          example: johndoe
-          description: Username for the new account
-        email:
-          type: string
-          example: john@example.com
-          description: Email address for the new account
-        password:
-          type: string
-          example: SecurePassword123!
-          description: Password for the new account
-        firstName:
-          type: string
-          example: John
-        lastName:
-          type: string
-          example: Doe
-        captchaToken:
-          type: string
-          description: CAPTCHA response token from the realm's provider. Required when the realm has CAPTCHA enabled (reCAPTCHA v3 tokens must be generated with action `register`).
-        acceptTerms:
-          type: boolean
-          description: Consent to terms of service
-          default: false
-        attributes:
-          type: object
-          description: Custom registration field values as key-value pairs
-      required:
-        - username
-        - email
-        - password
-    VerifyEmailDto:
-      type: object
-      properties:
-        token:
-          type: string
-          description: Email verification token
-      required:
-        - token
-    ResendVerificationDto:
-      type: object
-      properties:
-        email:
-          type: string
-          example: john@example.com
-      required:
-        - email
-    ApproveRegistrationDto:
-      type: object
-      properties:
-        note:
-          type: string
-          description: Optional note for the approval
-    RejectRegistrationDto:
-      type: object
-      properties:
-        reason:
-          type: string
-          description: Reason for rejecting the registration
-    CreateRegistrationFieldDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: company_name
-          description: Field name (unique per realm)
-        displayName:
-          type: string
-          example: Company Name
-          description: Display label for the field
-        type:
-          type: string
-          enum:
-            - text
-            - email
-            - password
-            - number
-            - select
-            - checkbox
-          default: text
-        required:
-          type: boolean
-          default: false
-          description: Whether the field is required during registration
-        placeholder:
-          type: string
-          description: Placeholder text shown in the input field
-        helpText:
-          type: string
-          description: Help text displayed below the field
-        options:
-          description: Options for select-type fields
-          type: array
-          items:
-            type: string
-        validationPattern:
-          type: string
-          description: Validation regex pattern
-        defaultValue:
-          type: string
-          description: Default value for the field
-        sortOrder:
-          type: number
-          default: 0
-          description: Sort order for display
-        enabled:
-          type: boolean
-          default: true
-          description: Whether this field is enabled
-      required:
-        - name
-        - displayName
-    UpdateRegistrationFieldDto:
-      type: object
-      properties:
-        displayName:
-          type: string
-        type:
-          type: string
-          enum:
-            - text
-            - email
-            - password
-            - number
-            - select
-            - checkbox
-        required:
-          type: boolean
-        placeholder:
-          type: string
-        helpText:
-          type: string
-        options:
-          type: array
-          items:
-            type: string
-        validationPattern:
-          type: string
-        defaultValue:
-          type: string
-        sortOrder:
-          type: number
-        enabled:
-          type: boolean
     Function:
       type: object
       properties: {}
