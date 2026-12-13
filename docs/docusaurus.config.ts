@@ -26,6 +26,10 @@ const config: Config = {
   // so the site always describes the latest release.
   url: 'https://docs.idenplane.com',
   baseUrl: '/',
+  // GitHub Pages serves every page from a directory and redirects /page to
+  // /page/. Emit the slashed form, so canonical links and the sitemap name the
+  // URL that answers 200 and not one that redirects.
+  trailingSlash: true,
   organizationName: 'idenplane',
   projectName: 'idenplane-docs',
 
