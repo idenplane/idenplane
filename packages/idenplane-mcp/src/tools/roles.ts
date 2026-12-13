@@ -4,9 +4,9 @@ import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const RoleSchema = z.object({
-  id: z.string().optional(),
+  id: z.string(),
   name: z.string(),
-  description: z.string().optional(),
+  description: z.string().nullable(),
   composite: z.boolean().optional(),
 });
 

@@ -75,6 +75,12 @@ describe('MCP tool path-segment validation', () => {
     assert.ok(!text.includes('must contain only letters'), `expected a network error, got: ${text}`);
   });
 
+  it('rejects an audit event limit above the server maximum', async () => {
+    const result = await callTool('query_audit_events', { realmName: 'test', limit: 1001 });
+    assert.equal(result.isError, true);
+    assert.equal(idenplane.requests.some(({ url }) => url.includes('/events?')), false);
+  });
+
   it('sent no rejected value to the server', () => {
     const calls = idenplane.requests
       .map((r) => r.url)

@@ -107,6 +107,11 @@ describe('MCP tool filtering by the key permissions', () => {
     assert.deepEqual(names, ['list_realms']);
   });
 
+  it('does not offer realm creation to a key restricted to specific realms', async () => {
+    const { names } = await toolsFor({ permissions: ['realms:write'], allRealms: false });
+    assert.deepEqual(names, ['get_realm', 'list_realms']);
+  });
+
   it('offers every tool against a server that predates scoped keys (404)', async () => {
     const { names } = await toolsFor({ status: 404 });
     assert.equal(names.length, 21);

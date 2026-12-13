@@ -27,11 +27,30 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
 - **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
 - **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
 
 ### Security
 
 - **Explicit refresh-token revocation closes the session's retry windows.** The previous token can no longer create a replacement pair after an application or administrator revokes its successor.
 - **Logout hints must be ID tokens.** Access tokens used as hints before this release are now refused. Older ID tokens with a double slash in the issuer from a trailing `BASE_URL` slash remain valid for logout.
+- **CLI client secret rotation works on server 1.x.** `idenplane client rotate-secret` calls the secret regeneration endpoint.
+- **CLI commands handle reserved URL characters in client IDs and role names.**
+- **CLI upgrade reports the server's health checks.** The local migration command no longer calls unavailable backup endpoints. Use the server upgrade workflow when automatic backup and recovery are needed.
+- **MCP realm creation respects key scope.** A key restricted to specific realms no longer offers the realm creation tool.
+- **MCP tools use the server's response fields and audit page limit.**
+- **Concurrent SDK refreshes preserve the session.** The browser, Android, iOS and Java clients share in-flight refreshes. Browser tabs using `localStorage` reuse tokens rotated by another tab.
+- **Expired browser sessions clear framework auth state.** React, Angular and Vue show the user as signed out when the server rejects the refresh token. The `logout` event and `onLogout` callback receive `session-expired`, including during startup. Network errors and server failures preserve the stored session.
+- **Browser refresh can continue when cross-tab locking is unavailable.** Waiting and holding have time limits. The storage fallback retries when a lease expires, even near the wait deadline.
+- **Angular HTTP callers receive the original 401** when refreshing the session fails.
+- **The Vue quickstart completes sign-in at `/callback`.** The bindings stay loading during the code exchange, and the quickstart restores sessions from `sessionStorage`.
+- **Next.js clears the shared session cookie when the current tab's session ends.** Starting a fresh tab without browser tokens preserves the cookie. The quickstart includes login and callback routes and restores browser auth after a reload in the same tab.
+- **Vue restores a session after an unsuccessful callback exchange.** The plugin needs both code and state before trying the exchange.
+- **Android refresh after client destruction returns a client-destroyed error.** Cancelling one caller leaves the shared refresh available to other callers.
+- **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
+- **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
+- **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
 - **Client scope settings save correctly.** The scope name is read-only after creation.
 - **Custom registration field settings save correctly.** The field name is read-only after creation.
 - **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
@@ -56,6 +75,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+
+### Before you upgrade
+
+- **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
 
 ## [1.1.0] - 2026-12-10
 

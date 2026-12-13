@@ -72,6 +72,29 @@ class TestCreate:
         assert len(responses.calls) == 1
 
     @responses.activate
+    def test_admin_api_key_uses_its_header_in_preference_to_bearer(self) -> None:
+        responses.add(
+            responses.POST,
+            USERS_URL,
+            json={"id": "u-1", "username": "alice"},
+            status=201,
+            match=[matchers.header_matcher({"x-admin-api-key": "iak_example"})],
+        )
+
+        with Client(Config(base_url=BASE, realm=REALM, admin_token="admin-jwt", admin_api_key="iak_example")) as client:
+            client.users.create({"username": "alice"})
+
+        assert "Authorization" not in responses.calls[0].request.headers
+
+    @responses.activate
+    def test_does_not_forward_the_admin_api_key_on_redirect(self) -> None:
+        responses.add(responses.POST, USERS_URL, status=307, headers={"Location": "https://other.example/users"})
+        with Client(Config(base_url=BASE, realm=REALM, admin_api_key="iak_example")) as client:
+            with pytest.raises(IdenplaneError, match="HTTP 307"):
+                client.users.create({"username": "alice"})
+        assert len(responses.calls) == 1
+
+    @responses.activate
     def test_omits_authorization_when_no_token(self) -> None:
         responses.add(
             responses.POST,

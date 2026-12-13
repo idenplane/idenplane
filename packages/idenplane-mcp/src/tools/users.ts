@@ -6,11 +6,11 @@ import { pathSegment } from '../schemas.js';
 const UserSchema = z.object({
   id: z.string(),
   username: z.string(),
-  email: z.string().optional(),
-  firstName: z.string().optional(),
-  lastName: z.string().optional(),
+  email: z.string().nullable(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
   enabled: z.boolean().optional(),
-  createdTimestamp: z.number().optional(),
+  createdAt: z.string(),
 });
 
 const UserListResponseSchema = z.object({
@@ -38,7 +38,7 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
     'list_users',
     {
       description:
-        'List users in a realm with optional search and pagination. Returns an array of user objects.',
+        'List users in a realm with optional search and pagination. Returns users and the total matching count.',
       inputSchema: {
         realmName: pathSegment('Realm to list users from'),
         search: z.string().optional().describe('Search by username or email (partial match)'),

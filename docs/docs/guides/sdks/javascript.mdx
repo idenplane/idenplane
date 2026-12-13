@@ -97,9 +97,11 @@ if (success) {
 
 ### Choosing a storage type
 
-`memory` is the default. Keeping tokens out of Web Storage limits their exposure to XSS. A reload or full-page navigation discards the tokens, including when a callback page redirects after the code exchange. In a single-page app, handle the callback and continue in the same document to keep the in-memory tokens. To restore sign-in on a fresh page load with `memory`, configure [silent refresh](#silent-refresh). With `refreshStrategy: 'silent'`, `init()` can re-authenticate if the browser can access an active Idenplane session in the iframe.
+`memory` is the default. Keeping tokens out of Web Storage limits their exposure to XSS. A reload or full-page navigation discards the tokens, including when a callback page redirects after the code exchange. In a single-page app, handle the callback and continue in the same document to keep the in-memory tokens. To restore sign-in on a fresh page load with `memory`, configure [silent refresh](#silent-refresh). With `refreshStrategy: 'silent'`, `init()` can re-authenticate if the browser can access an active Idenplane session in the iframe. The Idenplane SSO cookie uses `SameSite=Lax`, so a cross-site iframe cannot send it and the authorization request returns `login_required`. When your application and Idenplane are on different sites, enable the refresh-token grant for the client and use `refreshStrategy: 'rotation'`. Use `sessionStorage` if the refresh token must survive a reload in the same tab.
 
 `sessionStorage` persists tokens across page loads in the same tab, and `localStorage` persists them across tabs and restarts. Both expose stored tokens to scripts running on the app's origin. Prefer `memory` with silent refresh when it works for your app; use `sessionStorage` for multi-page flows like the quickstart, and `localStorage` only when sessions must survive across tabs.
+
+Tabs using `localStorage` coordinate refresh through Web Locks or an expiring IndexedDB lease. If the browser denies access to coordination or a tab waits 15 seconds for the lock, it can refresh without the lock. A refresh that takes more than 15 seconds releases its hold so other tabs can proceed.
 
 ### Refresh strategies
 
@@ -244,11 +246,13 @@ These read the claims in the token the browser holds, so they are only suitable 
 
 ```typescript
 client.on('login', (tokens) => { /* TokenResponse */ });
-client.on('logout', () => {});
+client.on('logout', (reason) => { /* 'session-expired' after a rejected refresh */ });
 client.on('tokenRefresh', (tokens) => { /* TokenResponse */ });
 client.on('error', (error) => { /* Error */ });
 client.on('ready', (isAuthenticated) => { /* boolean */ });
 ```
+
+Both `client.on('logout', handler)` and the `onLogout(reason)` option receive `undefined` after an explicit `client.logout()` and `'session-expired'` when a rejected refresh clears the session. Expiry can be detected during `init()`, before the app finishes loading. Use the reason to limit redirects or back-end sign-out calls to explicit logout. The SDK clears local auth state on expiry without calling the IdP end-session endpoint.
 
 `off()` removes a listener with the same arguments:
 

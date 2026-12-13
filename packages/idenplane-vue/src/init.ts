@@ -1,12 +1,12 @@
 /**
- * One `init()` per IdenplaneClient, shared by the plugin, `AuthProvider`, the
+ * One startup operation per IdenplaneClient, shared by the plugin, `AuthProvider`, the
  * router guard and every composable.
  *
  * Bug #438-4: every component that called useAuth() triggered its own
  * client.init(). IdenplaneClient.init() coalesces concurrent calls, but each
  * component still went through the full async path, so later-mounted
  * components flickered through a loading state. A module-level WeakMap maps
- * each client to its single init Promise and its settled result.
+ * each client to its single startup promise.
  */
 
 import type { IdenplaneClient } from 'idenplane-sdk';
@@ -14,7 +14,6 @@ import type { IdenplaneClient } from 'idenplane-sdk';
 export interface InitRecord {
   promise: Promise<boolean>;
   settled: boolean;
-  result: boolean;
 }
 
 const initRecords = new WeakMap<IdenplaneClient, InitRecord>();
@@ -24,7 +23,7 @@ export function getInitRecord(client: IdenplaneClient): InitRecord | undefined {
   return initRecords.get(client);
 }
 
-/** Start `client.init()` once and return the shared Promise. */
+/** Restore an existing session or exchange the callback code, once per client. */
 export function getOrStartInit(client: IdenplaneClient): Promise<boolean> {
   const existing = initRecords.get(client);
   if (existing) return existing.promise;
@@ -32,12 +31,21 @@ export function getOrStartInit(client: IdenplaneClient): Promise<boolean> {
   const record: InitRecord = {
     promise: Promise.resolve(false), // placeholder, replaced below
     settled: false,
-    result: false,
   };
-  record.promise = client.init().then(
+  const startup = async () => {
+    const params = typeof window !== 'undefined' ? new URL(window.location.href).searchParams : undefined;
+    if (params?.has('code') && params.has('state')) {
+      try {
+        if (await client.handleCallback()) return true;
+      } catch {
+        // Restore any existing session if the callback exchange fails.
+      }
+    }
+    return client.init();
+  };
+  record.promise = startup().then(
     (result) => {
       record.settled = true;
-      record.result = result;
       return result;
     },
     (err: unknown) => {

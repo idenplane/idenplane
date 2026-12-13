@@ -159,17 +159,20 @@ describe('Exact redirect URI matching (e2e)', () => {
   });
 
   it('lists wildcard clients as an upgrade health warning', async () => {
-    const health = async () =>
-      (
-        (
-          await http()
-            .get('/admin/upgrade/health')
-            .set('x-admin-api-key', TEST_ADMIN_API_KEY)
-            .expect(200)
-        ).body as {
-          checks: Array<{ name: string; status: string; details?: string }>;
-        }
-      ).checks.find((c) => c.name === 'wildcard_redirect_uris');
+    const health = async () => {
+      const response = await http()
+        .get('/admin/upgrade/health')
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .expect(200);
+      expect(response.body).toMatchObject({
+        healthy: expect.any(Boolean),
+        summary: { passed: expect.any(Number), warnings: expect.any(Number), failures: expect.any(Number) },
+      });
+      const { checks } = response.body as {
+        checks: Array<{ name: string; status: string; details?: string }>;
+      };
+      return checks.find((c) => c.name === 'wildcard_redirect_uris');
+    };
 
     const before = await health();
     expect(before).toBeDefined();

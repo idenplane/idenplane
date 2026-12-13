@@ -3,8 +3,9 @@ import { decodeJwt } from 'jose';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { createTestApp, type TestContext } from './setup';
-import { userTokens } from './helpers/user-tokens';
+import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
+import { TEST_REDIRECT_URI, userTokens } from './helpers/user-tokens';
+import { IdenplaneClient } from '../packages/idenplane-js/src/client';
 
 /**
  * Refresh-token rotation, concurrent retries and session revocation against
@@ -147,6 +148,39 @@ describe('Refresh token rotation (e2e)', () => {
     expect(
       await ctx.prisma.session.findUnique({ where: { id: sid } }),
     ).toBeNull();
+  });
+
+  it('lets concurrent SDK refresh callers keep the rotated session', async () => {
+    const clientId = 'sdk-public-client';
+    await request(app.getHttpServer())
+      .post(`/admin/realms/${REALM}/clients`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ clientId, clientType: 'PUBLIC', redirectUris: [TEST_REDIRECT_URI], grantTypes: ['authorization_code', 'refresh_token'] })
+      .expect(201);
+    const original = await userTokens(app, { realm: REALM, clientId, clientSecret: null });
+    const sdk = new IdenplaneClient({
+      url: 'http://localhost:3000', realm: REALM, clientId, redirectUri: TEST_REDIRECT_URI, autoRefresh: false,
+    });
+    sdk['storage'].set('access_token', original.access_token);
+    sdk['storage'].set('refresh_token', original.refresh_token!);
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+      const path = new URL(String(url)).pathname;
+      const res = options?.method === 'POST'
+        ? await request(app.getHttpServer()).post(path).type('form').send(String(options.body))
+        : await request(app.getHttpServer()).get(path);
+      return Response.json(res.body, { status: res.status });
+    });
+    try {
+      const [first, second] = await Promise.all([sdk.refreshTokens(), sdk.refreshTokens()]);
+      expect(second).toEqual(first);
+      expect(first.refresh_token).not.toBe(original.refresh_token);
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+      await request(app.getHttpServer()).post(TOKEN).type('form').send({
+        client_id: clientId, grant_type: 'refresh_token', refresh_token: first.refresh_token,
+      }).expect(200);
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('refuses a scope the token was not granted', async () => {

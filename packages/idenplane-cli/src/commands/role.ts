@@ -44,7 +44,7 @@ export function registerRoleCommands(program: Command): void {
     .option('--json', 'Output as JSON')
     .action(async (name: string, opts) => {
       const client = new HttpClient();
-      const result = await client.get(`/admin/realms/${opts.realm}/roles/${name}`);
+      const result = await client.get(`/admin/realms/${opts.realm}/roles/${encodeURIComponent(name)}`);
       printResult(result, opts);
     });
 
@@ -58,7 +58,7 @@ export function registerRoleCommands(program: Command): void {
       const client = new HttpClient();
       const body: Record<string, unknown> = {};
       if (opts.description !== undefined) body.description = opts.description;
-      const result = await client.put(`/admin/realms/${opts.realm}/roles/${name}`, body);
+      const result = await client.put(`/admin/realms/${opts.realm}/roles/${encodeURIComponent(name)}`, body);
       printResult(result, opts);
     });
 
@@ -76,7 +76,7 @@ export function registerRoleCommands(program: Command): void {
         }
       }
       const client = new HttpClient();
-      await client.delete(`/admin/realms/${opts.realm}/roles/${name}`);
+      await client.delete(`/admin/realms/${opts.realm}/roles/${encodeURIComponent(name)}`);
       success(`Role "${name}" deleted.`);
     });
 

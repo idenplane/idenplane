@@ -61,8 +61,8 @@ request POST /realms/demo/users '{
   "enabled": true
 }' > /dev/null
 
-# cookieDomain is `.localhost` because the browser must send one cookie to both
-# auth.localhost and app.localhost. Scope it to either host alone and the demo
+# cookieDomain is `.demo.localhost` because the browser must send one cookie to both
+# auth.demo.localhost and app.demo.localhost. Scope it to either host alone and the demo
 # turns into an endless redirect loop with no error anywhere — which is exactly
 # the failure the server refuses to let you configure.
 echo "→ proxy application 'whoami'"
@@ -70,12 +70,12 @@ request POST /realms/demo/proxy-applications '{
   "slug": "whoami",
   "name": "Whoami",
   "clientId": "whoami-proxy",
-  "allowedRedirectUris": ["http://app.localhost/*"],
-  "cookieDomain": ".localhost"
+  "allowedRedirectUris": ["http://app.demo.localhost/*"],
+  "cookieDomain": ".demo.localhost"
 }' > /dev/null
 
 echo
 echo "Ready."
-echo "  Open      http://app.localhost"
+echo "  Open      http://app.demo.localhost"
 echo "  Sign in   demo / demo1234"
-echo "  Console   http://auth.localhost/console"
+echo "  Console   http://auth.demo.localhost/console"

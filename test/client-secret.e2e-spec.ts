@@ -76,6 +76,20 @@ describe('Client secrets (e2e)', () => {
     expect((wrong.body as { error: string }).error).toBe('invalid_client');
   });
 
+  it('uses the public client identifier to regenerate a confidential client secret', async () => {
+    const clientId = 'rotated/by-client-id';
+    const old = await createClient(clientId);
+    const response = await request(app.getHttpServer())
+      .post(`/admin/realms/${REALM}/clients/${encodeURIComponent(clientId)}/regenerate-secret`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .expect(200);
+    const current = (response.body as { clientSecret: string }).clientSecret;
+    expect(current).toBeTruthy();
+    expect(current).not.toBe(old);
+    await clientCredentials(clientId, current).expect(200);
+    await clientCredentials(clientId, old).expect(401);
+  });
+
   it('authenticates introspection with the same secret', async () => {
     const secret = await createClient('introspecting-app');
     const token = (

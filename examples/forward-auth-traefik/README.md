@@ -10,7 +10,7 @@ The protected app here is [`traefik/whoami`](https://hub.docker.com/r/traefik/wh
 docker compose up
 ```
 
-Then open **http://app.localhost** and sign in as `demo` / `demo1234`.
+Then open **http://app.demo.localhost** and sign in as `demo` / `demo1234`.
 
 `*.localhost` resolves to `127.0.0.1` in every modern browser, so this works with no `/etc/hosts` edits.
 
@@ -40,7 +40,7 @@ browser → traefik → (forwardauth) → idenplane /realms/demo/proxy/whoami/ve
 
 | service | role |
 |---|---|
-| `traefik` | routes `app.localhost` and `auth.localhost`, calls forward auth |
+| `traefik` | routes `app.demo.localhost` and `auth.demo.localhost`, calls forward auth |
 | `idenplane` | login, sessions, the `verify` endpoint |
 | `db` | Postgres |
 | `seed` | one-shot: creates the realm, client, user and proxy application |
@@ -59,29 +59,29 @@ Traefik only copies headers you name here from the auth response to the upstream
 **In `seed.sh`, on the proxy application:**
 
 ```json
-"cookieDomain": ".localhost"
+"cookieDomain": ".demo.localhost"
 ```
 
-The browser has to send one cookie to both `auth.localhost` and `app.localhost`. Scope it to either host alone and you get an infinite redirect loop with nothing in any log. Idenplane refuses that combination at creation time, which is why you cannot accidentally ship it.
+The browser has to send one cookie to both `auth.demo.localhost` and `app.demo.localhost`. Scope it to either host alone and you get an infinite redirect loop with nothing in any log. Idenplane refuses that combination at creation time, which is why you cannot accidentally ship it.
 
 ## Things to try
 
 **Sign out of the app but stay signed in to Idenplane:**
 
 ```
-http://auth.localhost/realms/demo/proxy/whoami/sign-out
+http://auth.demo.localhost/realms/demo/proxy/whoami/sign-out
 ```
 
-Reload `app.localhost` — you are let straight back in, because the SSO session is untouched. That is the difference between signing out of an application and signing out of the identity provider.
+Reload `app.demo.localhost` — you are let straight back in, because the SSO session is untouched. That is the difference between signing out of an application and signing out of the identity provider.
 
 **Kick everyone out:**
 
 ```bash
-curl -X POST http://auth.localhost/admin/realms/demo/proxy-applications/whoami/revoke-sessions \
+curl -X POST http://auth.demo.localhost/admin/realms/demo/proxy-applications/whoami/revoke-sessions \
   -H 'x-admin-api-key: forward-auth-demo-admin-key-do-not-use-in-production'
 ```
 
-**Turn on MFA** for the realm in the console at http://auth.localhost/console, then sign out and back in. Nothing about the proxy configuration changes — forward auth runs through the ordinary login flow, so it picks up MFA, step-up and consent for free.
+**Turn on MFA** for the realm in the console at http://auth.demo.localhost/console, then sign out and back in. Nothing about the proxy configuration changes — forward auth runs through the ordinary login flow, so it picks up MFA, step-up and consent for free.
 
 ## Not production configuration
 

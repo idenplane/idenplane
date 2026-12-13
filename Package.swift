@@ -4,7 +4,7 @@
 // at the root because Swift Package Manager only reads the root of a
 // repository, so that
 //
-//     .package(url: "https://github.com/idenplane/idenplane", from: "0.15.0")
+//     .package(url: "https://github.com/idenplane/idenplane", from: "1.0.0")
 //
 // resolves. Versions are the repository's release tags (v0.15.0 and later).
 // Keep it in step with packages/idenplane-ios/Package.swift.
