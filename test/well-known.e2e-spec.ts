@@ -1,5 +1,4 @@
-import { ConfigModule } from '@nestjs/config';
-import { normalizeBaseUrl } from '../src/common/http/base-url.config';
+import { loadServerConfig } from '../src/common/http/base-url.config';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -69,7 +68,7 @@ describe('Well-Known / OIDC Discovery (e2e)', () => {
       const previous = process.env['BASE_URL'];
       try {
         process.env['BASE_URL'] = 'https://auth.example.test///';
-        await ConfigModule.forRoot({ validate: normalizeBaseUrl });
+        await loadServerConfig();
         const res = await request(app.getHttpServer())
           .get(`/realms/${seeded.realm.name}/.well-known/openid-configuration`)
           .expect(200);

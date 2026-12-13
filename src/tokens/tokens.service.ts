@@ -488,6 +488,7 @@ export class TokensService {
     const key = await this.lookups.verificationKey(realm.id, token);
     if (!key) return;
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    // cert-binding: exempt: verifies an ID token solely for RP-initiated logout
     const payload = await this.jwkService.verifyLogoutHint(
       token,
       key.publicKey,
@@ -508,8 +509,12 @@ export class TokensService {
     }
 
     try {
+      // cert-binding: exempt: the ID token identifies a session to end
       const payload = await this.verifyLogoutHint(realm, idTokenHint);
-      if (!payload) return;
+      if (!payload) {
+        this.logger.warn('logoutByIdToken failed: invalid ID token hint');
+        return;
+      }
       const sid = (payload as Record<string, unknown>)['sid'] as
         string | undefined;
       const sub = (payload as Record<string, unknown>)['sub'] as
@@ -550,6 +555,7 @@ export class TokensService {
     let payload: Record<string, unknown> | undefined;
     if (idTokenHint) {
       try {
+        // cert-binding: exempt: the ID token identifies the redirect URI registrations
         payload = await this.verifyLogoutHint(realm, idTokenHint);
       } catch {
         // An unverifiable hint leaves client_id as the source of client context.

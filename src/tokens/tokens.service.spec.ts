@@ -1384,6 +1384,27 @@ describe('TokensService', () => {
     });
   });
 
+  describe('RP-initiated logout', () => {
+    it('warns when the hint is malformed and leaves token sessions alone', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      try {
+        await service.logoutByIdToken(
+          mockRealm,
+          '127.0.0.1',
+          'not-a-valid-jwt',
+        );
+
+        expect(warn).toHaveBeenCalledWith(
+          'logoutByIdToken failed: invalid ID token hint',
+        );
+        expect(prisma.session.findMany).not.toHaveBeenCalled();
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   describe('logout naming only the user (sub, no sid)', () => {
     const onlineOnly = {
       where: {

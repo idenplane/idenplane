@@ -330,12 +330,21 @@ describe('WebAuthn passwordless login (e2e)', () => {
     expect(claims['acr']).toBe(ACR_WEBAUTHN);
   });
 
-  it('the login page script sends prompt and remember-me with the passkey', async () => {
-    const page = await new Browser(app).get(
-      `/realms/${REALM}/login?${new URLSearchParams({ ...oauthBody, prompt: 'consent' }).toString()}`,
-    );
-    expect(page.text).toContain(
-      "['prompt', 'acr_values', 'claims', 'resource', 'dpop_jkt'].forEach",
+  it('the login page script sends prompt, response mode and remember-me with the passkey', async () => {
+    const query = new URLSearchParams({
+      ...oauthBody,
+      prompt: 'consent',
+      response_mode: 'form_post',
+    });
+    const page = await new Browser(app).get(`/realms/${REALM}/login?${query}`);
+
+    expect(page.text).toContain('name="response_mode" value="form_post"');
+    const carriedFields =
+      /\[([^\]]*'prompt'[^\]]*)\]\.forEach\(function\(name\)/.exec(
+        page.text,
+      )?.[1];
+    expect(carriedFields?.match(/'[^']+'/g)).toEqual(
+      expect.arrayContaining(["'prompt'", "'response_mode'"]),
     );
     expect(page.text).toContain("body.rememberMe = 'true'");
   });

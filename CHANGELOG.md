@@ -12,13 +12,13 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
-- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error.
+- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
 - **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
 - **PKCE requests without S256 fail before sign-in.** The authorization endpoint tells the client which challenge method to send.
 - **OAuth endpoints return standard errors.** UserInfo sends an authentication challenge, and malformed token, revocation and introspection requests return OAuth error fields. Other endpoints include their usual status code and timestamp.
 - **Client web origins are validated.** A trailing slash is removed, including for existing entries during CORS checks. The admin console explains when an origin contains a path, query or fragment.
 - **Duplicate authorization parameters return a sign-in error page.** Repeated resource indicators remain supported.
-- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing.
+- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing. URL normalization preserves environment overrides for other server settings.
 - **Clients without built-in scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their custom default scopes. Authorization requests from clients with built-in assignments respect those assignments.
 - **JSON token requests ignore fields their grant does not use.** Older JSON clients can keep sending unused extension data.
 

@@ -187,8 +187,8 @@ export class JwkService {
     issuer: string | string[],
   ): Promise<JWTPayload> {
     const { key, alg } = await this.publicKeys.get(publicKeyPem, algorithm);
-    // cert-binding: exempt: an ID token is never certificate-bound
     try {
+      // cert-binding: exempt: logout hints are ID tokens, which grant no access
       const { payload } = await jwtVerify(token, key, {
         algorithms: [alg],
         issuer,

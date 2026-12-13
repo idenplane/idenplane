@@ -2,8 +2,8 @@
  * Fitness test for RFC 8705 §3: every place the server verifies a JWT either
  * enforces certificate binding or says, at the call site, why it need not.
  *
- * Each `verifyJwt(` / `jwtVerify(` call in `src/` must sit directly under a
- * comment line
+ * Each `verifyJwt(`, `jwtVerify(` or `verifyLogoutHint(` call in `src/` must
+ * sit directly under a comment line
  *
  *   // cert-binding: enforced
  *   // cert-binding: exempt: <reason>
@@ -25,6 +25,7 @@ const EXPECTED: Record<string, readonly ('enforced' | 'exempt')[]> = {
     'exempt', // introspect
     'exempt', // assertTokenBelongsToClient (revocation)
     'exempt', // revoke
+    'exempt', // verifyLogoutHint (shared ID token verification)
     'exempt', // logoutByIdToken (ID token)
     'exempt', // validatePostLogoutRedirectUri (ID token)
     'enforced', // userinfo
@@ -34,14 +35,14 @@ const EXPECTED: Record<string, readonly ('enforced' | 'exempt')[]> = {
   'realtime/session-events.gateway.ts': ['enforced'], // WebSocket upgrade
   'broker/broker.service.ts': ['exempt'], // broker state JWT
   'broker/upstream-oidc.ts': ['exempt'], // an external provider's ID token
-  'crypto/jwk.service.ts': ['exempt'], // the verifyJwt helper itself
+  'crypto/jwk.service.ts': ['exempt', 'exempt'], // verifyJwt and verifyLogoutHint
   // The subject and actor tokens of an exchange are its input, not the
   // caller's credential; the token it issues is bound to the client.
   'token-exchange/token-exchange.service.ts': ['exempt'],
 };
 
-const CALL = /\b(?:verifyJwt|jwtVerify)\s*\(/;
-const DEFINITION = /\basync\s+verifyJwt\s*\(/;
+const CALL = /\b(?:verifyJwt|jwtVerify|verifyLogoutHint)\s*\(/;
+const DEFINITION = /\basync\s+(?:verifyJwt|verifyLogoutHint)\s*\(/;
 const MARKER = /^\s*\/\/ cert-binding: (enforced|exempt:(.*))$/;
 /** How far below an enforced call its assertCertificateBinding may be. */
 const ENFORCE_WITHIN_LINES = 25;
