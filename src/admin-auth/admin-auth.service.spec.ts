@@ -10,6 +10,7 @@ jest.mock('../crypto/jwk.service.js', () => ({
 }));
 
 import { AdminAuthService } from './admin-auth.service.js';
+import { CryptoService } from '../crypto/crypto.service.js';
 import {
   PASSWORD,
   WRONG,
@@ -72,6 +73,7 @@ const rlDenied = {
 };
 
 describe('AdminAuthService', () => {
+  const sessionCrypto = new CryptoService();
   let service: AdminAuthService;
   let prisma: MockPrismaService;
   let crypto: { hashPassword: jest.Mock; verifyPassword: jest.Mock };
@@ -147,6 +149,7 @@ describe('AdminAuthService', () => {
       rateLimitService as any,
       bruteForceService as any,
       adminMfa as any,
+      sessionCrypto,
     );
   });
 
@@ -421,6 +424,7 @@ describe('AdminAuthService', () => {
         rateLimitService as any,
         bruteForceService as any,
         adminMfa as any,
+        sessionCrypto,
       );
       prisma.realm.findUnique.mockResolvedValue(masterRealm);
       prisma.userRole.findMany.mockResolvedValue([
@@ -667,6 +671,191 @@ describe('AdminAuthService', () => {
     });
   });
 
+  describe('refreshAdminSession', () => {
+    const now = 2_000_000_000;
+    const original = {
+      typ: 'admin',
+      sub: 'user-1',
+      jti: 'console-session',
+      auth_time: now - 2_000,
+      acr: 'urn:idenplane:acr:mfa',
+      amr: ['pwd', 'otp', 'mfa'],
+      iat: now - 1_801,
+      exp: now + 1_799,
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(now * 1000);
+      prisma.realm.findUnique.mockResolvedValue(masterRealm);
+      prisma.user.findUnique.mockResolvedValue(adminUser);
+      prisma.userRole.findMany.mockResolvedValue([
+        { role: { name: 'super-admin' } },
+      ]);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
+      prisma.adminRevokedToken.findMany.mockResolvedValue([]);
+      jwkService.verifyJwt.mockResolvedValue(original);
+      jwkService.signJwt.mockResolvedValue('new-token');
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('returns the current bearer until it is past half its lifetime', async () => {
+      jwkService.verifyJwt.mockResolvedValue({
+        ...original,
+        iat: now - 1_800,
+        exp: now + 1_800,
+      });
+      await expect(service.refreshAdminSession('old-token')).resolves.toEqual({
+        access_token: 'old-token',
+        token_type: 'Bearer',
+        expires_in: 1_800,
+      });
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('renews the proof with its existing MFA and revocation claims', async () => {
+      await expect(service.refreshAdminSession('old-token')).resolves.toEqual({
+        access_token: 'new-token',
+        token_type: 'Bearer',
+        expires_in: 3_600,
+      });
+      const [claims, , , , , , options] = jwkService.signJwt.mock.calls[0];
+      expect(claims).toMatchObject({
+        auth_time: original.auth_time,
+        acr: original.acr,
+        amr: original.amr,
+        iat_ms: original.iat * 1000,
+      });
+      expect(options).toEqual({ jwtId: original.jti, expiresAt: now + 3_600 });
+    });
+
+    it('renews an API-key session only while its original key is configured', async () => {
+      const originalKey = 'configured-console-key';
+      const env = jest.replaceProperty(process, 'env', {
+        ...process.env,
+        ADMIN_API_KEY: originalKey,
+      });
+      await service.createAdminSession(originalKey);
+      const [issued] = jwkService.signJwt.mock.calls[0];
+      expect(issued.api_key_mac).toBe(
+        sessionCrypto.hmac('admin-console-api-key', originalKey),
+      );
+      expect(issued).not.toHaveProperty('api_key_hash');
+      expect(JSON.stringify(issued)).not.toContain(originalKey);
+
+      const apiSession = {
+        ...issued,
+        jti: original.jti,
+        iat: original.iat,
+        exp: original.exp,
+      };
+
+      jwkService.signJwt.mockClear();
+      jwkService.verifyJwt.mockResolvedValue(apiSession);
+      await expect(
+        service.refreshAdminSession('old-token'),
+      ).resolves.toMatchObject({
+        access_token: 'new-token',
+      });
+      expect(jwkService.signJwt.mock.calls[0][0].api_key_mac).toBe(
+        issued.api_key_mac,
+      );
+
+      jwkService.signJwt.mockClear();
+      env.replaceValue({
+        ...process.env,
+        ADMIN_API_KEY: 'rotated-console-key',
+      });
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow(
+        'Admin API key has changed',
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it.each([{}, { api_key_hash: 'old-hash' }])(
+      'rehydrates a legacy API-key session without renewing it (%j)',
+      async (oldClaims) => {
+        jest.replaceProperty(process, 'env', {
+          ...process.env,
+          ADMIN_API_KEY: 'console-key',
+        });
+        jwkService.verifyJwt.mockResolvedValue({
+          ...original,
+          ...oldClaims,
+          sub: 'api-key:admin',
+        });
+
+        await expect(
+          service.refreshAdminSession('legacy-token'),
+        ).resolves.toEqual({
+          access_token: 'legacy-token',
+          token_type: 'Bearer',
+          expires_in: 1_799,
+        });
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+      },
+    );
+
+    it('caps renewal and step-up at the original sign-in plus 12 hours', async () => {
+      const sessionStartedAt = (now - 12 * 3600 + 2_000) * 1000;
+      jwkService.verifyJwt.mockResolvedValue({
+        ...original,
+        iat_ms: sessionStartedAt,
+      });
+      await expect(
+        service.refreshAdminSession('old-token'),
+      ).resolves.toMatchObject({
+        expires_in: 2_000,
+      });
+      await expect(
+        service.stepUp(
+          { userId: 'user-1', roles: ['super-admin'], sessionStartedAt },
+          undefined,
+          async () => ({
+            method: 'totp',
+            amr: original.amr,
+            acr: original.acr,
+          }),
+        ),
+      ).resolves.toMatchObject({ expires_in: 2_000 });
+      expect(jwkService.signJwt.mock.calls[1][0]).toMatchObject({
+        auth_time: now,
+        iat_ms: sessionStartedAt,
+      });
+    });
+
+    it('refuses expired and revoked bearers and disabled admins', async () => {
+      jwkService.verifyJwt.mockResolvedValueOnce({ ...original, exp: now });
+      await expect(
+        service.refreshAdminSession('old-token'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      jwkService.verifyJwt.mockResolvedValueOnce({
+        ...original,
+        iat_ms: (now - 12 * 3600) * 1000,
+      });
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow(
+        'Session expired',
+      );
+
+      prisma.adminRevokedToken.findMany.mockResolvedValueOnce([
+        { jti: original.jti, expiresAt: new Date((now + 100) * 1000) },
+      ]);
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow(
+        'revoked',
+      );
+
+      prisma.user.findUnique.mockResolvedValueOnce({
+        ...adminUser,
+        enabled: false,
+      });
+      await expect(
+        service.refreshAdminSession('old-token'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+  });
+
   describe('validateAdminToken MFA claims', () => {
     beforeEach(() => {
       prisma.realm.findUnique.mockResolvedValue(masterRealm);
@@ -718,6 +907,7 @@ describe('AdminAuthService', () => {
         rateLimitService as any,
         bruteForceService as any,
         adminMfa as any,
+        sessionCrypto,
         { fromRequest } as any,
       );
     let other: AdminAuthService | undefined;
@@ -879,6 +1069,7 @@ describe('AdminAuthService', () => {
         await expect(service.validateAdminToken('t')).resolves.toEqual({
           userId: 'user-1',
           roles: ['super-admin'],
+          sessionStartedAt: now * 1000,
         });
       });
 

@@ -150,7 +150,7 @@ export class WebhooksService {
       secret?: string;
       enabled?: boolean;
       eventTypes?: string[];
-      description?: string;
+      description?: string | null;
     } = {
       url: dto.url,
       enabled: dto.enabled,
@@ -226,7 +226,7 @@ export class WebhooksService {
     await this.findOne(realm, webhookId);
     return this.prisma.webhookDelivery.findMany({
       where: { webhookId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: page.first,
       take: page.max,
     });

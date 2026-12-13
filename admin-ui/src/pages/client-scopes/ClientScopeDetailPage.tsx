@@ -65,7 +65,7 @@ export default function ClientScopeDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const [form, setForm] = useState({ name: '', description: '' })
+  const [form, setForm] = useState({ description: '' })
   const [mapperForm, setMapperForm] = useState(emptyMapperForm)
   // The mapper being edited in the form, or null when it adds a new one.
   const [editingMapper, setEditingMapper] = useState<ProtocolMapper | null>(null)
@@ -86,11 +86,11 @@ export default function ClientScopeDetailPage() {
   const [seededScope, setSeededScope] = useState(scope)
   if (scope && scope !== seededScope) {
     setSeededScope(scope)
-    setForm({ name: scope.name, description: scope.description || '' })
+    setForm({ description: scope.description || '' })
   }
 
   const updateMutation = useMutation({
-    mutationFn: (data: { name: string; description: string }) =>
+    mutationFn: (data: { description: string }) =>
       updateClientScope(name!, scopeId!, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
@@ -171,7 +171,7 @@ export default function ClientScopeDetailPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    updateMutation.mutate({ name: form.name, description: form.description })
+    updateMutation.mutate({ description: form.description })
   }
 
   const handleAddMapper = (e: FormEvent) => {
@@ -307,9 +307,8 @@ export default function ClientScopeDetailPage() {
               type="text"
               id="name"
               dir="ltr"
-              disabled={scope.builtIn}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              readOnly
+              value={scope.name}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:opacity-50"
             />
           </div>

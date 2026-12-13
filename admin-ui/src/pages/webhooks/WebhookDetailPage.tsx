@@ -1,3 +1,4 @@
+import PaginationControls from '../../components/PaginationControls';
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -31,11 +32,15 @@ export default function WebhookDetailPage() {
     enabled: !!name && !!id,
   });
 
-  const { data: deliveries } = useQuery({
-    queryKey: ['webhook-deliveries', name, id],
-    queryFn: () => getWebhookDeliveries(name!, id!),
+  const PAGE_SIZE = 100;
+  const [deliveryPage, setDeliveryPage] = useState(0);
+  const { data: deliveryResults } = useQuery({
+    queryKey: ['webhook-deliveries', name, id, deliveryPage],
+    queryFn: () => getWebhookDeliveries(name!, id!, { first: deliveryPage * PAGE_SIZE, max: PAGE_SIZE + 1 }),
     enabled: !!name && !!id,
   });
+
+  const deliveries = deliveryResults?.slice(0, PAGE_SIZE);
 
   const [form, setForm] = useState({
     url: '',
@@ -61,8 +66,9 @@ export default function WebhookDetailPage() {
     mutationFn: () =>
       updateWebhook(name!, id!, {
         url: form.url,
-        secret: form.secret || undefined,
-        description: form.description || undefined,
+        // A blank write-only field keeps the signing secret.
+        ...(form.secret ? { secret: form.secret } : {}),
+        description: form.description || null,
         eventTypes: form.eventTypes,
         enabled: form.enabled,
       }),
@@ -279,6 +285,15 @@ export default function WebhookDetailPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {(deliveryPage > 0 || (deliveryResults?.length ?? 0) > PAGE_SIZE) && (
+        <PaginationControls
+          page={deliveryPage}
+          hasPrev={deliveryPage > 0}
+          hasNext={(deliveryResults?.length ?? 0) > PAGE_SIZE}
+          onPageChange={setDeliveryPage}
+        />
       )}
 
       <ConfirmDialog

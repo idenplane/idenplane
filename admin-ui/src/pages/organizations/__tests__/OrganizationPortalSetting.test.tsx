@@ -1,3 +1,4 @@
+import { mockMe, SignedIn } from '../../../test/signedIn';
 import { describe, it, expect } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -31,6 +32,19 @@ describe('OrganizationPortalSetting', () => {
     expect(screen.getByText('Off')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /turn on portal/i }));
     await waitFor(() => expect(body).toEqual({ orgAdminPortalEnabled: true }));
+  });
+
+  it('shows realm admins why the portal controls are disabled', async () => {
+    mockMe({ roles: ['realm-admin'], managedRealms: ['test-realm'] });
+    server.use(http.get('/admin/realms/test-realm', () =>
+      HttpResponse.json(makeRealm({ name: 'test-realm', orgAdminPortalEnabled: false })),
+    ));
+    renderWithProviders(
+      <SignedIn><OrganizationPortalSetting realmName="test-realm" /></SignedIn>,
+    );
+    expect(await screen.findByText(/only a super-admin can change realm settings/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /turn on portal/i })).toBeDisabled();
+    expect(screen.getByRole('spinbutton')).toBeDisabled();
   });
 
   it('shows the portal on for a realm that has it', async () => {

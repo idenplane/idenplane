@@ -113,8 +113,8 @@ export default function GroupDetailPage() {
     mutationFn: () =>
       updateGroup(name!, groupId!, {
         name: form.name,
-        description: form.description || undefined,
-        parentId: form.parentId || undefined,
+        description: form.description || null,
+        parentId: form.parentId || null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['group', name, groupId] });

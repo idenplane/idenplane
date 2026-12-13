@@ -67,6 +67,8 @@ function seedFromRealm(realm: Realm): SmsFormState {
 }
 
 function buildProviderConfig(form: SmsFormState): SmsProviderConfig {
+  // The server replaces this object, so omitted credentials are cleared.
+  // The masked placeholder is sent back when a credential should be kept.
   return {
     twilioAccountSid: form.twilioAccountSid || undefined,
     twilioAuthToken: form.twilioAuthToken || undefined,
@@ -385,7 +387,7 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       updateRealm(realm.name, {
         smsMfaEnabled: form.smsMfaEnabled,
         smsProvider: form.smsProvider,
-        smsFrom: form.smsFrom || undefined,
+        smsFrom: form.smsFrom || null,
         smsProviderConfig: buildProviderConfig(form),
         otpLength: form.otpLength,
         otpExpirySeconds: form.otpExpirySeconds,

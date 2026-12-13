@@ -3,7 +3,7 @@ import type { Group, Role, User } from '../types';
 
 export async function getGroups(realmName: string): Promise<Group[]> {
   const { data } = await apiClient.get<Group[]>(
-    `/realms/${realmName}/groups`,
+    `/realms/${encodeURIComponent(realmName)}/groups`,
   );
   return data;
 }
@@ -13,7 +13,7 @@ export async function getGroupById(
   groupId: string,
 ): Promise<Group> {
   const { data } = await apiClient.get<Group>(
-    `/realms/${realmName}/groups/${groupId}`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}`,
   );
   return data;
 }
@@ -23,7 +23,7 @@ export async function createGroup(
   group: { name: string; description?: string; parentId?: string },
 ): Promise<Group> {
   const { data } = await apiClient.post<Group>(
-    `/realms/${realmName}/groups`,
+    `/realms/${encodeURIComponent(realmName)}/groups`,
     group,
   );
   return data;
@@ -32,10 +32,10 @@ export async function createGroup(
 export async function updateGroup(
   realmName: string,
   groupId: string,
-  group: { name?: string; description?: string; parentId?: string },
+  group: { name?: string; description?: string | null; parentId?: string | null },
 ): Promise<Group> {
   const { data } = await apiClient.put<Group>(
-    `/realms/${realmName}/groups/${groupId}`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}`,
     group,
   );
   return data;
@@ -45,7 +45,7 @@ export async function deleteGroup(
   realmName: string,
   groupId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/groups/${groupId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/groups/${groupId}`);
 }
 
 // Members
@@ -54,7 +54,7 @@ export async function getGroupMembers(
   groupId: string,
 ): Promise<User[]> {
   const { data } = await apiClient.get<User[]>(
-    `/realms/${realmName}/groups/${groupId}/members`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/members`,
   );
   return data;
 }
@@ -65,7 +65,7 @@ export async function addUserToGroup(
   groupId: string,
 ): Promise<void> {
   await apiClient.put(
-    `/realms/${realmName}/users/${userId}/groups/${groupId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/groups/${groupId}`,
   );
 }
 
@@ -75,7 +75,7 @@ export async function removeUserFromGroup(
   groupId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/groups/${groupId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/groups/${groupId}`,
   );
 }
 
@@ -84,7 +84,7 @@ export async function getUserGroups(
   userId: string,
 ): Promise<Group[]> {
   const { data } = await apiClient.get<Group[]>(
-    `/realms/${realmName}/users/${userId}/groups`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/groups`,
   );
   return data;
 }
@@ -95,7 +95,7 @@ export async function getGroupRoles(
   groupId: string,
 ): Promise<Role[]> {
   const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/groups/${groupId}/role-mappings`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings`,
   );
   return data;
 }
@@ -106,7 +106,7 @@ export async function assignGroupRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${realmName}/groups/${groupId}/role-mappings`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings`,
     { roleNames },
   );
 }
@@ -117,7 +117,7 @@ export async function removeGroupRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/groups/${groupId}/role-mappings`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings`,
     { data: { roleNames } },
   );
 }
@@ -129,7 +129,7 @@ export async function getGroupClientRoles(
   clientId: string,
 ): Promise<Role[]> {
   const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
   );
   return data;
 }
@@ -141,7 +141,7 @@ export async function assignGroupClientRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
     { roleNames },
   );
 }
@@ -153,7 +153,7 @@ export async function removeGroupClientRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+    `/realms/${encodeURIComponent(realmName)}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
     { data: { roleNames } },
   );
 }

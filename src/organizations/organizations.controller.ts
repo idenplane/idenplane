@@ -104,7 +104,11 @@ export class OrganizationsController {
   @Get(':slug/members')
   @ApiOptionalPagination()
   @ApiOperation({ summary: 'List members of an organization' })
-  @ApiResponse({ status: 200, description: 'List of organization members' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'List of organization members with joinedAt and user (id, username, email, firstName, lastName), or null for a missing user',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Not found' })
   listMembers(

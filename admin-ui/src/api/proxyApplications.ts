@@ -9,7 +9,7 @@ export async function getProxyApplications(
   realmName: string,
 ): Promise<ProxyApplicationView[]> {
   const { data } = await apiClient.get<ProxyApplicationView[]>(
-    `/realms/${realmName}/proxy-applications`,
+    `/realms/${encodeURIComponent(realmName)}/proxy-applications`,
   );
   return data;
 }
@@ -19,7 +19,7 @@ export async function getProxyApplication(
   slug: string,
 ): Promise<ProxyApplicationView> {
   const { data } = await apiClient.get<ProxyApplicationView>(
-    `/realms/${realmName}/proxy-applications/${slug}`,
+    `/realms/${encodeURIComponent(realmName)}/proxy-applications/${encodeURIComponent(slug)}`,
   );
   return data;
 }
@@ -29,7 +29,7 @@ export async function createProxyApplication(
   input: CreateProxyApplicationInput,
 ): Promise<ProxyApplicationView> {
   const { data } = await apiClient.post<ProxyApplicationView>(
-    `/realms/${realmName}/proxy-applications`,
+    `/realms/${encodeURIComponent(realmName)}/proxy-applications`,
     input,
   );
   return data;
@@ -41,7 +41,7 @@ export async function updateProxyApplication(
   input: UpdateProxyApplicationInput,
 ): Promise<ProxyApplicationView> {
   const { data } = await apiClient.put<ProxyApplicationView>(
-    `/realms/${realmName}/proxy-applications/${slug}`,
+    `/realms/${encodeURIComponent(realmName)}/proxy-applications/${encodeURIComponent(slug)}`,
     input,
   );
   return data;
@@ -51,7 +51,7 @@ export async function deleteProxyApplication(
   realmName: string,
   slug: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/proxy-applications/${slug}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/proxy-applications/${encodeURIComponent(slug)}`);
 }
 
 export async function revokeProxyApplicationSessions(
@@ -59,7 +59,7 @@ export async function revokeProxyApplicationSessions(
   slug: string,
 ): Promise<{ revoked: number }> {
   const { data } = await apiClient.post<{ revoked: number }>(
-    `/realms/${realmName}/proxy-applications/${slug}/revoke-sessions`,
+    `/realms/${encodeURIComponent(realmName)}/proxy-applications/${encodeURIComponent(slug)}/revoke-sessions`,
   );
   return data;
 }
