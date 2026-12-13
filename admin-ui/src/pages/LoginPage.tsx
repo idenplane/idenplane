@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import { consoleReturnPath } from '../auth/returnTo';
 import { useAuth } from '../hooks/useAuth';
 import apiClient from '../api/client';
 import {
@@ -30,16 +31,7 @@ export function returnPath(state: unknown): string {
     typeof state === 'object' && state !== null
       ? (state as { from?: unknown }).from
       : undefined;
-  if (
-    typeof from !== 'string' ||
-    !from.startsWith('/console/') ||
-    from.startsWith('/console/login') ||
-    from.includes('//') ||
-    from.includes('\\')
-  ) {
-    return '/console';
-  }
-  return from;
+  return consoleReturnPath(from);
 }
 
 /** The second step of a sign-in: which factor the admin answers with. */
@@ -78,6 +70,10 @@ export default function LoginPage() {
   const { login, loginWithCredentials, keepToken, clearAuthState } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const requestedPath = new URLSearchParams(location.search).get('returnTo');
+  const destination = requestedPath === null
+    ? returnPath(location.state)
+    : consoleReturnPath(requestedPath);
 
   // On demo deployments (DEMO_MODE=true) the server returns the demo
   // credentials so we can prefill them and let visitors sign in instantly.
@@ -117,7 +113,9 @@ export default function LoginPage() {
         return;
       }
       if (outcome.kind === 'signed-in' && outcome.enrolmentRequired) {
-        navigate(MFA_PAGE);
+        navigate(destination === '/console'
+          ? MFA_PAGE
+          : `${MFA_PAGE}?${new URLSearchParams({ returnTo: destination })}`);
         return;
       }
       success = outcome.kind === 'signed-in';
@@ -136,7 +134,7 @@ export default function LoginPage() {
     }
 
     if (success) {
-      navigate(returnPath(location.state));
+      navigate(destination, { replace: true });
     }
     setLoading(false);
   }
@@ -147,7 +145,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       keepToken(await submit());
-      navigate(returnPath(location.state));
+      navigate(destination, { replace: true });
     } catch (err) {
       const refused = secondStepError(err);
       setError(refused.message);

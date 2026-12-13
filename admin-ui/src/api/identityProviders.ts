@@ -10,7 +10,7 @@ export async function getIdentityProviders(
   realmName: string,
 ): Promise<IdentityProvider[]> {
   const { data } = await apiClient.get<IdentityProvider[]>(
-    `/realms/${realmName}/identity-providers`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers`,
   );
   return data;
 }
@@ -20,7 +20,7 @@ export async function getIdentityProvider(
   alias: string,
 ): Promise<IdentityProvider> {
   const { data } = await apiClient.get<IdentityProvider>(
-    `/realms/${realmName}/identity-providers/${alias}`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}`,
   );
   return data;
 }
@@ -51,7 +51,7 @@ export async function createIdentityProvider(
   payload: CreateIdpPayload,
 ): Promise<IdentityProvider> {
   const { data } = await apiClient.post<IdentityProvider>(
-    `/realms/${realmName}/identity-providers`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers`,
     payload,
   );
   return data;
@@ -60,10 +60,15 @@ export async function createIdentityProvider(
 export async function updateIdentityProvider(
   realmName: string,
   alias: string,
-  payload: Partial<CreateIdpPayload>,
+  payload: Partial<Omit<CreateIdpPayload, 'alias' | 'displayName' | 'userinfoUrl' | 'jwksUrl' | 'issuer'>> & {
+    displayName?: string | null;
+    userinfoUrl?: string | null;
+    jwksUrl?: string | null;
+    issuer?: string | null;
+  },
 ): Promise<IdentityProvider> {
   const { data } = await apiClient.put<IdentityProvider>(
-    `/realms/${realmName}/identity-providers/${alias}`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}`,
     payload,
   );
   return data;
@@ -74,7 +79,7 @@ export async function deleteIdentityProvider(
   alias: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/identity-providers/${alias}`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}`,
   );
 }
 
@@ -84,7 +89,7 @@ export async function readSamlMetadata(
   source: { xml: string } | { url: string },
 ): Promise<SamlMetadataFields> {
   const { data } = await apiClient.post<SamlMetadataFields>(
-    `/realms/${realmName}/identity-providers/saml-metadata`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/saml-metadata`,
     source,
   );
   return data;
@@ -106,7 +111,7 @@ export async function getIdpMappers(
   alias: string,
 ): Promise<IdentityProviderMapper[]> {
   const { data } = await apiClient.get<IdentityProviderMapper[]>(
-    `/realms/${realmName}/identity-providers/${alias}/mappers`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}/mappers`,
   );
   return data;
 }
@@ -117,7 +122,7 @@ export async function createIdpMapper(
   payload: IdpMapperPayload,
 ): Promise<IdentityProviderMapper> {
   const { data } = await apiClient.post<IdentityProviderMapper>(
-    `/realms/${realmName}/identity-providers/${alias}/mappers`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}/mappers`,
     payload,
   );
   return data;
@@ -130,7 +135,7 @@ export async function updateIdpMapper(
   payload: Partial<IdpMapperPayload>,
 ): Promise<IdentityProviderMapper> {
   const { data } = await apiClient.put<IdentityProviderMapper>(
-    `/realms/${realmName}/identity-providers/${alias}/mappers/${mapperId}`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}/mappers/${mapperId}`,
     payload,
   );
   return data;
@@ -142,6 +147,6 @@ export async function deleteIdpMapper(
   mapperId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/identity-providers/${alias}/mappers/${mapperId}`,
+    `/realms/${encodeURIComponent(realmName)}/identity-providers/${encodeURIComponent(alias)}/mappers/${mapperId}`,
   );
 }

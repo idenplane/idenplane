@@ -233,6 +233,18 @@ describe('IdentityProvidersService', () => {
       });
     });
 
+    it.each(['', null, '   '])('restores the default scopes when given %j', async (defaultScopes) => {
+      prisma.identityProvider.findUnique.mockResolvedValue(mockIdp);
+      prisma.identityProvider.update.mockResolvedValue(mockIdp);
+
+      await service.update(mockRealm, 'google', { defaultScopes });
+
+      expect(prisma.identityProvider.update).toHaveBeenCalledWith({
+        where: { realmId_alias: { realmId: 'realm-1', alias: 'google' } },
+        data: expect.objectContaining({ defaultScopes: 'openid email profile' }),
+      });
+    });
+
     it('keeps the stored secret when the placeholder is sent back', async () => {
       prisma.identityProvider.findUnique.mockResolvedValue(mockIdp);
       prisma.identityProvider.update.mockResolvedValue(mockIdp);

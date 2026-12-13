@@ -47,7 +47,13 @@ export default function UserProfileSection({
     !!form.locale && !languages.some((l) => l.code === form.locale);
 
   const updateMutation = useMutation({
-    mutationFn: () => updateUser(realmName, userId, form),
+    mutationFn: () => updateUser(realmName, userId, {
+      ...form,
+      email: form.email.trim() || null,
+      emailVerified: !!form.email.trim() && form.emailVerified,
+      firstName: form.firstName || null,
+      lastName: form.lastName || null,
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user', realmName, userId] });
       queryClient.invalidateQueries({ queryKey: ['users', realmName] });

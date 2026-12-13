@@ -201,9 +201,9 @@ Each table lists the STRIDE category (S spoofing, T tampering, R repudiation, I 
 
 | | Threat | Mitigation | Residual risk |
 |---|---|---|---|
-| S | Account linking to the wrong local user | Links keyed on (IdP, subject); email auto-link only with `trustEmail` and a verified email (`src/broker/broker.service.ts`) | — |
-| S | Login CSRF on the callback | Per-IdP callback; signed state; flow-path state bound to the browser transaction | The legacy path's state is not bound to the browser, and no PKCE is sent upstream |
-| S | Forged upstream identity | Identity comes from the IdP's userinfo endpoint over TLS with the IdP's access token | The upstream ID token is not verified; upstream acr/amr ignored |
+| S | Account linking to the wrong local user | Links keyed on (IdP, subject). Email auto-link at first sign-in requires a trusted provider's verification and exactly one case-insensitive local match. The local email must already be verified or the account must have no sign-in credentials (`src/broker/broker.service.ts`) | — |
+| S | Login CSRF on the callback | Per-IdP callback, signed state and upstream PKCE. The built-in callback checks the initiating browser's cookie and custom flows check their browser transaction | — |
+| S | Forged upstream identity | Identity comes from the IdP's userinfo endpoint over TLS with the IdP's access token. With an issuer and JWKS URL configured, the broker verifies the ID token and checks that userinfo names the same subject. A missing token is refused when the `openid` scope was requested | Without that configuration, the broker relies on userinfo. Upstream acr/amr are ignored |
 
 ### 8. LDAP
 

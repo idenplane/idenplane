@@ -80,6 +80,27 @@ describe('UserProfileSection: language', () => {
     expect(saved[1]['locale']).toBe('');
   });
 
+  it('sends explicit clears for an emptied email and names', async () => {
+    mockRealm(['en']);
+    let saved: unknown;
+    server.use(http.put('/admin/realms/:name/users/:id', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json(makeUser());
+    }));
+
+    const user = userEvent.setup();
+    render(<UserProfileSection realmName="acme" userId="user-1" user={makeUser({
+      email: 'clear-me@example.com', emailVerified: true, firstName: 'First', lastName: 'Last',
+    })} />);
+    await user.clear(await screen.findByLabelText('Email', { exact: true }));
+    await user.clear(screen.getByLabelText('First Name', { exact: true }));
+    await user.clear(screen.getByLabelText('Last Name', { exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({
+      email: null, emailVerified: false, firstName: null, lastName: null,
+    }));
+  });
+
   it('keeps a saved language the realm no longer offers', async () => {
     mockRealm(['en']);
     render(

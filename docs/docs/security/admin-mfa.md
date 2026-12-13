@@ -126,6 +126,14 @@ Admin tokens issued after a sign-in or a step-up carry these claims:
 
 A token without these claims, such as one issued by an older version, counts as password-only. Sessions created with the API key carry none of them; the API key is not a user.
 
+## Session renewal
+
+An active console renews the one-hour admin token through `GET /admin/auth/refresh` after the token passes its halfway point. The endpoint verifies the HttpOnly session cookie. When it renews the bearer, it also sets a new cookie. The session expires at most 12 hours after the original sign-in.
+
+Renewal keeps the original `amr`, `acr` and `auth_time` for the current proof. Actions requiring recent MFA still use the last factor verification time. A successful step-up updates that time and revokes the earlier proof. The original 12-hour session limit still applies.
+
+A console session opened with the admin API key renews only while the same key is configured. The server binds the session to the key with a message authentication code derived from its configured secrets key. Rotating either key requires signing in again to renew. Older API-key sessions without a keyed binding can resume with their current bearer until it expires.
+
 ## Recent MFA for sensitive actions (step-up)
 
 Some actions need the admin's factor checked in the last **15 minutes**. The check uses `acr` at MFA level or higher and an `auth_time` no older than 15 minutes:

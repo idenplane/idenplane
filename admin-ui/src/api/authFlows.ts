@@ -64,7 +64,7 @@ export interface UpdateAuthFlowPayload {
 
 export async function getAuthFlows(realmName: string): Promise<AuthFlow[]> {
   const { data } = await apiClient.get<AuthFlow[]>(
-    `/realms/${realmName}/auth-flows`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows`,
   );
   return data;
 }
@@ -74,7 +74,7 @@ export async function getAuthFlowById(
   id: string,
 ): Promise<AuthFlow> {
   const { data } = await apiClient.get<AuthFlow>(
-    `/realms/${realmName}/auth-flows/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/${id}`,
   );
   return data;
 }
@@ -84,7 +84,7 @@ export async function createAuthFlow(
   payload: CreateAuthFlowPayload,
 ): Promise<AuthFlow> {
   const { data } = await apiClient.post<AuthFlow>(
-    `/realms/${realmName}/auth-flows`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows`,
     payload,
   );
   return data;
@@ -96,7 +96,7 @@ export async function updateAuthFlow(
   payload: UpdateAuthFlowPayload,
 ): Promise<AuthFlow> {
   const { data } = await apiClient.put<AuthFlow>(
-    `/realms/${realmName}/auth-flows/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/${id}`,
     payload,
   );
   return data;
@@ -106,7 +106,7 @@ export async function deleteAuthFlow(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/auth-flows/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/auth-flows/${id}`);
 }
 
 export async function validateAuthFlow(
@@ -114,7 +114,7 @@ export async function validateAuthFlow(
   id: string,
 ): Promise<FlowValidationResult> {
   const { data } = await apiClient.post<FlowValidationResult>(
-    `/realms/${realmName}/auth-flows/${id}/validate`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/${id}/validate`,
   );
   return data;
 }
@@ -161,7 +161,7 @@ export async function getFlowBindings(
   realmName: string,
 ): Promise<FlowBindings> {
   const { data } = await apiClient.get<FlowBindings>(
-    `/realms/${realmName}/auth-flows/bindings`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/bindings`,
   );
   return data;
 }
@@ -171,7 +171,7 @@ export async function updateFlowBindings(
   payload: UpdateFlowBindingsPayload,
 ): Promise<FlowBindings> {
   const { data } = await apiClient.put<FlowBindings>(
-    `/realms/${realmName}/auth-flows/bindings`,
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/bindings`,
     payload,
   );
   return data;

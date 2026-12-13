@@ -334,13 +334,27 @@ describe('OrganizationsService', () => {
   // ─── listMembers ─────────────────────────────────────────
 
   describe('listMembers', () => {
-    it('should return all members of an organization', async () => {
+    it('loads member profiles in one realm-scoped query and keeps orphan rows', async () => {
       prisma.organization.findUnique.mockResolvedValue(mockOrg);
-      prisma.organizationMember.findMany.mockResolvedValue([mockMember]);
+      const orphan = { ...mockMember, id: 'orphan', userId: 'deleted-user' };
+      const user = {
+        id: mockMember.userId,
+        username: 'alice',
+        email: 'alice@example.com',
+        firstName: 'Alice',
+        lastName: null,
+      };
+      prisma.organizationMember.findMany.mockResolvedValue([mockMember, orphan]);
+      prisma.user.findMany.mockResolvedValue([user]);
 
       const result = await service.listMembers(mockRealm, 'acme-corp');
 
-      expect(result).toEqual([mockMember]);
+      expect(result).toEqual([{ ...mockMember, user }, { ...orphan, user: null }]);
+      expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: { realmId: mockRealm.id, id: { in: [mockMember.userId, orphan.userId] } },
+        select: { id: true, username: true, email: true, firstName: true, lastName: true },
+      });
       expect(prisma.organizationMember.findMany).toHaveBeenCalledWith({
         where: { organizationId: 'org-1' },
         orderBy: { joinedAt: 'asc' },

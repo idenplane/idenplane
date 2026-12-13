@@ -422,7 +422,7 @@ curl -X PUT "http://localhost:3000/admin/realms/my-realm/identity-providers/corp
   }'
 ```
 
-Links between users and their source accounts are not imported. When a migrated user first signs in through a provider, Idenplane links the existing account only if the provider has `trustEmail` on and says the e-mail address is verified; otherwise the sign-in creates a **second** account. Turn `trustEmail` on for providers whose verified e-mail addresses you trust before users sign in through them. Sources of other types (GitHub, Google, Entra ID, ...) need to be created by hand; see [Identity Providers](/guides/authentication#identity-providers).
+Links between users and their source accounts are not imported. On first sign-in, Idenplane can link an existing account when the provider has `trustEmail` on, confirms it verified the email address, and exactly one local account has that address, ignoring case. The local email must already be verified or the account must have no sign-in credentials, in which case linking verifies the address. If sign-in is refused because the email address is in use, users can sign in to the existing account and link the provider from the [account console](../guides/account-console.mdx). Create providers of other types (GitHub, Google, Entra ID, ...) by hand. See [Identity Providers](../guides/authentication.mdx#identity-providers).
 
 ### 5. Update Applications: Issuer and Endpoints
 

@@ -93,14 +93,14 @@ export interface PolicyTestResult {
 
 export async function getPolicies(realmName: string): Promise<AuthPolicy[]> {
   const { data } = await apiClient.get<AuthPolicy[]>(
-    `/realms/${realmName}/policies`,
+    `/realms/${encodeURIComponent(realmName)}/policies`,
   );
   return data;
 }
 
 export async function getPolicy(realmName: string, id: string): Promise<AuthPolicy> {
   const { data } = await apiClient.get<AuthPolicy>(
-    `/realms/${realmName}/policies/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/policies/${id}`,
   );
   return data;
 }
@@ -110,7 +110,7 @@ export async function createPolicy(
   payload: PolicyInput,
 ): Promise<AuthPolicy> {
   const { data } = await apiClient.post<AuthPolicy>(
-    `/realms/${realmName}/policies`,
+    `/realms/${encodeURIComponent(realmName)}/policies`,
     payload,
   );
   return data;
@@ -122,14 +122,14 @@ export async function updatePolicy(
   payload: PolicyInput,
 ): Promise<AuthPolicy> {
   const { data } = await apiClient.put<AuthPolicy>(
-    `/realms/${realmName}/policies/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/policies/${id}`,
     payload,
   );
   return data;
 }
 
 export async function deletePolicy(realmName: string, id: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/policies/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/policies/${id}`);
 }
 
 export async function testPolicy(
@@ -138,7 +138,7 @@ export async function testPolicy(
   request: PolicyTestRequest,
 ): Promise<PolicyTestResult> {
   const { data } = await apiClient.post<PolicyTestResult>(
-    `/realms/${realmName}/policies/${id}/test`,
+    `/realms/${encodeURIComponent(realmName)}/policies/${id}/test`,
     request,
   );
   return data;
@@ -166,7 +166,7 @@ export async function decideForUser(
   payload: UserDecisionRequest,
 ): Promise<UserDecision> {
   const { data } = await apiClient.post<UserDecision>(
-    `/realms/${realmName}/policies/decide`,
+    `/realms/${encodeURIComponent(realmName)}/policies/decide`,
     payload,
   );
   return data;
