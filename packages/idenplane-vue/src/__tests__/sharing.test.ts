@@ -179,6 +179,31 @@ describe('createAuthGuard login route', () => {
 });
 
 describe('AuthProvider', () => {
+  it('uses session storage by default when it creates a client', () => {
+    vi.spyOn(IdenplaneClient.prototype, 'init').mockResolvedValue(false);
+    let provided: IdenplaneClient | undefined;
+    const Probe = defineComponent({
+      setup() {
+        provided = inject<IdenplaneClient>(IDENPLANE_KEY);
+        return () => null;
+      },
+    });
+    const wrapper = mount(AuthProvider, {
+      props: {
+        url: 'http://localhost:3000', realm: 'demo', clientId: 'demo-app',
+        redirectUri: 'http://localhost:5173/callback',
+      },
+      slots: { default: () => h(Probe) },
+    });
+    try {
+      provided!['storage'].set('access_token', 'fixture');
+      expect(sessionStorage.getItem('idenplane_access_token')).toBe('fixture');
+    } finally {
+      sessionStorage.removeItem('idenplane_access_token');
+      wrapper.unmount();
+    }
+  });
+
   const Child = defineComponent({
     setup() {
       const { isAuthenticated, isLoading } = useAuth();

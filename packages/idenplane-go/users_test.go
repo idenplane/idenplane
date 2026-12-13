@@ -21,6 +21,43 @@ func mockUsersServer(handlers map[string]func(w http.ResponseWriter, r *http.Req
 	}))
 }
 
+func TestAdminAPIKeyHeader(t *testing.T) {
+	server := mockUsersServer(map[string]func(http.ResponseWriter, *http.Request){
+		"GET /admin/realms/test-realm/users/user-123": func(w http.ResponseWriter, r *http.Request) {
+			if key := r.Header.Get("x-admin-api-key"); key != "iak_example" {
+				t.Errorf("x-admin-api-key = %q", key)
+			}
+			if auth := r.Header.Get("Authorization"); auth != "" {
+				t.Errorf("unexpected Authorization header: %q", auth)
+			}
+			json.NewEncoder(w).Encode(map[string]string{"id": "user-123", "username": "alice"})
+		},
+	})
+	defer server.Close()
+
+	client := NewClient(Config{ServerURL: server.URL, Realm: "test-realm", ClientID: "test-client", AdminAPIKey: "iak_example", AdminToken: "admin-jwt"})
+	if _, err := client.Users.Get(context.Background(), "user-123"); err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+}
+
+func TestAdminAPIKeyDoesNotFollowRedirect(t *testing.T) {
+	server := mockUsersServer(map[string]func(http.ResponseWriter, *http.Request){
+		"GET /admin/realms/test-realm/users/user-123": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/redirected", http.StatusTemporaryRedirect)
+		},
+		"GET /redirected": func(w http.ResponseWriter, r *http.Request) {
+			t.Error("unexpected redirect with an admin API key")
+		},
+	})
+	defer server.Close()
+
+	client := NewClient(Config{ServerURL: server.URL, Realm: "test-realm", ClientID: "test-client", AdminAPIKey: "iak_example"})
+	if _, err := client.Users.Get(context.Background(), "user-123"); err == nil {
+		t.Fatal("expected the redirect to fail")
+	}
+}
+
 // TestUserServiceCreate tests creating a new user
 func TestUserServiceCreate(t *testing.T) {
 	createdUserID := ""

@@ -6,8 +6,8 @@ import { pathSegment } from '../schemas.js';
 const GroupSchema = z.object({
   id: z.string(),
   name: z.string(),
-  description: z.string().optional(),
-  parentId: z.string().optional(),
+  description: z.string().nullable(),
+  parentId: z.string().nullable(),
 });
 
 /** A group, inferred from {@link GroupSchema}. */

@@ -269,6 +269,25 @@ describe('Protecting an API (e2e)', () => {
     );
   });
 
+  it('issues an audience array when the client requests two resources', async () => {
+    const inventory = 'https://inventory.example.com';
+    await createClient({ clientId: 'inventory-api', grantTypes: ['client_credentials'], resourceIdentifier: inventory });
+
+    const response = await request(app.getHttpServer())
+      .post(`${PROTOCOL}/token`)
+      .type('form')
+      .send({
+        grant_type: 'client_credentials',
+        client_id: 'third-party',
+        client_secret: secrets['third-party'],
+        resource: `${API} ${inventory}`,
+      })
+      .expect(200);
+    const { access_token } = response.body as { access_token: string };
+    expect(claims(access_token)['aud']).toEqual([API, inventory]);
+    expect((await introspectAs('inventory-api', access_token)).active).toBe(true);
+  });
+
   it('refuses an unknown resource with invalid_target', async () => {
     expect(
       await authorizeError({ resource: 'https://unknown.example.com' }),

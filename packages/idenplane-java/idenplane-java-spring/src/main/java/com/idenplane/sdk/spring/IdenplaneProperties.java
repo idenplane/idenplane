@@ -1,5 +1,6 @@
 package com.idenplane.sdk.spring;
 
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -26,6 +27,9 @@ public class IdenplaneProperties {
      */
     private String clientId;
 
+    /** Allowed access-token audiences, defaulting to client-id. */
+    private List<String> acceptedAudiences = List.of();
+
     /**
      * The client secret, for confidential clients. Public/native clients should omit this.
      */
@@ -45,6 +49,14 @@ public class IdenplaneProperties {
 
     public void setClientId(String clientId) {
         this.clientId = clientId;
+    }
+
+    public List<String> getAcceptedAudiences() {
+        return acceptedAudiences;
+    }
+
+    public void setAcceptedAudiences(List<String> acceptedAudiences) {
+        this.acceptedAudiences = List.copyOf(acceptedAudiences);
     }
 
     public String getClientSecret() {

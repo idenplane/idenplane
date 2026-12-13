@@ -50,6 +50,15 @@ describe('Scoped admin API keys (e2e)', () => {
   let everywhere: { id: string; key: string };
   let keyMaker: { id: string; key: string };
 
+  it('reports that a realm-scoped writer cannot create realms', async () => {
+    const realmWriter = await createKey({
+      name: `${PREFIX}realm-writer`, permissions: ['realms:write'], realms: [REALM_A],
+    });
+    const response = await as(realmWriter.key).get('/admin/auth/permissions').expect(200);
+    expect(response.body).toMatchObject({ allRealms: false, realms: [REALM_A] });
+    await as(realmWriter.key).post('/admin/realms', { name: `${PREFIX}unavailable` }).expect(403);
+  });
+
   beforeAll(async () => {
     ctx = await createTestApp();
     await cleanup();
