@@ -279,13 +279,15 @@ The Client Credentials grant is used for machine-to-machine communication where 
 
 ### Request
 
+Include the `roles` scope to get the service account’s `realm_access` and `resource_access` claims.
+
 ```bash
 curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials" \
   -d "client_id=my-service" \
   -d "client_secret=${CLIENT_SECRET}" \
-  -d "scope=read write"
+  -d "scope=read write roles"
 ```
 
 **Response:**
@@ -295,7 +297,7 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
   "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "expires_in": 300,
   "token_type": "Bearer",
-  "scope": "read write"
+  "scope": "read write roles"
 }
 ```
 
@@ -320,7 +322,7 @@ async function getServiceToken(): Promise<string> {
         grant_type: 'client_credentials',
         client_id: process.env.IDENPLANE_CLIENT_ID,
         client_secret: process.env.IDENPLANE_CLIENT_SECRET,
-        scope: 'read write',
+        scope: 'read write roles',
       }),
     }
   );

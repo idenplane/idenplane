@@ -228,6 +228,8 @@ client.getUserInfo();         // UserInfo | null — cached, no network call
 
 ## Roles and permissions
 
+Include `roles` in the client's `scopes`, for example `['openid', 'profile', 'email', 'roles']`. The access token includes `realm_access` and `resource_access` when the `roles` scope is granted.
+
 ```typescript
 client.hasRealmRole('admin');                  // boolean
 client.hasClientRole('my-app', 'editor');      // boolean

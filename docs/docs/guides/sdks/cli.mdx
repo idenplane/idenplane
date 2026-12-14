@@ -8,6 +8,10 @@ description: Manage realms, clients, users, roles, and groups on an Idenplane se
 
 `idenplane-cli` is the official command-line tool for administering an Idenplane server — realms, clients, users, roles, and groups — without touching the admin console or the raw REST API.
 
+## Before you start
+
+[Create a realm, a client, and a user](../first-app.mdx) to manage from the CLI. Connect to Idenplane at `http://localhost:3000` for a local install, and use the admin API key from that installation. The CLI uses the Admin API directly, so it has no app port or OAuth redirect settings of its own.
+
 ## Requirements
 
 | Requirement | Version |
@@ -22,47 +26,50 @@ description: Manage realms, clients, users, roles, and groups on an Idenplane se
 npm install -g idenplane-cli
 ```
 
-Installs a single `idenplane` binary.
+Installs a single `idenplane` binary. If npm reports `EACCES`, run `npm install -g --prefix "$HOME/.local" idenplane-cli` and add `$HOME/.local/bin` to your `PATH`.
 
 ---
 
 ## Authenticate
 
-```bash
-idenplane login --server https://auth.example.com
-```
-
-Prompts for username/password (or pass `--username`/`--password`), or authenticate with a static admin API key instead:
+For a fresh install, use the server's admin API key. With the key in your shell's `ADMIN_API_KEY` variable, run:
 
 ```bash
-idenplane login --server https://auth.example.com --api-key <admin-api-key>
+idenplane login --server http://localhost:3000 --api-key "$ADMIN_API_KEY"
 ```
 
-Credentials are saved to `~/.idenplane/config.json`, encrypted at rest (AES-256-GCM). Inspect or verify the saved config:
+With [admin MFA](../../security/admin-mfa.md) required (the default), enroll a second factor in the console before using password login for admin commands. Run `idenplane login --server http://localhost:3000` and follow the prompts, or pass `--username` and `--password` to supply those two values.
+
+`login` saves credentials to `~/.idenplane/config.json`, encrypted at rest (AES-256-GCM). `config show` displays the effective server URL and masked credentials, including environment-variable auth. `config validate` checks that the server accepts the effective credentials.
 
 ```bash
-idenplane config show       # server URL and masked credentials
-idenplane config validate   # checks the server is reachable and credentials are valid
-idenplane whoami            # current authenticated identity
-idenplane logout            # clear saved credentials
+idenplane config show --json
+idenplane config validate
+idenplane whoami --json
+idenplane logout
 ```
+
+`logout` clears saved credentials. Unset the environment variables to stop authenticating with them.
 
 ### Environment variables (CI / scripting)
 
-As an alternative to `idenplane login`, set a server URL together with either an API key or a bearer token — no config file is written:
+Set `IDENPLANE_SERVER_URL` and supply either `ADMIN_API_KEY` or `IDENPLANE_TOKEN` through your environment. `IDENPLANE_TOKEN` is the admin console session JWT. For API-based sign-in, use the `access_token` returned by [admin login](../../security/admin-mfa.md), after completing MFA when challenged. A complete environment pair takes precedence over the saved config. If both credentials are set, `ADMIN_API_KEY` wins.
 
 ```bash
-export IDENPLANE_SERVER_URL=https://auth.example.com
-export ADMIN_API_KEY=<admin-api-key>
-# — or —
-export IDENPLANE_TOKEN=<bearer-token>
+export IDENPLANE_SERVER_URL=http://localhost:3000
+idenplane config validate
+idenplane whoami --json
 ```
 
-Most `list`, `get`, `create` and `update` commands accept `--json` to print machine-readable output instead of a table; `--help` on a command shows whether it does.
+Prompts require a TTY. In scripts, supply all required values and pass `--password` to `user set-password` and to password-based `login`. Pass `--yes` to skip confirmation on `realm delete`, `client delete`, `user delete`, `role delete`, `group delete`, and `upgrade` (including `upgrade --rollback`). With the defaults, admin API keys are limited to 60 requests per minute per client IP (`ADMIN_API_KEY_RL_PER_MINUTE`).
+
+Most `list`, `get`, `create` and `update` commands accept `--json` for machine-readable output. Use `--help` to see the flags for a command.
 
 ---
 
 ## Command reference
+
+Username lookup for `user get` and `role assign`, group name and path lookup for group CRUD and `--parent`, and environment-aware `config show` and `config validate` describe the updated CLI.
 
 ### Realms
 
@@ -72,9 +79,9 @@ Most `list`, `get`, `create` and `update` commands accept `--json` to print mach
 | `realm create <name>` | Create a new realm |
 | `realm get <name>` | Get realm details |
 | `realm update <name>` | Update a realm |
-| `realm delete <name>` | Delete a realm |
-| `realm export <name>` | Export a realm to a JSON file |
-| `realm import <file>` | Import a realm from a JSON file |
+| `realm delete <name> [--yes]` | Delete a realm |
+| `realm export <name>` | Export to `<name>.json`. Use `-o/--output <file>` for another file, `--json` for stdout, `--include-users` for user data, and `--include-secrets` for client secrets |
+| `realm import <file> [--overwrite]` | Import an Idenplane realm export. The target name is `realm.name` in the JSON. Use `--overwrite` to replace an existing realm |
 
 ### Clients
 
@@ -86,19 +93,19 @@ Every `client`, `user`, `role` and `group` subcommand requires `--realm <realm>`
 | `client create <clientId>` | Create a client |
 | `client get <clientId>` | Get client details |
 | `client update <clientId>` | Update a client |
-| `client delete <clientId>` | Delete a client |
+| `client delete <clientId> [--yes]` | Delete a client |
 | `client rotate-secret <clientId>` | Rotate the client secret for a CONFIDENTIAL client |
 
 ### Users
 
 | Command | Description |
 |---|---|
-| `user list --realm <realm>` | List users in a realm |
+| `user list --realm <realm> [--search <query>]` | List users, optionally searching username, email, first name, or last name |
 | `user create <username>` | Create a user |
-| `user get <id>` | Get a user by ID |
+| `user get <user>` | Get a user by username or ID |
 | `user update <id>` | Update a user |
-| `user delete <id>` | Delete a user |
-| `user set-password <id>` | Set a user's password |
+| `user delete <id> [--yes]` | Delete a user |
+| `user set-password <id> [--password <password>]` | Set a user's password |
 | `user bulk-import` | Import users from a CSV or JSON file |
 
 Page through `user list` with `--first` (zero-based, default `0`) and `--max` (default `50`, up to `1000`).
@@ -125,24 +132,24 @@ idenplane user bulk-import --realm acme --file users.csv --dry-run
 | `role create <name>` | Create a realm role |
 | `role get <name>` | Get role details |
 | `role update <name>` | Update a realm role |
-| `role delete <name>` | Delete a realm role |
-| `role assign <userId> <roleName>` | Assign a realm role to a user |
+| `role delete <name> [--yes]` | Delete a realm role |
+| `role assign <user> <roleName>` | Assign a realm role to a user by username or ID |
 | `role unassign <userId> <roleName>` | Remove a realm role from a user (`role remove` is an alias) |
 
 ### Groups
 
 | Command | Description |
 |---|---|
-| `group list --realm <realm>` | List groups in a realm |
-| `group create <name>` | Create a group |
-| `group get <id>` | Get group details |
-| `group update <id>` | Update a group |
-| `group delete <id>` | Delete a group |
+| `group list --realm <realm> [--search <query>]` | List groups, optionally filtering by name |
+| `group create <name> [--parent <group>]` | Create a group, optionally under a parent |
+| `group get <group>` | Get group details |
+| `group update <group>` | Update a group |
+| `group delete <group> [--yes]` | Delete a group |
 | `group add-member <group> <user> --realm <realm>` | Add a user to a group |
 | `group remove-member <group> <user> --realm <realm>` | Remove a user from a group |
 | `group members <group> --realm <realm>` | List direct group members (supports `--json`) |
 
-Use a group name, ID, or full path such as `/Engineering/Backend`, and a username or user ID.
+For `<group>` and `--parent`, use a group name, ID, or full path such as `/Engineering/Backend`. For membership changes, `<user>` accepts a username or user ID. `user update`, `user delete`, `user set-password`, and `role unassign` (or `role remove`) take a user ID.
 
 ### Other commands
 
@@ -153,9 +160,12 @@ Use a group name, ID, or full path such as `/Engineering/Backend`, and a usernam
 | `migrate auth0` | Import from an Auth0 Management API export |
 | `migrate zitadel` | Import from a Zitadel export (`--file <path> --realm <name>`) |
 | `migrate authentik` | Import from Authentik REST API responses (`--file <path> --realm <name>`, optional `--add-memberships-to-existing-users`); see [Migrate from Authentik](../../migration/authentik.mdx) |
-| `upgrade` | Run pre-flight checks then apply database migrations |
+| `plugins hash [dir]` | Print the SHA-256 plugin manifest for `./plugins` or the given directory. Use `--npm` for npm plugins (default directory `./node_modules`) and `-w/--write` to write the manifest instead |
+| `upgrade [--dry-run] [--rollback] [--yes]` | Run pre-flight checks and apply migrations. Use `--dry-run` to preview, `--rollback` to run Prisma's `migrate resolve --rolled-back`, and `--yes` to skip prompts |
 | `upgrade:status` | View upgrade audit history |
 | `completion <shell>` | Output a shell completion script (bash, zsh, fish) |
+
+Use `--dry-run` with any `migrate` provider to preview the import without writing changes. The provider migration commands use credentials saved by `login`.
 
 Run `idenplane <command> --help` for the full option list of any command.
 

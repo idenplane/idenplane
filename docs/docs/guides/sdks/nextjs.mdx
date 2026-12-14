@@ -8,6 +8,18 @@ description: Integrate Idenplane authentication into your Next.js application us
 
 The Idenplane Next.js SDK provides seamless integration with Next.js applications, supporting both the App Router and Pages Router, route protection via middleware, and server-side authentication in Server Components and Route Handlers.
 
+## Before you start
+
+[Create a realm, a public client, and a user](../first-app.mdx) with a password. Use realm `my-realm` and client ID `my-app`. Enable `authorization_code` and `refresh_token` on the client and register these exact values.
+
+| Client setting | Value |
+|---|---|
+| Redirect URI | `http://localhost:3001/callback` |
+| Web origin | `http://localhost:3001` |
+| Post-logout redirect URI | `http://localhost:3001/` |
+
+For a new project, run `npx create-next-app@latest next-app` and choose TypeScript and App Router. Run the install command in your project directory. The paths below assume you chose to keep `app/` at the project root.
+
 ## Installation
 
 ```bash
@@ -27,7 +39,7 @@ Sign-in happens in the browser: `AuthProvider` runs the authorization code flow 
 | `withAuth`, `withAuthHandler` (`idenplane-nextjs/api`) | `Authorization: Bearer` header, sent by your browser code with `getToken()` |
 | `createAuthMiddleware` (`idenplane-nextjs/middleware`), `getServerAuth`, `getServerUser` (`idenplane-nextjs/server`) | the HttpOnly cookie `idenplane_access_token`, set by the `idenplane-nextjs/session` route handler and kept up to date by `syncSessionCookie` |
 
-Every server-side helper takes an `audience`: the client ID (or IDs) whose access tokens it accepts. The default access-token audience is the requesting client's ID. For tokens issued to an API resource, configure the helpers with that resource's audience. The helpers refuse ID tokens and access tokens without an accepted audience.
+The token-verifying helpers take an `audience`: the client ID (or IDs) whose access tokens it accepts. The default access-token audience is the requesting client's ID. For tokens issued to an API resource, configure the helpers with that resource's audience. The helpers refuse ID tokens and access tokens without an accepted audience.
 
 If the browser should never hold tokens at all, use the server-session (BFF) mode of the [Next.js quickstart](https://github.com/idenplane/idenplane/tree/dev/examples/nextjs-quickstart) instead: tokens stay in an encrypted server-side session and the browser only gets an opaque cookie.
 
@@ -35,21 +47,29 @@ If the browser should never hold tokens at all, use the server-session (BFF) mod
 
 ## Quick Start
 
-Register `http://localhost:3001/callback` as a redirect URI for the public Idenplane client. As in the shipped quickstart, use `sessionStorage` to restore browser auth after a reload in the same tab. Scripts on the application origin can access these tokens.
+Use `sessionStorage` to restore browser auth after a reload in the same tab. The SDK's default `memory` storage is cleared on reload, even if the server cookie is still present. Scripts on the application origin can access browser tokens.
 
-The HttpOnly cookie is shared across tabs. A fresh tab without browser tokens shows the signed-out client UI and leaves the existing cookie in place, so server-rendered pages can still recognize it. Signing in in that tab establishes its browser session. Explicit sign-out from a tab with a session clears the shared cookie, as does a rejected refresh of credentials held by that tab.
+The session cookie is shared across tabs. A fresh tab shows the signed-out browser UI until it signs in, and server-rendered pages can still recognize the cookie.
 
 ### 1. Create the client, sync the cookie, and wrap your app
 
 ```tsx
 // app/providers.tsx
 'use client';
-import { useEffect, useState, type ReactNode } from 'react';
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AuthProvider, IdenplaneClient, syncSessionCookie } from 'idenplane-nextjs';
 
+const SessionReady = createContext(false);
+
+export function useSessionReady() {
+  return useContext(SessionReady);
+}
+
 export function Providers({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const [sessionReady, setSessionReady] = useState(false);
   const [client] = useState(
     () =>
       new IdenplaneClient({
@@ -57,34 +77,44 @@ export function Providers({ children }: { children: ReactNode }) {
         realm: 'my-realm',
         clientId: 'my-app',
         redirectUri: 'http://localhost:3001/callback',
+        postLogoutRedirectUri: 'http://localhost:3001/',
+        scopes: ['openid', 'profile', 'email', 'roles'],
         storage: 'sessionStorage',
       }),
   );
 
   useEffect(() => syncSessionCookie(client, {
     onSynced(authenticated) {
-      if (authenticated && window.location.pathname === '/callback') {
-        // The server can read the cookie before rendering the dashboard.
-        window.location.replace('/dashboard');
-      } else if (!authenticated) {
-        router.refresh();
-      }
+      setSessionReady(authenticated);
+      if (!authenticated) router.refresh();
     },
   }), [client, router]);
 
-  return <AuthProvider client={client}>{children}</AuthProvider>;
+  return (
+    <AuthProvider client={client}>
+      <SessionReady.Provider value={sessionReady}>{children}</SessionReady.Provider>
+    </AuthProvider>
+  );
 }
 ```
 
+Wrap the contents of your root layout in `Providers`. Keep your existing metadata, font setup, and body classes if the scaffold added them. A minimal layout with the scaffold's global stylesheet looks like this.
+
 ```tsx
 // app/layout.tsx
+import type { ReactNode } from 'react';
+import './globals.css';
+import { NavBar } from './nav-bar';
 import { Providers } from './providers';
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html>
+    <html lang="en">
       <body>
-        <Providers>{children}</Providers>
+        <Providers>
+          <NavBar />
+          {children}
+        </Providers>
       </body>
     </html>
   );
@@ -106,61 +136,102 @@ export const { POST, DELETE } = createSessionCookieHandlers({
 
 `POST` verifies the access token (signature, issuer, audience, expiry and `typ: "Bearer"`) and sets `idenplane_access_token` as `HttpOnly; Secure; SameSite=Lax; Path=/`, expiring with the token. `DELETE` clears it. Both refuse cross-site requests (checked with `Sec-Fetch-Site` and `Origin`), so another site cannot plant its own token in a user's browser.
 
-### 3. Use auth state in client components
+### 3. Add the navigation, login, and callback
 
 ```tsx
+// app/nav-bar.tsx
 'use client';
+
+import Link from 'next/link';
 import { useAuth } from 'idenplane-nextjs';
 
 export function NavBar() {
-  const { isAuthenticated, user, login, logout, isLoading } = useAuth();
+  const { isAuthenticated, user, logout, isLoading } = useAuth();
 
-  if (isLoading) return <span>Loading...</span>;
-  if (!isAuthenticated) return <button onClick={() => login()}>Sign In</button>;
+  async function signOut() {
+    await fetch('/api/auth/session', { method: 'DELETE' });
+    await logout();
+  }
+
   return (
-    <div>
-      <span>{user?.name}</span>
-      <button onClick={logout}>Sign Out</button>
-    </div>
+    <nav>
+      <Link href="/">Home</Link>{' '}
+      <Link href="/dashboard" prefetch={false}>Dashboard</Link>{' '}
+      {isLoading ? (
+        <span>Loading...</span>
+      ) : isAuthenticated ? (
+        <>
+          <span>{user?.preferred_username}</span>{' '}
+          <button onClick={signOut}>Sign out</button>
+        </>
+      ) : (
+        <Link href="/login">Sign in</Link>
+      )}
+    </nav>
   );
 }
 ```
 
-### 4. Add the sign-in and callback routes
-
 ```tsx
 // app/login/page.tsx
 'use client';
+
 import { useAuth } from 'idenplane-nextjs';
 
 export default function LoginPage() {
   const { login, isLoading } = useAuth();
-  return <button disabled={isLoading} onClick={() => login()}>Sign in</button>;
+
+  async function signIn() {
+    const next = new URLSearchParams(window.location.search).get('next');
+    // Only accept dashboard paths from the guard.
+    if (next === '/dashboard' || next?.startsWith('/dashboard/')) {
+      sessionStorage.setItem('idenplane:next', next);
+    } else {
+      sessionStorage.removeItem('idenplane:next');
+    }
+    await login();
+  }
+
+  return <button disabled={isLoading} onClick={signIn}>Sign in with Idenplane</button>;
 }
 ```
 
 ```tsx
 // app/callback/page.tsx
 'use client';
+
+import { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from 'idenplane-nextjs';
+import { useSessionReady } from '../providers';
 
 export default function CallbackPage() {
+  const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
+  const sessionReady = useSessionReady();
+
+  useEffect(() => {
+    if (isLoading || !isAuthenticated || !sessionReady) return;
+    const next = sessionStorage.getItem('idenplane:next');
+    sessionStorage.removeItem('idenplane:next');
+    router.replace(next ?? '/');
+  }, [isLoading, isAuthenticated, sessionReady, router]);
 
   if (!isLoading && !isAuthenticated) return <Link href="/login">Try signing in again</Link>;
   return <p>Signing you in…</p>;
 }
 ```
 
-`AuthProvider` exchanges the code on `/callback`. The cookie sync redirects to the dashboard after the server stores the cookie. A browser startup that finds no session leaves the cookie in place.
+`AuthProvider` exchanges the code on `/callback`. The callback waits for that exchange and the session cookie write before navigating to the original page. The navigation clears the server cookie before starting sign-out, and Idenplane returns the browser to the registered post-logout URI.
 
-### 5. Redirect signed-out users with middleware
+### 4. Redirect signed-out users
+
+For Next.js 16 and later, save this file as `proxy.ts` next to `app/`. For Next.js 15, save the same file as `middleware.ts`. Both versions use the default export.
 
 ```typescript
-// middleware.ts
-import { NextResponse } from 'next/server';
-import type { NextRequest } from 'next/server';
+// proxy.ts (Next.js 16+) or middleware.ts (Next.js 15)
+import { NextResponse, type NextRequest } from 'next/server';
 import { createAuthMiddleware } from 'idenplane-nextjs/middleware';
 
 const authMiddleware = createAuthMiddleware({
@@ -171,34 +242,51 @@ const authMiddleware = createAuthMiddleware({
   loginPath: '/login',
 });
 
-export default function middleware(request: NextRequest) {
-  return authMiddleware(request as never, NextResponse as never);
+export default function authGuard(request: NextRequest) {
+  return authMiddleware(request, NextResponse);
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/dashboard/:path*'],
 };
 ```
 
-### 6. Server Components
+### 5. Add a protected Server Component
+
+Next.js 16 with `cacheComponents: true` requires a `Suspense` boundary around the component that reads `cookies()`. The same page works on Next.js 15.
 
 ```tsx
 // app/dashboard/page.tsx
+import { Suspense } from 'react';
 import { cookies } from 'next/headers';
-import { getServerUser } from 'idenplane-nextjs/server';
 import { redirect } from 'next/navigation';
+import { getServerUser } from 'idenplane-nextjs/server';
 
-export default async function DashboardPage() {
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<p>Loading dashboard…</p>}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+async function Dashboard() {
   const user = await getServerUser(await cookies(), {
     serverUrl: 'http://localhost:3000',
     realm: 'my-realm',
     audience: 'my-app',
   });
 
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?next=/dashboard');
 
-  return <h1>Hello, {user.name}!</h1>;
+  return <h1>Hello, {user.preferred_username}!</h1>;
 }
+```
+
+Start Next.js and open `http://localhost:3001/dashboard`.
+
+```bash
+npm run dev -- --port 3001
 ```
 
 ---
@@ -224,82 +312,8 @@ The `AuthProvider` wraps your Next.js application and provides authentication st
 | `onError` | `(error: Error) => void` | No | Called on authentication error |
 | `onTokenRefresh` | `(tokens: TokenResponse) => void` | No | Called after token refresh |
 
-*Either a `client` prop or all of `serverUrl`, `realm`, `clientId`, and `redirectUri` are required.
+*Either pass a pre-built `client`, as in the quickstart, or pass the inline props `serverUrl`, `realm`, `clientId`, and `redirectUri`. The inline provider maps `serverUrl` to the client's `url` and `scope` to `scopes`. Use a pre-built client to set `storage` or `postLogoutRedirectUri`.
 
-### With Inline Config
-
-```tsx
-// app/layout.tsx
-'use client';
-import { AuthProvider } from 'idenplane-nextjs';
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html>
-      <body>
-        <AuthProvider
-          serverUrl="http://localhost:3000"
-          realm="my-realm"
-          clientId="my-app"
-          redirectUri="http://localhost:3000/callback"
-          scope={['openid', 'profile', 'email', 'custom:scope']}
-          onReady={(authed) => console.log('Ready! Authenticated:', authed)}
-          onLogin={(tokens) => {
-            console.log('Access token:', tokens.access_token);
-          }}
-        >
-          {children}
-        </AuthProvider>
-      </body>
-    </html>
-  );
-}
-```
-
-### With Pre-built Client
-
-For more control over the client configuration:
-
-```tsx
-// app/providers.tsx
-'use client';
-import { IdenplaneClient } from 'idenplane-sdk';
-import { AuthProvider } from 'idenplane-nextjs';
-
-const client = new IdenplaneClient({
-  url: 'http://localhost:3000',
-  realm: 'my-realm',
-  clientId: 'my-app',
-  redirectUri: 'http://localhost:3000/callback',
-  refreshStrategy: 'rotation',
-  storage: 'sessionStorage',
-  refreshBuffer: 30,
-  autoRefresh: true,
-});
-
-export function AuthProviders({ children }: { children: React.ReactNode }) {
-  return (
-    <AuthProvider client={client}>
-      {children}
-    </AuthProvider>
-  );
-}
-```
-
-```tsx
-// app/layout.tsx
-import { AuthProviders } from './providers';
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html>
-      <body>
-        <AuthProviders>{children}</AuthProviders>
-      </body>
-    </html>
-  );
-}
-```
 
 ---
 
@@ -319,40 +333,12 @@ const {
 } = useAuth();
 ```
 
-### Example: Navigation Component
-
-```tsx
-'use client';
-import { useAuth } from 'idenplane-nextjs';
-
-export function Navigation() {
-  const { isAuthenticated, user, login, logout, isLoading } = useAuth();
-
-  if (isLoading) {
-    return <nav className="nav-loading">Loading...</nav>;
-  }
-
-  return (
-    <nav>
-      <a href="/">Home</a>
-      <a href="/dashboard">Dashboard</a>
-
-      {isAuthenticated ? (
-        <>
-          <span className="user-name">{user?.name}</span>
-          <button onClick={() => logout()}>Sign Out</button>
-        </>
-      ) : (
-        <button onClick={() => login()}>Sign In</button>
-      )}
-    </nav>
-  );
-}
-```
+See `app/nav-bar.tsx` in the quickstart for a navigation component that uses `Link` for in-app navigation.
 
 ### Example: Login with Custom Options
 
 ```tsx
+// app/sign-in-button.tsx
 'use client';
 import { useAuth } from 'idenplane-nextjs';
 
@@ -361,7 +347,7 @@ export function SignInButton() {
 
   const handleLogin = async () => {
     try {
-      await login({ scope: ['openid', 'profile', 'email', 'custom:scope'] });
+      await login({ scope: ['openid', 'profile', 'email', 'roles'], prompt: 'login' });
     } catch (error) {
       console.error('Login failed:', error);
     }
@@ -380,13 +366,12 @@ export function SignInButton() {
 `login()` takes `uiLocales` (`ui_locales`), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` (`idenplane-sdk` 2.1.0+), typed as `LoginOptions`:
 
 ```tsx
+// app/localized-sign-in.tsx
 'use client';
 import { useAuth, type LoginOptions } from 'idenplane-nextjs';
-import { useLocale } from 'next-intl'; // or your i18n library
 
-export function LocalizedSignIn() {
+export function LocalizedSignIn({ locale }: { locale: string }) {
   const { login } = useAuth();
-  const locale = useLocale();
   const options: LoginOptions = { uiLocales: locale };
   return <button onClick={() => login(options)}>Sign In</button>; // ui_locales=<locale>
 }
@@ -397,6 +382,7 @@ export function LocalizedSignIn() {
 ### Example: Accessing the Token
 
 ```tsx
+// app/token-display.tsx
 'use client';
 import { useAuth } from 'idenplane-nextjs';
 
@@ -440,7 +426,7 @@ Browsers cap a cookie at about 4 KB. Keep access tokens below that (very long ro
 
 ## Middleware (Route Protection)
 
-`createAuthMiddleware` redirects signed-out users away from protected paths, at the edge. It reads the access token from the `Authorization` header or the session cookie and checks that it is an unexpired JWT. It does **not** verify the signature (that needs the JWKS, which Edge middleware avoids fetching on every request), so treat it as a redirect, not as the security boundary: verify the token where you use it, with `getServerUser` / `getServerAuth` or `withAuth` / `withAuthHandler`.
+`createAuthMiddleware` redirects signed-out users away from protected paths in Next.js Proxy or Middleware. It reads the access token from the `Authorization` header or the session cookie and checks that it is an unexpired JWT. It does **not** verify the signature, so treat it as a redirect, not as the security boundary: verify the token where you use it, with `getServerUser` / `getServerAuth` or `withAuth` / `withAuthHandler`.
 
 ### Middleware Configuration Options
 
@@ -468,10 +454,19 @@ In Next.js 15 and later `cookies()` returns a Promise, so pass `await cookies()`
 
 ```tsx
 // app/profile/page.tsx
+import { Suspense } from 'react';
 import { cookies } from 'next/headers';
 import { getServerAuth } from 'idenplane-nextjs/server';
 
-export default async function ProfilePage() {
+export default function ProfilePage() {
+  return (
+    <Suspense fallback={<p>Loading…</p>}>
+      <Profile />
+    </Suspense>
+  );
+}
+
+async function Profile() {
   const session = await getServerAuth(await cookies(), {
     serverUrl: 'http://localhost:3000',
     realm: 'my-realm',
@@ -495,13 +490,24 @@ export default async function ProfilePage() {
 
 ### Server Component with Role Checking
 
+Request the `roles` scope, as in the quickstart, so the access token includes `realm_access` and `resource_access`. [Assign the `admin` realm role](../authorization.mdx#assigning-roles-to-users) to the test user.
+
 ```tsx
 // app/admin/page.tsx
+import { Suspense } from 'react';
 import { cookies } from 'next/headers';
 import { getServerUser } from 'idenplane-nextjs/server';
 import { redirect } from 'next/navigation';
 
-export default async function AdminPage() {
+export default function AdminPage() {
+  return (
+    <Suspense fallback={<p>Loading…</p>}>
+      <AdminPanel />
+    </Suspense>
+  );
+}
+
+async function AdminPanel() {
   const user = await getServerUser(await cookies(), {
     serverUrl: 'http://localhost:3000',
     realm: 'my-realm',
@@ -522,7 +528,7 @@ export default async function AdminPage() {
 
 ## API Routes (Pages Router)
 
-`withAuth` reads the access token from the `Authorization: Bearer` header, verifies it, and answers `401` (missing or invalid token) or `403` (missing `requiredRoles`):
+`withAuth` reads the access token from the `Authorization: Bearer` header, verifies it, and answers `401` (missing or invalid token) or `403` (missing `requiredRoles`). Request the `roles` scope to include realm and client role claims.
 
 ```typescript
 // pages/api/profile.ts
@@ -546,6 +552,8 @@ export default withAuth(
 
 ## Route Handlers (App Router)
 
+Use this handler for `/api/profile` in an App Router project. The `PUT` example requires the `editor` realm role and the `roles` scope in the token request.
+
 ```typescript
 // app/api/profile/route.ts
 import { withAuthHandler } from 'idenplane-nextjs/api';
@@ -558,21 +566,33 @@ export const GET = withAuthHandler(auth, (_req, user) =>
 
 export const PUT = withAuthHandler(
   { ...auth, requiredRoles: ['editor'] },
-  async (req, user) => {
-    const body = await req.json();
-    // Update the profile of user.sub here
-    return Response.json({ success: true });
-  },
+  (_req, user) => Response.json({ userId: user.sub }),
 );
 ```
 
 Call them from the browser with the access token:
 
-```typescript
-const { getToken } = useAuth();
-const res = await fetch('/api/profile', {
-  headers: { Authorization: `Bearer ${getToken()}` },
-});
+```tsx
+// app/profile-button.tsx
+'use client';
+
+import { useAuth } from 'idenplane-nextjs';
+
+export function ProfileButton() {
+  const { getToken, isAuthenticated } = useAuth();
+
+  async function loadProfile() {
+    const token = getToken();
+    if (!token) return;
+    const response = await fetch('/api/profile', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error(`Profile request failed: ${response.status}`);
+    console.log(await response.json());
+  }
+
+  return <button onClick={loadProfile} disabled={!isAuthenticated}>Load profile</button>;
+}
 ```
 
 ---
@@ -601,7 +621,7 @@ const res = await fetch('/api/profile', {
 
 | Export | Description |
 |--------|-------------|
-| `createAuthMiddleware(config)` | Creates the Edge middleware function |
+| `createAuthMiddleware(config)` | Creates the redirect guard for Proxy or Middleware |
 
 ```typescript
 interface AuthMiddlewareConfig {
