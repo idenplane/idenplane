@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Command } from 'commander';
-import { registerMigrateCommand, type MigrateDeps } from '../src/commands/migrate.js';
-import type { CliConfig, MigrationReport } from '../src/types.js';
+import { registerMigrateCommand } from '../src/commands/migrate.js';
+import type { MigrationReport } from '../src/types.js';
 
-const CONFIG: CliConfig = { serverUrl: 'http://idenplane.test', apiKey: 'example-admin-key' } as CliConfig;
+const SERVER_URL = 'http://idenplane.test';
 
 const REPORT: MigrationReport = {
   source: 'authentik',
@@ -29,18 +29,22 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function run(args: string[]) {
-  const calls: { config: CliConfig; path: string; body: any }[] = [];
-  const deps: MigrateDeps = {
-    loadConfig: () => CONFIG,
-    post: async (config, path, body) => {
-      calls.push({ config, path, body });
-      return REPORT;
-    },
+async function run(args: string[], credential: 'ADMIN_API_KEY' | 'IDENPLANE_TOKEN' = 'ADMIN_API_KEY') {
+  const keys = ['IDENPLANE_SERVER_URL', 'ADMIN_API_KEY', 'IDENPLANE_TOKEN', 'AUTHME_TOKEN'];
+  const previous = keys.map((key) => process.env[key]);
+  for (const key of keys) delete process.env[key];
+  process.env.IDENPLANE_SERVER_URL = SERVER_URL;
+  process.env[credential] = 'example-credential';
+
+  const calls: { url: URL; init: RequestInit; body: Record<string, unknown> }[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ url: new URL(String(input)), init, body: JSON.parse(String(init.body)) });
+    return new Response(JSON.stringify(REPORT));
   };
   const program = new Command();
   program.exitOverride();
-  registerMigrateCommand(program, deps);
+  registerMigrateCommand(program);
 
   const out: string[] = [];
   const originalLog = console.log;
@@ -51,6 +55,11 @@ async function run(args: string[]) {
     await program.parseAsync(['node', 'idenplane', ...args]);
   } finally {
     console.log = originalLog;
+    globalThis.fetch = originalFetch;
+    keys.forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key];
+      else process.env[key] = previous[i];
+    });
   }
   return { calls, out: out.join('\n') };
 }
@@ -66,8 +75,7 @@ test('migrate authentik posts the file to /admin/migration/authentik', async () 
   const { calls, out } = await run(['migrate', 'authentik', '--file', file, '--realm', 'my-realm', '--dry-run']);
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, '/admin/migration/authentik');
-  assert.equal(calls[0].config, CONFIG);
+  assert.equal(calls[0].url.pathname, '/admin/migration/authentik');
   assert.deepEqual(calls[0].body, { data, dryRun: true, targetRealm: 'my-realm', addMembershipsToExistingUsers: false });
   assert.match(out, /Importing Authentik data into realm 'my-realm' \(dry run\)/);
   assert.match(out, /Migration Report \(authentik\)/);
@@ -106,7 +114,28 @@ test('the other importers still post to their own endpoints', async () => {
   writeFileSync(file, JSON.stringify({ realm: 'kc' }));
   for (const source of ['keycloak', 'auth0', 'zitadel']) {
     const { calls } = await run(['migrate', source, '--file', file, '--realm', 'r']);
-    assert.equal(calls[0].path, `/admin/migration/${source}`);
+    assert.equal(calls[0].url.pathname, `/admin/migration/${source}`);
     assert.deepEqual(calls[0].body, { data: { realm: 'kc' }, dryRun: false, targetRealm: 'r' });
+  }
+});
+
+test('all migrate subcommands send environment API keys or bearer tokens', async () => {
+  const file = join(dir, 'export.json');
+  writeFileSync(file, '{}');
+  for (const source of ['keycloak', 'auth0', 'zitadel', 'authentik']) {
+    for (const credential of ['ADMIN_API_KEY', 'IDENPLANE_TOKEN'] as const) {
+      const { calls } = await run(['migrate', source, '--file', file, '--realm', 'demo'], credential);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url.href, `${SERVER_URL}/admin/migration/${source}`);
+      assert.equal(calls[0].init.method, 'POST');
+      const headers = new Headers(calls[0].init.headers);
+      if (credential === 'ADMIN_API_KEY') {
+        assert.equal(headers.get('x-admin-api-key'), 'example-credential');
+        assert.equal(headers.get('Authorization'), null);
+      } else {
+        assert.equal(headers.get('Authorization'), 'Bearer example-credential');
+        assert.equal(headers.get('x-admin-api-key'), null);
+      }
+    }
   }
 });

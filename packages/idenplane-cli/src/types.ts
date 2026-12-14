@@ -9,6 +9,13 @@ export interface LoginResponse {
   access_token: string;
   token_type: string;
   expires_in: number;
+  mfa_enrolment_required?: boolean;
+}
+
+export interface AdminIdentity {
+  kind?: 'user' | 'api-key';
+  username?: string | null;
+  mfa?: { required: boolean; verified: boolean; enrolled?: boolean } | null;
 }
 
 export interface UserListResponse {

@@ -2,7 +2,12 @@ import { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'fs';
 import { HttpClient } from '../http.js';
 import { printResult, success } from '../output.js';
-import { confirm } from '../prompt.js';
+import { confirmDelete } from '../prompt.js';
+import type { RealmResponse } from '../types.js';
+
+function realmSummary({ name, displayName, enabled }: RealmResponse) {
+  return { name, displayName, enabled };
+}
 
 /**
  * Registers `idenplane realm list|create|get|update|delete|export|import`
@@ -18,8 +23,8 @@ export function registerRealmCommands(program: Command): void {
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
       const client = new HttpClient();
-      const realms = await client.get('/admin/realms');
-      printResult(realms, opts);
+      const realms = await client.get<RealmResponse[]>('/admin/realms');
+      printResult(opts.json ? realms : realms.map(realmSummary), opts);
     });
 
   realm
@@ -33,8 +38,8 @@ export function registerRealmCommands(program: Command): void {
       const body: Record<string, unknown> = { name };
       if (opts.displayName) body.displayName = opts.displayName;
       if (opts.disabled) body.enabled = false;
-      const result = await client.post('/admin/realms', body);
-      printResult(result, opts);
+      const result = await client.post<RealmResponse>('/admin/realms', body);
+      printResult(opts.json ? result : [realmSummary(result)], opts);
     });
 
   realm
@@ -43,8 +48,8 @@ export function registerRealmCommands(program: Command): void {
     .option('--json', 'Output as JSON')
     .action(async (name: string, opts) => {
       const client = new HttpClient();
-      const result = await client.get(`/admin/realms/${name}`);
-      printResult(result, opts);
+      const result = await client.get<RealmResponse>(`/admin/realms/${name}`);
+      printResult(opts.json ? result : [realmSummary(result)], opts);
     });
 
   realm
@@ -70,7 +75,7 @@ export function registerRealmCommands(program: Command): void {
     .option('--yes', 'Skip confirmation prompt')
     .action(async (name: string, opts) => {
       if (!opts.yes) {
-        const ok = await confirm(`Delete realm "${name}"? This cannot be undone.`);
+        const ok = await confirmDelete(`Delete realm "${name}"? This cannot be undone.`);
         if (!ok) {
           console.log('Aborted.');
           return;

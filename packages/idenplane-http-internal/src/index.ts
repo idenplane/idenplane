@@ -18,6 +18,7 @@ export interface RawResponse {
   status: number;
   statusText: string;
   ok: boolean;
+  headers: Headers;
   /** Parsed JSON body, or `null` for a 204 response or an unparseable body. */
   json: Record<string, unknown> | null;
 }
@@ -34,12 +35,10 @@ export async function rawRequest(options: RequestOptions): Promise<RawResponse> 
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
-  if (res.status === 204) {
-    return { status: res.status, statusText: res.statusText, ok: res.ok, json: null };
-  }
-
-  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  return { status: res.status, statusText: res.statusText, ok: res.ok, json };
+  const json = res.status === 204
+    ? null
+    : (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  return { status: res.status, statusText: res.statusText, ok: res.ok, headers: res.headers, json };
 }
 
 /**
