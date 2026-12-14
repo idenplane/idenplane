@@ -93,6 +93,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **The Compose installation guide reflects the default API docs setting.** Swagger UI is off in the supplied production-mode install. The guide links to the published API reference.
+- **The development quickstart starts PostgreSQL with the development Compose file.** The command works without generating credentials for the production-mode services.
 - **Password reset through the Go SDK now works.** The server previously refused requests with HTTP 400 because the SDK sent the wrong JSON fields.
 - **Password reset through the Python SDK now works.** The server previously refused requests with HTTP 400 because the SDK sent the wrong JSON fields.
 - **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the hosted setup page. Admin console enrolment keeps its existing confirmation window.

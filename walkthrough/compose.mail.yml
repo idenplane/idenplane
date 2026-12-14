@@ -1,0 +1,10 @@
+services:
+  mail:
+    # Same pinned runtime as the server Dockerfile.
+    image: node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
+    user: node
+    command: ["node", "/mail-catcher.cjs"]
+    volumes:
+      - ./walkthrough/mail-catcher.cjs:/mail-catcher.cjs:ro
+    ports:
+      - "127.0.0.1:8025:8025"
