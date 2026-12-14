@@ -2,6 +2,8 @@
 
 First-party MCP (Model Context Protocol) server for [Idenplane](https://idenplane.com) — manage identity in natural language from Claude Desktop, Claude Code, or Cursor.
 
+Use `idenplane-mcp` 0.2.0 with Idenplane 1.x. Temporary passwords, listing role members, and named audit actors require the corresponding admin API support on the Idenplane server.
+
 ## Use a scoped admin API key
 
 **Do not give an AI agent the server's `ADMIN_API_KEY`**: it can do everything, in every realm. Since Idenplane 0.24.0 a super-admin creates a [scoped admin API key](https://docs.idenplane.com/security/scoped-admin-api-keys) in the admin console (**Admin API Keys**), limited to some permissions and realms, with an optional expiry and address allow-list:
@@ -12,40 +14,62 @@ First-party MCP (Model Context Protocol) server for [Idenplane](https://idenplan
 
 At start-up the server reads the key's own permissions (`GET /admin/auth/permissions`) and **offers only the tools the key allows**: the others are not in `tools/list`. `IDENPLANE_MCP_READ_ONLY=true` keeps to the read tools whatever the key holds. Idenplane still checks every call, by permission and by realm; a call to a realm outside the key's scope fails with `403`.
 
-If the key is refused (`401`/`403`) or the server cannot be reached, the MCP server does not start. Against a server older than 0.24.0 (no `/admin/auth/permissions`), it offers every tool, as before.
+If the key is refused (`401`/`403`) or the server cannot be reached, the MCP server does not start. Against a server older than 0.24.0 (no `/admin/auth/permissions`), it assumes a full-access key and still applies `IDENPLANE_MCP_READ_ONLY`.
 
 ## Tools
 
-A write permission includes the read of the same resource.
+A write permission includes the read of the same resource. All tools declare a title and MCP hints for read-only, destructive, idempotent, and open-world behavior. Clients can use the destructive hint to ask for confirmation before a call.
 
 ### Read tools
 | Tool | Description | Needs |
 |---|---|---|
-| `list_realms` | List the realms the key may access | any key |
-| `get_realm` | Get realm details | `realms:read` |
+| `list_realms` | List `id`, `name`, `displayName` and `enabled` for realms the key may access | any key |
+| `get_realm` | Get the full realm configuration | `realms:read` |
 | `list_clients` | List OAuth2/OIDC clients in a realm | `clients:read` |
+| `get_client` | Get client configuration by client identifier or UUID | `clients:read` |
 | `list_users` | List users with search and pagination | `users:read` |
-| `get_user` | Get a user by ID | `users:read` |
+| `get_user` | Get a user by ID, including whether a password change is required | `users:read` |
+| `get_user_roles` | Get directly assigned realm roles and effective realm and client roles | `users:read` |
+| `list_user_groups` | List a user's direct group memberships | `users:read` |
 | `list_roles` | List realm roles | `roles:read` |
+| `list_role_members` | List direct holders of a realm role with `first` and `max` | `roles:read` |
 | `list_groups` | List groups in a realm | `groups:read` |
 | `get_group` | Get a group by ID | `groups:read` |
+| `list_group_members` | List direct group members with `first` and `max` | `groups:read` |
 | `list_active_sessions` | List active sessions (realm-wide or per user) | `sessions:read` |
-| `query_audit_events` | Query login and admin audit events with filters | `events:read` |
+| `query_audit_events` | Query login and admin audit events with filters, including `actorName` on admin events when available | `events:read` |
 
 ### Write / destructive tools
 | Tool | Description | Needs |
 |---|---|---|
 | `create_realm` | **[WRITE]** Create a new realm | `realms:write` and a key for all realms |
-| `create_client` | **[WRITE]** Register a new OAuth2/OIDC client | `clients:write` |
-| `create_user` | **[WRITE]** Create a user | `users:write` |
-| `set_user_roles` | **[WRITE]** Replace all realm roles for a user | `users:write` |
+| `create_client` | **[WRITE]** Register a client with redirect URIs, web origins and post-logout redirect URIs | `clients:write` |
+| `update_client` | **[WRITE]** Update only the supplied client settings | `clients:write` |
+| `delete_client` | **[DESTRUCTIVE]** Delete a client | `clients:write` |
+| `create_user` | **[WRITE]** Create a user, optionally with a temporary password | `users:write` |
+| `update_user` | **[DESTRUCTIVE]** Update only the supplied user fields. Disabling an account revokes its sessions. | `users:write` |
+| `delete_user` | **[DESTRUCTIVE]** Delete a user | `users:write` |
+| `set_user_password` | **[DESTRUCTIVE]** Reset a user's password and revoke their sessions | `users:write` |
+| `set_user_roles` | **[DESTRUCTIVE]** Replace all realm roles for a user | `users:write` |
 | `assign_role` | **[WRITE]** Add roles to a user (additive) | `users:write` |
+| `remove_user_roles` | **[DESTRUCTIVE]** Remove selected directly assigned realm roles from a user | `users:write` |
 | `create_group` | **[WRITE]** Create a group | `groups:write` |
 | `update_group` | **[WRITE]** Update a group | `groups:write` |
 | `delete_group` | **[DESTRUCTIVE]** Delete a group | `groups:write` |
 | `add_group_member` | **[WRITE]** Add a user to a group | `users:write` |
-| `remove_group_member` | **[WRITE]** Remove a user from a group | `users:write` |
+| `remove_group_member` | **[DESTRUCTIVE]** Remove a user from a group | `users:write` |
 | `revoke_session` | **[DESTRUCTIVE]** Terminate an active session | `sessions:write` |
+| `revoke_user_sessions` | **[DESTRUCTIVE]** Revoke all sessions for a user in one request. The API confirms success without a session count. | `sessions:write` |
+
+### Passwords and client secrets
+
+`set_user_password` defaults to `temporary: true`. `create_user` uses the same default when it receives a password. Prefer temporary passwords so users have to change them at their next sign-in. Share a temporary password only as needed through a secure channel, and keep it out of chat replies and logs.
+
+Client secrets must stay out of the model's context. MCP offers no tool to retrieve or regenerate them, and `create_client` strips the one-time secret from its response. Use the admin console to manage confidential client credentials.
+
+### Rate limit
+
+The admin API key limit is 60 requests per minute. On HTTP `429`, the MCP server retries up to three times, waiting `Retry-After` seconds between attempts (two seconds if the header is missing or invalid). If the next wait would bring the total wait over 30 seconds, or the retries run out, the tool asks the caller to slow down. Other HTTP errors are returned immediately.
 
 ## Configuration
 
@@ -139,4 +163,4 @@ IDENPLANE_ADMIN_TOKEN=dev-admin-key \
 npm test
 ```
 
-The tests create a temporary realm, register a client and user, then verify audit events are recorded — and clean up the test realm afterward.
+The tests create a temporary realm to exercise client settings, user lifecycle, group and role membership, session revocation and audit events. They remove the test realm afterward.

@@ -23,3 +23,16 @@ const PATH_SEGMENT_MESSAGE = 'must contain only letters, numbers, underscores, a
 export function pathSegment(description: string): z.ZodString {
   return z.string().min(1).regex(PATH_SEGMENT_PATTERN, PATH_SEGMENT_MESSAGE).describe(description);
 }
+
+/** For server-defined names that are passed to encodeURIComponent before building the URL. */
+export function resourceName(description: string) {
+  return z.string().min(1).refine(
+    (name) => name !== '.' && name !== '..',
+    'must not be a URL dot segment',
+  ).describe(description);
+}
+
+export const memberPage = {
+  first: z.number().int().nonnegative().default(0).describe('Number of results to skip (default: 0)'),
+  max: z.number().int().positive().max(1000).default(50).describe('Max results to return (default: 50, up to 1000)'),
+};

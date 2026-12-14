@@ -163,3 +163,5 @@ The [Idenplane MCP server](https://www.npmjs.com/package/idenplane-mcp) (`packag
 2. Set it as `IDENPLANE_ADMIN_TOKEN`.
 
 At start-up the MCP server reads the key's permissions (`GET /admin/auth/permissions`) and offers only the tools they allow: a tool the key lacks a permission for is not in `tools/list`. `IDENPLANE_MCP_READ_ONLY=true` keeps to the read tools whatever the key holds. The server still checks every call, by permission and by realm: hiding a tool is for the agent's sake, not the enforcement. See the package README for the permission each tool needs.
+
+`idenplane-mcp` 0.2.0 adds user updates, temporary password resets, group and role membership lookups, bulk session revocation and client configuration. Tools supply MCP annotations so clients can identify read-only calls and ask for confirmation on destructive calls. Client secrets stay out of tool results. When the admin API returns `429`, the MCP server uses `Retry-After` to retry up to three times within a 30-second wait budget.

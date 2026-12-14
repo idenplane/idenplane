@@ -21,6 +21,7 @@ const AdminEventSchema = z.object({
   createdAt: z.string(),
   realmId: z.string(),
   adminUserId: z.string(),
+  actorName: z.string().nullable().optional(),
   operationType: z.string(),
   resourceType: z.string(),
   resourcePath: z.string(),
@@ -48,6 +49,7 @@ export function registerAuditTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('events:read').registerTool(
     'query_audit_events',
     {
+      annotations: { title: 'Query audit events', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Query audit/event logs for a realm. Supports filtering by user, event type, and time window. Returns both user-facing login events and admin operation events.',
       inputSchema: {

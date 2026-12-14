@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
 import type { ToolGate } from '../access.js';
-import { pathSegment } from '../schemas.js';
+import { memberPage, pathSegment } from '../schemas.js';
+import type { User } from './users.js';
 
 const GroupSchema = z.object({
   id: z.string(),
@@ -19,16 +20,18 @@ export type Group = z.infer<typeof GroupSchema>;
  *
  * - `list_groups` (read-only) — List all groups defined in a realm.
  * - `get_group` (read-only) — Get full details for a specific group by ID.
+ * - `list_group_members` (read-only) — List direct members of a group with pagination.
  * - `create_group` (`[WRITE]`) — Create a new group, optionally nested under a parent group.
  * - `update_group` (`[WRITE]`) — Update a group's mutable fields; omitted fields are left as-is.
- * - `delete_group` (`[WRITE]`) — Delete a group. Cannot be undone.
+ * - `delete_group` (`[DESTRUCTIVE]`) — Delete a group. Cannot be undone.
  * - `add_group_member` (`[WRITE]`) — Add a user to a group.
- * - `remove_group_member` (`[WRITE]`) — Remove a user from a group.
+ * - `remove_group_member` (`[DESTRUCTIVE]`) — Remove a user from a group.
  */
 export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): void {
   gate.needs('groups:read').registerTool(
     'list_groups',
     {
+      annotations: { title: 'List groups', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: 'List all groups defined in a realm.',
       inputSchema: {
         realmName: pathSegment('Realm to list groups from'),
@@ -45,6 +48,7 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('groups:read').registerTool(
     'get_group',
     {
+      annotations: { title: 'Get group', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: 'Get full details for a specific group by its ID.',
       inputSchema: {
         realmName: pathSegment('Realm the group belongs to'),
@@ -59,9 +63,32 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
     },
   );
 
+  gate.needs('groups:read').registerTool(
+    'list_group_members',
+    {
+      annotations: { title: 'List group members', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: 'List direct members of a group, with pagination.',
+      inputSchema: {
+        realmName: pathSegment('Realm the group belongs to'),
+        groupId: pathSegment('Group ID (UUID)'),
+        ...memberPage,
+      },
+    },
+    async ({ realmName, groupId, first, max }) => {
+      const members = await client.get<User[]>(
+        `/admin/realms/${realmName}/groups/${groupId}/members`,
+        { first: String(first), max: String(max) },
+      );
+      return {
+        content: [{ type: 'text', text: JSON.stringify(members, null, 2) }],
+      };
+    },
+  );
+
   gate.needs('groups:write').registerTool(
     'create_group',
     {
+      annotations: { title: 'Create group', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
         '[WRITE] Create a new group in a realm. Name is required. Pass parentId to nest the group under an existing group.',
       inputSchema: {
@@ -85,6 +112,7 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('groups:write').registerTool(
     'update_group',
     {
+      annotations: { title: 'Update group', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         '[WRITE] Update a group. Only the provided fields are changed; omitted fields are left as-is.',
       inputSchema: {
@@ -113,7 +141,8 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('groups:write').registerTool(
     'delete_group',
     {
-      description: '[WRITE] Delete a group from a realm. This cannot be undone.',
+      annotations: { title: 'Delete group', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: '[DESTRUCTIVE] Delete a group from a realm. This cannot be undone.',
       inputSchema: {
         realmName: pathSegment('Realm the group belongs to'),
         groupId: pathSegment('Group ID (UUID) to delete'),
@@ -130,6 +159,7 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('users:write').registerTool(
     'add_group_member',
     {
+      annotations: { title: 'Add group member', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: '[WRITE] Add a user to a group.',
       inputSchema: {
         realmName: pathSegment('Realm the user and group belong to'),
@@ -148,7 +178,8 @@ export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('users:write').registerTool(
     'remove_group_member',
     {
-      description: '[WRITE] Remove a user from a group.',
+      annotations: { title: 'Remove group member', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: '[DESTRUCTIVE] Remove a user from a group.',
       inputSchema: {
         realmName: pathSegment('Realm the user and group belong to'),
         userId: pathSegment('User ID (UUID) to remove'),
