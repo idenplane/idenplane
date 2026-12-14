@@ -210,7 +210,8 @@ test('SimpleSAMLphp imports metadata, signs in, reuses the IdP session and signs
     const [sent, returned] = await Promise.all([
       page.waitForRequest((request) => endpoint(request) === samlProtocol && fields(request).has('SAMLRequest')),
       page.waitForRequest((request) => endpoint(request) === sloUrl && fields(request).has('SAMLResponse')),
-      page.getByRole('link', { name: /^(log|sign)\s*out$/i }).click(),
+      // The test page's SAML logout, not the admin menu's "Log out".
+      page.getByRole('link', { name: 'Logout', exact: true }).click(),
     ]);
     const logout = await messageDetails(page, samlXml(sent, 'SAMLRequest'));
     expect(logout.type, 'SimpleSAMLphp starts Single Logout with a LogoutRequest').toBe('LogoutRequest');
