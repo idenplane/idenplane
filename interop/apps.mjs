@@ -22,9 +22,9 @@ function application(name, port, callback, signedOut) {
 }
 
 export const apps = {
-  gitea: application('gitea', 3001, '/user/oauth2/Idenplane/callback', '/user/login'),
+  gitea: application('gitea', 3001, '/user/oauth2/Idenplane/callback', '/'),
   grafana: application('grafana', 3002, '/login/generic_oauth', '/login'),
-  nextcloud: application('nextcloud', 3003, '/index.php/apps/user_oidc/code', '/index.php/login'),
+  nextcloud: application('nextcloud', 3003, '/apps/user_oidc/code', '/index.php/login'),
   'oauth2-proxy': application('oauth2-proxy', 3004, '/oauth2/callback', '/signed-out'),
   spring: application('spring', 3005, '/login/oauth2/code/idenplane', '/signed-out'),
 };

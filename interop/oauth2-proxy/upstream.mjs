@@ -16,6 +16,7 @@ createServer((request, response) => {
   response.end(`<h1>Protected upstream</h1>
     <p>X-Forwarded-Email: ${header('x-forwarded-email')}</p>
     <p>X-Forwarded-User: ${header('x-forwarded-user')}</p>
+    <p>X-Forwarded-Preferred-Username: ${header('x-forwarded-preferred-username')}</p>
     <a href="${signOut.pathname}${signOut.search}">Sign out</a>`);
 // Not 4190: it is on the Fetch standard's blocked-port list, so Node's fetch refuses it.
 }).listen(4280, '0.0.0.0');

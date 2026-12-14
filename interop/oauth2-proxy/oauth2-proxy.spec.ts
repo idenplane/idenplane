@@ -16,7 +16,7 @@ async function signedIn(page: Page) {
     'The interop-admins member reaches the upstream protected by oauth2-proxy').toBeVisible();
   await expect(page.getByText(`X-Forwarded-Email: ${user.email}`, { exact: true }),
     'The upstream receives the visitor’s Idenplane email from oauth2-proxy').toBeVisible();
-  await expect(page.getByText(`X-Forwarded-User: ${user.username}`, { exact: true }),
+  await expect(page.getByText(`X-Forwarded-Preferred-Username: ${user.username}`, { exact: true }),
     'The upstream receives the visitor’s Idenplane username from oauth2-proxy').toBeVisible();
 
   const session = await page.request.get(`${app.origin}/oauth2/userinfo`, { maxRedirects: 0 });

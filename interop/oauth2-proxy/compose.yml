@@ -17,7 +17,6 @@ services:
       - --redirect-url=http://oauth2-proxy.localhost:3004/oauth2/callback
       - --scope=openid profile email groups
       - --oidc-groups-claim=groups
-      - --user-id-claim=preferred_username
       - --allowed-group=interop-admins
       - --email-domain=example.test
       - --code-challenge-method=S256
