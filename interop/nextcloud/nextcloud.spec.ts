@@ -43,7 +43,8 @@ test('Nextcloud provisions the profile, refreshes and sends an expired logout hi
   await test.step('Send the original expired ID token when signing out', async () => {
     await expectSignedOut(page, app, async () => {
       await userMenu(page).click();
-      await page.getByRole('link', { name: 'Log out', exact: true }).click();
+      // The entry is <a id="logout" aria-label="">, which leaves it without an accessible name.
+      await page.locator('#logout').click();
     }, start, true);
   });
 });
