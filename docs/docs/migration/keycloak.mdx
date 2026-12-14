@@ -54,7 +54,7 @@ The exported JSON contains:
 | Section | Description |
 |---------|-------------|
 | `users` | User accounts with credentials |
-| `clients` | OAuth 2.0 client applications |
+| `clients` | OAuth 2.0 client applications, with their default and optional client scopes when the realm has those scopes (the built-in OIDC scopes need no assignment; Keycloak's `web-origins`, `acr` and `basic` are left out) |
 | `roles` | Realm and client roles |
 | `groups` | User groups with role mappings |
 | `identityProviders` | Social/enterprise identity providers (OIDC ones can be imported; see below) |

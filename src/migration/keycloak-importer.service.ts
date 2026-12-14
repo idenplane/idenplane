@@ -31,6 +31,7 @@ import { REALM_BRUTE_FORCE_DEFAULTS } from '../realms/realm-security-defaults.js
 import { wildcardRedirectUris } from '../common/redirect-uri.utils.js';
 import {
   CLIENT_SCOPE_NAME_RULE,
+  isBuiltInScope,
   isValidClientScopeName,
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
@@ -982,7 +983,7 @@ export class KeycloakImporterService {
             client.secret && auth.keepSecret
               ? await this.crypto.hashSecret(client.secret)
               : null;
-          await db.client.create({
+          const created = await db.client.create({
             data: {
               realmId,
               clientId: client.clientId,
@@ -1023,6 +1024,7 @@ export class KeycloakImporterService {
                 : {}),
             },
           });
+          await this.importClientScopeAssignments(client, created, realmId, db);
         }
         report.summary.clients.created++;
       } catch (error: unknown) {
@@ -1034,6 +1036,53 @@ export class KeycloakImporterService {
         });
         throw error;
       }
+    }
+  }
+
+  /**
+   * The client scopes a Keycloak client has, as its default and optional
+   * client scopes, so the claims of their mappers (the groups claim) follow
+   * the client. The built-in scopes (`openid`, `profile`, `email`, `roles`,
+   * `offline_access`) need no assignment, and a name the realm has no client
+   * scope of (Keycloak's own `web-origins`, `acr` or `basic`) is left out.
+   */
+  private async importClientScopeAssignments(
+    client: KeycloakClient,
+    created: { id: string },
+    realmId: string,
+    db: PrismaService | PrismaTx,
+  ): Promise<void> {
+    const named = (names?: string[]) => [
+      ...new Set((names ?? []).filter((name) => !isBuiltInScope(name))),
+    ];
+    const defaults = named(client.defaultClientScopes);
+    const optional = named(client.optionalClientScopes).filter(
+      (name) => !defaults.includes(name),
+    );
+    if (defaults.length + optional.length === 0) return;
+    const scopes = await db.clientScope.findMany({
+      where: { realmId, name: { in: [...defaults, ...optional] } },
+      select: { id: true, name: true },
+    });
+    const ids = new Map(scopes.map((scope) => [scope.name, scope.id]));
+    const rows = (names: string[]) =>
+      names.flatMap((name) => {
+        const clientScopeId = ids.get(name);
+        return clientScopeId ? [{ clientId: created.id, clientScopeId }] : [];
+      });
+    const defaultRows = rows(defaults);
+    const optionalRows = rows(optional);
+    if (defaultRows.length > 0) {
+      await db.clientDefaultScope.createMany({
+        data: defaultRows,
+        skipDuplicates: true,
+      });
+    }
+    if (optionalRows.length > 0) {
+      await db.clientOptionalScope.createMany({
+        data: optionalRows,
+        skipDuplicates: true,
+      });
     }
   }
 
