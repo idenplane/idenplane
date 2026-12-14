@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('idenplane-sdk/server', () => ({ verifyToken: vi.fn() }));
+vi.mock('next/server', () => ({ connection: vi.fn() }));
 
 const { verifyToken } = await import('idenplane-sdk/server');
+const { connection } = await import('next/server');
 const { getServerAuth, getServerUser } = await import('../server.js');
 
 const CONFIG = { serverUrl: 'https://idp.example.com', realm: 'demo', audience: 'demo-app' };
@@ -32,6 +34,7 @@ function makeCookies(token: string | null, cookieName = 'idenplane_access_token'
 beforeEach(() => {
   vi.mocked(verifyToken).mockReset();
   vi.mocked(verifyToken).mockResolvedValue(PAYLOAD as never);
+  vi.mocked(connection).mockReset();
 });
 
 describe('getServerAuth', () => {
@@ -48,6 +51,16 @@ describe('getServerAuth', () => {
       audience: 'demo-app',
     });
     expect(result).toEqual({ accessToken: TOKEN, payload: PAYLOAD, isAuthenticated: true });
+  });
+
+  it('verifies the cookie on Next.js versions without connection()', async () => {
+    vi.doMock('next/server', () => ({}));
+    try {
+      const result = await getServerAuth(makeCookies(TOKEN), CONFIG);
+      expect(result?.payload).toEqual(PAYLOAD);
+    } finally {
+      vi.doMock('next/server', () => ({ connection }));
+    }
   });
 
   it('returns null when verification fails (forged, expired, ID token, other audience)', async () => {
@@ -83,6 +96,23 @@ describe('getServerAuth', () => {
 });
 
 describe('getServerUser', () => {
+  it('awaits connection() before reading the access-token cookie', async () => {
+    let connected = false;
+    vi.mocked(connection).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      connected = true;
+    });
+    const cookies = {
+      get: (name: string) => {
+        expect(connected).toBe(true);
+        return makeCookies(TOKEN).get(name);
+      },
+    };
+
+    expect((await getServerUser(cookies, CONFIG))?.sub).toBe('user-1');
+    expect(connection).toHaveBeenCalledOnce();
+  });
+
   it('returns null when not authenticated', async () => {
     expect(await getServerUser(makeCookies(null), CONFIG)).toBeNull();
   });

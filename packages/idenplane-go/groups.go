@@ -72,15 +72,11 @@ func (gs *GroupService) Create(ctx context.Context, req CreateGroupRequest) (*Gr
 	if req.Name == "" {
 		return nil, ErrInvalidConfig("Name is required")
 	}
-	resp, err := gs.client.doRequest(ctx, http.MethodPost, gs.groupsURL(), req)
+	resp, err := gs.client.doRequest(ctx, "create group", http.MethodPost, gs.groupsURL(), req, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("create group: status %d", resp.StatusCode))
-	}
 
 	var group Group
 	if err := json.NewDecoder(resp.Body).Decode(&group); err != nil {
@@ -91,18 +87,11 @@ func (gs *GroupService) Create(ctx context.Context, req CreateGroupRequest) (*Gr
 
 // Get fetches a single realm group by ID.
 func (gs *GroupService) Get(ctx context.Context, id string) (*Group, error) {
-	resp, err := gs.client.doRequest(ctx, http.MethodGet, gs.groupURL(id), nil)
+	resp, err := gs.client.doRequest(ctx, "get group", http.MethodGet, gs.groupURL(id), nil, ErrGroupNotFound(id))
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrGroupNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("get group: status %d", resp.StatusCode))
-	}
 
 	var group Group
 	if err := json.NewDecoder(resp.Body).Decode(&group); err != nil {
@@ -113,15 +102,11 @@ func (gs *GroupService) Get(ctx context.Context, id string) (*Group, error) {
 
 // List returns all realm groups.
 func (gs *GroupService) List(ctx context.Context) ([]*Group, error) {
-	resp, err := gs.client.doRequest(ctx, http.MethodGet, gs.groupsURL(), nil)
+	resp, err := gs.client.doRequest(ctx, "list groups", http.MethodGet, gs.groupsURL(), nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("list groups: status %d", resp.StatusCode))
-	}
 
 	var groups []*Group
 	if err := json.NewDecoder(resp.Body).Decode(&groups); err != nil {
@@ -133,18 +118,11 @@ func (gs *GroupService) List(ctx context.Context) ([]*Group, error) {
 // Update applies a partial update to the group with the given ID and
 // returns the updated record.
 func (gs *GroupService) Update(ctx context.Context, id string, req UpdateGroupRequest) (*Group, error) {
-	resp, err := gs.client.doRequest(ctx, http.MethodPut, gs.groupURL(id), req)
+	resp, err := gs.client.doRequest(ctx, "update group", http.MethodPut, gs.groupURL(id), req, ErrGroupNotFound(id))
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrGroupNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("update group: status %d", resp.StatusCode))
-	}
 
 	var group Group
 	if err := json.NewDecoder(resp.Body).Decode(&group); err != nil {
@@ -155,17 +133,11 @@ func (gs *GroupService) Update(ctx context.Context, id string, req UpdateGroupRe
 
 // Delete removes the group with the given ID.
 func (gs *GroupService) Delete(ctx context.Context, id string) error {
-	resp, err := gs.client.doRequest(ctx, http.MethodDelete, gs.groupURL(id), nil)
+	resp, err := gs.client.doRequest(ctx, "delete group", http.MethodDelete, gs.groupURL(id), nil, ErrGroupNotFound(id))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrGroupNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ErrServerError(fmt.Sprintf("delete group: status %d", resp.StatusCode))
-	}
 	return nil
 }

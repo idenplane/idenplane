@@ -127,6 +127,47 @@ class TestCreate:
         with _client() as client, pytest.raises(ServerError):
             client.users.create({"username": "alice"})
 
+    @pytest.mark.parametrize(
+        ("status", "payload", "error_type", "detail"),
+        [
+            (403, {"message": "Set up a second factor"}, AuthError, "Set up a second factor"),
+            (
+                400,
+                {"message": ["Invalid email", "Username is too short"]},
+                IdenplaneError,
+                "Invalid email, Username is too short",
+            ),
+            (
+                403,
+                {"error": "access_denied", "error_description": ["Second factor required"]},
+                AuthError,
+                "access_denied, Second factor required",
+            ),
+        ],
+    )
+    @responses.activate
+    def test_http_error_includes_server_detail(
+        self, status: int, payload: dict[str, object], error_type: type[IdenplaneError], detail: str
+    ) -> None:
+        responses.add(responses.POST, USERS_URL, status=status, json=payload)
+
+        with _client() as client, pytest.raises(error_type) as exc_info:
+            client.users.create({"username": "alice"})
+
+        assert str(exc_info.value) == f"HTTP {status} from POST {USERS_URL}: {detail}"
+        assert exc_info.value.status_code == status
+
+    @responses.activate
+    def test_http_error_truncates_server_detail_and_keeps_body(self) -> None:
+        detail = "x" * 500
+        responses.add(responses.POST, USERS_URL, status=400, json={"message": detail})
+
+        with _client() as client, pytest.raises(IdenplaneError) as exc_info:
+            client.users.create({"username": "alice"})
+
+        assert str(exc_info.value) == f"HTTP 400 from POST {USERS_URL}: {detail[:297]}..."
+        assert exc_info.value.body is not None and detail in exc_info.value.body
+
 
 class TestGet:
     @responses.activate

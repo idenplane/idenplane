@@ -24,6 +24,20 @@ function useClient(): IdenplaneClient {
   return client;
 }
 
+function subscribeToAuthChanges(
+  client: IdenplaneClient,
+  sync: () => void,
+  clear: () => void,
+): () => void {
+  const unsubscribe = [
+    client.on('login', sync),
+    client.on('logout', clear),
+    client.on('ready', sync),
+    client.on('tokenRefresh', sync),
+  ];
+  return () => unsubscribe.forEach((stop) => stop());
+}
+
 // ── useAuth ───────────────────────────────────────────────────────
 
 /**
@@ -68,42 +82,30 @@ export function useAuth(): UseAuthReturn {
   const user = ref<UserInfo | null>(client.getUserInfo());
   const isLoading = ref(true);
 
-  let unsubLogin: (() => void) | undefined;
-  let unsubLogout: (() => void) | undefined;
-  let unsubRefresh: (() => void) | undefined;
+  const sync = () => {
+    isAuthenticated.value = client.isAuthenticated();
+    user.value = isAuthenticated.value ? client.getUserInfo() : null;
+  };
+  const clear = () => {
+    isAuthenticated.value = false;
+    user.value = null;
+  };
 
+  let unsubscribe: (() => void) | undefined;
   onMounted(async () => {
-    unsubLogin = client.on('login', () => {
-      isAuthenticated.value = true;
-      user.value = client.getUserInfo();
-    });
-
-    unsubLogout = client.on('logout', () => {
-      isAuthenticated.value = false;
-      user.value = null;
-    });
-
-    unsubRefresh = client.on('tokenRefresh', () => {
-      user.value = client.getUserInfo();
-    });
+    unsubscribe = subscribeToAuthChanges(client, sync, clear);
 
     try {
       if (!getInitRecord(client)?.settled) await getOrStartInit(client);
-      isAuthenticated.value = client.isAuthenticated();
-      user.value = isAuthenticated.value ? client.getUserInfo() : null;
+      sync();
     } catch {
-      isAuthenticated.value = false;
-      user.value = null;
+      clear();
     } finally {
       isLoading.value = false;
     }
   });
 
-  onUnmounted(() => {
-    unsubLogin?.();
-    unsubLogout?.();
-    unsubRefresh?.();
-  });
+  onUnmounted(() => unsubscribe?.());
 
   return {
     isAuthenticated: readonly(isAuthenticated),
@@ -143,19 +145,26 @@ export function useUser(): UseUserReturn {
   const isLoading = ref(false);
 
   const refresh = async () => {
+    const token = client.getAccessToken();
     isLoading.value = true;
     try {
-      user.value = await client.fetchUserInfo();
+      const refreshedUser = await client.fetchUserInfo();
+      if (client.getAccessToken() === token) user.value = refreshedUser;
     } finally {
       isLoading.value = false;
     }
   };
 
-  const unsub = client.on('tokenRefresh', () => {
-    user.value = client.getUserInfo();
-  });
-
-  onUnmounted(unsub);
+  const unsubscribe = subscribeToAuthChanges(
+    client,
+    () => {
+      user.value = client.isAuthenticated() ? client.getUserInfo() : null;
+    },
+    () => {
+      user.value = null;
+    },
+  );
+  onUnmounted(unsubscribe);
 
   return {
     user: readonly(user),
@@ -166,9 +175,16 @@ export function useUser(): UseUserReturn {
 
 // ── usePermissions ────────────────────────────────────────────────
 
+export type HasAnyRole = (roles: string[]) => boolean;
+export type HasAllRoles = (roles: string[]) => boolean;
+
 export interface UsePermissionsReturn {
   /** Check if the user has a specific realm role */
   hasRole: (role: string) => boolean;
+  /** Check if the user has at least one of the given realm roles */
+  hasAnyRole: HasAnyRole;
+  /** Check if the authenticated user has every given realm role */
+  hasAllRoles: HasAllRoles;
   /** Check if the user has a specific permission (realm or client role) */
   hasPermission: (permission: string) => boolean;
   /** All realm roles for the current user */
@@ -204,9 +220,12 @@ export function usePermissions(): UsePermissionsReturn {
   const roles = computed(() =>
     authenticated.value ? client.getRealmRoles() : [],
   );
+  const hasRole = (role: string) => authenticated.value && client.hasRealmRole(role);
 
   return {
-    hasRole: (role) => (authenticated.value ? client.hasRealmRole(role) : false),
+    hasRole,
+    hasAnyRole: (roles) => roles.some(hasRole),
+    hasAllRoles: (roles) => authenticated.value && roles.every(hasRole),
     hasPermission: (permission) =>
       authenticated.value ? client.hasPermission(permission) : false,
     roles,
