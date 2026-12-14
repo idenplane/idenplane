@@ -40,17 +40,21 @@ function alternativeLogins(html) {
 
 async function waitForHttp(url, ready = (response) => response.ok, processExited) {
   const deadline = Date.now() + 150_000;
+  let last;
   while (Date.now() < deadline) {
     if (processExited?.()) throw new Error(`The app exited before ${url} became ready`);
     try {
       const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(3_000) });
+      last = response.clone();
       if (await ready(response)) return;
     } catch {
       // The port may still be closed while the app starts.
     }
     await setTimeout(1_000);
   }
-  throw new Error(`Timed out waiting for ${url}`);
+  // The last answer says why the app is not ready, if it answered.
+  const answer = last ? `: last answer HTTP ${last.status} ${(await last.text().catch(() => '')).slice(0, 2_000)}` : '';
+  throw new Error(`Timed out waiting for ${url}${answer}`);
 }
 
 function startHostApp(app, command, args, env) {
