@@ -1,9 +1,8 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { readFileSync } from 'fs';
-import { loadConfig } from '../config.js';
-import { createHttpClient, handleApiError } from '../http.js';
-import type { CliConfig, MigrationReport } from '../types.js';
+import { HttpClient, handleApiError } from '../http.js';
+import type { MigrationReport } from '../types.js';
 
 function printReport(report: MigrationReport): void {
   console.log(chalk.bold(`\nMigration Report (${report.source})`));
@@ -42,17 +41,6 @@ function printReport(report: MigrationReport): void {
   console.log(chalk.bold(`\nTotal: ${chalk.green(totalCreated + ' created')}, ${chalk.red(totalFailed + ' failed')}`));
 }
 
-/** What the migrate subcommands need from outside; replaced in tests. */
-export interface MigrateDeps {
-  loadConfig: () => CliConfig | null;
-  post: (config: CliConfig, path: string, body: unknown) => Promise<MigrationReport>;
-}
-
-const defaultDeps: MigrateDeps = {
-  loadConfig,
-  post: (config, path, body) => createHttpClient(config).post<MigrationReport>(path, body),
-};
-
 type Source = 'keycloak' | 'auth0' | 'zitadel' | 'authentik';
 
 interface MigrateOptions {
@@ -68,24 +56,22 @@ async function runMigration(
   source: Source,
   opts: MigrateOptions,
   describe: (data: any) => string,
-  deps: MigrateDeps,
   extraBody: Record<string, unknown> = {},
 ): Promise<void> {
-  const config = deps.loadConfig();
-  if (!config) { console.error(chalk.red('Not configured. Run: idenplane init')); process.exit(1); }
+  const client = new HttpClient();
 
   let data: any;
   try {
     data = JSON.parse(readFileSync(opts.file, 'utf-8'));
-  } catch (e: any) {
-    console.error(chalk.red(`Failed to read file: ${e.message}`));
-    process.exit(1);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(chalk.red(`Failed to read file: ${message}`));
   }
 
   console.log(chalk.blue(`${describe(data)}${opts.dryRun ? ' (dry run)' : ''}...`));
 
   try {
-    const report = await deps.post(config, `/admin/migration/${source}`, {
+    const report = await client.post<MigrationReport>(`/admin/migration/${source}`, {
       data, dryRun: opts.dryRun, targetRealm: opts.realm, ...extraBody,
     });
     if (opts.json) {
@@ -105,7 +91,7 @@ async function runMigration(
  * Management API export, or Authentik REST API responses, printing a
  * formatted (or `--json`) migration report.
  */
-export function registerMigrateCommand(program: Command, deps: MigrateDeps = defaultDeps): void {
+export function registerMigrateCommand(program: Command): void {
   const migrate = program.command('migrate').description('Migrate from other IAM providers');
 
   migrate
@@ -116,7 +102,7 @@ export function registerMigrateCommand(program: Command, deps: MigrateDeps = def
     .option('--realm <name>', 'Target realm name (defaults to realm name in export)')
     .option('--json', 'Output as JSON', false)
     .action((opts: MigrateOptions) =>
-      runMigration('keycloak', opts, (data) => `Importing Keycloak realm '${data.realm ?? 'unknown'}'`, deps),
+      runMigration('keycloak', opts, (data) => `Importing Keycloak realm '${data.realm ?? 'unknown'}'`),
     );
 
   migrate
@@ -127,7 +113,7 @@ export function registerMigrateCommand(program: Command, deps: MigrateDeps = def
     .option('--dry-run', 'Preview import without making changes', false)
     .option('--json', 'Output as JSON', false)
     .action((opts: MigrateOptions) =>
-      runMigration('auth0', opts, () => `Importing Auth0 data into realm '${opts.realm}'`, deps),
+      runMigration('auth0', opts, () => `Importing Auth0 data into realm '${opts.realm}'`),
     );
 
   migrate
@@ -138,7 +124,7 @@ export function registerMigrateCommand(program: Command, deps: MigrateDeps = def
     .option('--dry-run', 'Preview import without making changes', false)
     .option('--json', 'Output as JSON', false)
     .action((opts: MigrateOptions) =>
-      runMigration('zitadel', opts, () => `Importing Zitadel data into realm '${opts.realm}'`, deps),
+      runMigration('zitadel', opts, () => `Importing Zitadel data into realm '${opts.realm}'`),
     );
 
   migrate
@@ -154,7 +140,7 @@ export function registerMigrateCommand(program: Command, deps: MigrateDeps = def
     )
     .option('--json', 'Output as JSON', false)
     .action((opts: MigrateOptions) =>
-      runMigration('authentik', opts, () => `Importing Authentik data into realm '${opts.realm}'`, deps, {
+      runMigration('authentik', opts, () => `Importing Authentik data into realm '${opts.realm}'`, {
         addMembershipsToExistingUsers: opts.addMembershipsToExistingUsers ?? false,
       }),
     );

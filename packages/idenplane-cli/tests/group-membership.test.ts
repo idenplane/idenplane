@@ -10,7 +10,7 @@ const groups = [
   { id: 'engineering-id', name: 'Engineering', parentId: null },
 ];
 
-function setup(t: TestContext, handle: (url: URL, method: string) => Response) {
+function setup(t: TestContext, handle: (url: URL, method: string, init: RequestInit) => Response) {
   const env = { IDENPLANE_SERVER_URL: 'http://idenplane.test', ADMIN_API_KEY: 'example-admin-key' };
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
@@ -26,7 +26,7 @@ function setup(t: TestContext, handle: (url: URL, method: string) => Response) {
     const url = new URL(input);
     const method = init.method ?? 'GET';
     requests.push(`${method} ${url.pathname}${url.search}`);
-    return handle(url, method);
+    return handle(url, method, init);
   });
 
   const output: string[] = [];
@@ -109,4 +109,42 @@ test('group list applies --search locally because the API accepts no search para
   await run('list', '--search', 'BACK', '--json');
   assert.deepEqual(requests, [`GET ${groupsPath}`]);
   assert.deepEqual(JSON.parse(output[0]), [groups[0]]);
+});
+
+test('group get, update, and delete accept a name, path, or ID', async (t) => {
+  const { run, requests } = setup(t, (url, method) => {
+    if (url.pathname === groupsPath) return json(groups);
+    return method === 'DELETE' ? new Response(null, { status: 204 }) : json(groups[0]);
+  });
+  await run('get', 'Backend', '--json');
+  await run('update', '/Engineering/Backend', '--name', 'Platform', '--json');
+  await run('delete', 'backend-id', '--yes');
+  assert.deepEqual(requests, [
+    `GET ${groupsPath}`, `GET ${groupsPath}/backend-id`,
+    `GET ${groupsPath}`, `PUT ${groupsPath}/backend-id`,
+    `GET ${groupsPath}`, `DELETE ${groupsPath}/backend-id`,
+  ]);
+});
+
+test('group create resolves the parent name or nested path to a parent ID', async (t) => {
+  const parents: string[] = [];
+  const { run } = setup(t, (_url, method, init) => {
+    if (method === 'GET') return json(groups);
+    assert.equal(method, 'POST');
+    parents.push(JSON.parse(String(init.body)).parentId);
+    return json({ id: 'new-id' }, 201);
+  });
+  await run('create', 'Services', '--parent', 'Engineering');
+  await run('create', 'Databases', '--parent', '/Engineering/Backend');
+  await run('create', 'Storage', '--parent', 'backend-id');
+  assert.deepEqual(parents, ['engineering-id', 'backend-id', 'backend-id']);
+});
+
+test('group delete rejects an ambiguous name before issuing a delete', async (t) => {
+  const { run, requests } = setup(t, () => json([
+    ...groups,
+    { id: 'other-id', name: 'Backend', parentId: null },
+  ]));
+  await assert.rejects(run('delete', 'Backend', '--yes'), /Group name "Backend" is ambiguous/);
+  assert.deepEqual(requests, [`GET ${groupsPath}`]);
 });

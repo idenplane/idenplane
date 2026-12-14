@@ -11,7 +11,7 @@ _idenplane_completion() {
   local realm_cmds="list create get update delete export import"
   local user_cmds="list create get update delete set-password bulk-import"
   local client_cmds="list create get update delete rotate-secret"
-  local role_cmds="list create get update delete assign unassign"
+  local role_cmds="list create get update delete assign unassign remove"
   local group_cmds="list create get update delete add-member remove-member members"
   local config_cmds="show validate"
   local completion_cmds="bash zsh fish"

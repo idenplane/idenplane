@@ -60,12 +60,15 @@ async function importUsers(
   const write = t.mock.method(process.stdout, 'write', () => true);
   const program = new Command().exitOverride();
   registerUserCommands(program);
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
   try {
     await program.parseAsync(['node', 'idenplane', 'user', 'bulk-import', '--realm', 'acme', '--file', file, ...args]);
+    return { requests, created, output, exitCode: process.exitCode };
   } finally {
+    process.exitCode = previousExitCode;
     write.mock.restore();
   }
-  return { requests, created, output };
 }
 
 test('CSV import adds a user to semicolon-separated groups and skips only the row with a missing group', async (t) => {
@@ -73,7 +76,7 @@ test('CSV import adds a user to semicolon-separated groups and skips only the ro
 alice,alice@example.com,/Engineering/Backend; On-call; backend-id
 bob,,On-call;Missing
 carol,,`;
-  const { requests, created, output } = await importUsers(t, 'users.csv', csv, ['--json']);
+  const { requests, created, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--json']);
   assert.deepEqual(requests, [
     `GET ${groupsPath}`,
     `POST ${usersPath}`,
@@ -87,14 +90,16 @@ carol,,`;
     failed: 1,
     errors: [{ row: 2, username: 'bob', error: 'Group "Missing" not found.' }],
   });
+  assert.equal(exitCode, 1);
 });
 
 test('CSV dry-run validates groups and reports an invalid row without writing', async (t) => {
   const csv = 'username,groups\nalice,On-call\nbob,Missing\ncarol,';
-  const { requests, output } = await importUsers(t, 'users.csv', csv, ['--dry-run']);
+  const { requests, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--dry-run']);
   assert.deepEqual(requests, [`GET ${groupsPath}`]);
   assert.match(output.join('\n'), /row 2 \(bob\): Group "Missing" not found/);
   assert.match(output.join('\n'), /Dry run complete\. 2 valid, 1 invalid\./);
+  assert.equal(exitCode, 1);
 });
 
 test('JSON import accepts a groups array or string and validates the field per row', async (t) => {
@@ -118,7 +123,7 @@ test('JSON import accepts a groups array or string and validates the field per r
 
 test('a failed membership write is reported and the next group assignment is attempted', async (t) => {
   const csv = 'username,groups\nalice,Backend;On-call\nbob,';
-  const { requests, output } = await importUsers(t, 'users.csv', csv, ['--json'], 'backend-id');
+  const { requests, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--json'], 'backend-id');
   assert.deepEqual(requests, [
     `GET ${groupsPath}`,
     `POST ${usersPath}`,
@@ -131,10 +136,21 @@ test('a failed membership write is reported and the next group assignment is att
   assert.equal(result.failed, 1);
   assert.equal(result.errors[0].row, 1);
   assert.match(result.errors[0].error, /User created, but group assignment failed for "Backend"/);
+  assert.equal(exitCode, 1);
 });
 
 test('CSV import without a groups column makes no group requests', async (t) => {
-  const { requests, created } = await importUsers(t, 'users.csv', 'username,firstName\nalice,Alice');
+  const { requests, created, exitCode } = await importUsers(t, 'users.csv', 'username,firstName\nalice,Alice');
   assert.deepEqual(requests, [`POST ${usersPath}`]);
   assert.deepEqual(created, [{ username: 'alice', firstName: 'Alice' }]);
+  assert.equal(exitCode, undefined);
+});
+
+test('bulk import prints its JSON summary and exits 1 when every row is invalid', async (t) => {
+  const { requests, output, exitCode } = await importUsers(t, 'users.json', '[{}]', ['--json']);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(JSON.parse(output.at(-1)!), {
+    imported: 0, failed: 1, errors: [{ row: 1, error: 'Missing or empty "username" field' }],
+  });
+  assert.equal(exitCode, 1);
 });

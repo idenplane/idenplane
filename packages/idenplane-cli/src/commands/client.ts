@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { HttpClient } from '../http.js';
 import { printResult, success } from '../output.js';
-import { confirm } from '../prompt.js';
+import { confirmDelete } from '../prompt.js';
 
 /**
  * Registers `idenplane client list|create|get|update|delete|rotate-secret`
@@ -85,7 +85,7 @@ export function registerClientCommands(program: Command): void {
     .option('--yes', 'Skip confirmation prompt')
     .action(async (clientId: string, opts) => {
       if (!opts.yes) {
-        const ok = await confirm(`Delete client "${clientId}"?`);
+        const ok = await confirmDelete(`Delete client "${clientId}"?`);
         if (!ok) {
           console.log('Aborted.');
           return;
