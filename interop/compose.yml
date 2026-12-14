@@ -1,0 +1,8 @@
+services:
+  app:
+    environment:
+      BASE_URL: http://idenplane.localhost:3000
+    networks:
+      default:
+        aliases:
+          - idenplane.localhost

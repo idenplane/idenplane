@@ -62,6 +62,7 @@ npm run start:dev
 The [development setup guide](https://docs.idenplane.com/contributing/development-setup) covers the admin console, the docs site, using your own Postgres and the common failures. Its steps are run in CI on Linux, macOS and WSL.
 
 The [fresh-install walkthrough](walkthrough/README.md) exercises hosted pages and the bundled console in Chromium against the shipped Docker Compose install.
+The [OIDC interop suite](interop/README.md) runs the same install against real applications.
 
 ### Required Tools
 

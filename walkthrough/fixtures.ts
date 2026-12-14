@@ -8,7 +8,7 @@ import { Secret, TOTP } from 'otpauth';
 
 export const themes = ['idenplane', 'midnight'] as const;
 export type Theme = typeof themes[number];
-export const password = 'Walkthrough-dummy-42!';
+export { password } from './sign-in';
 export const suffix = () => randomBytes(5).toString('hex');
 
 export interface Client {
