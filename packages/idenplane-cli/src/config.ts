@@ -187,8 +187,15 @@ function readEnv(...names: string[]): string | undefined {
   return undefined;
 }
 
+interface ResolvedAuth {
+  source: 'env' | 'file';
+  serverUrl: string;
+  headers: Record<string, string>;
+  defaultRealm?: string;
+}
+
 /**
- * Resolve the server URL and auth header to use for API requests.
+ * Resolve the effective credentials and where they came from.
  *
  * Checks env vars first (`IDENPLANE_SERVER_URL`/`AUTHME_SERVER_URL` paired
  * with either `ADMIN_API_KEY` or `IDENPLANE_TOKEN`/`AUTHME_TOKEN`) — a server
@@ -196,18 +203,18 @@ function readEnv(...names: string[]): string | undefined {
  * through to the saved config. Falls back to `loadConfig()` if no complete
  * env var pair is set.
  *
- * @throws {Error} If neither a complete env var pair nor a saved config is available.
+ * Returns null if neither a complete env var pair nor a saved config is available.
  */
-export function requireAuth(): { serverUrl: string; headers: Record<string, string> } {
+export function resolveAuth(): ResolvedAuth | null {
   const envUrl = readEnv('IDENPLANE_SERVER_URL', 'AUTHME_SERVER_URL');
   const envApiKey = process.env['ADMIN_API_KEY'];
   const envToken = readEnv('IDENPLANE_TOKEN', 'AUTHME_TOKEN');
 
   if (envUrl && envApiKey) {
-    return { serverUrl: envUrl, headers: { 'x-admin-api-key': envApiKey } };
+    return { source: 'env', serverUrl: envUrl, headers: { 'x-admin-api-key': envApiKey } };
   }
   if (envUrl && envToken) {
-    return { serverUrl: envUrl, headers: { Authorization: `Bearer ${envToken}` } };
+    return { source: 'env', serverUrl: envUrl, headers: { Authorization: `Bearer ${envToken}` } };
   }
 
   const config = loadConfig();
@@ -218,10 +225,16 @@ export function requireAuth(): { serverUrl: string; headers: Record<string, stri
     } else if (config.accessToken) {
       headers['Authorization'] = `Bearer ${config.accessToken}`;
     }
-    return { serverUrl: config.serverUrl, headers };
+    return { source: 'file', serverUrl: config.serverUrl, headers, defaultRealm: config.defaultRealm };
   }
+  return null;
+}
 
+/** Resolve credentials for a command that requires authentication. */
+export function requireAuth(): ResolvedAuth {
+  const auth = resolveAuth();
+  if (auth) return auth;
   throw new Error(
-    'Not authenticated. Run `idenplane login` or set IDENPLANE_SERVER_URL + ADMIN_API_KEY env vars.',
+    'Not authenticated. Run `idenplane login` or set IDENPLANE_SERVER_URL and either ADMIN_API_KEY or IDENPLANE_TOKEN.',
   );
 }

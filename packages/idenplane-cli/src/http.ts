@@ -4,9 +4,31 @@ import { requireAuth } from './config.js';
 import type { CliConfig } from './types.js';
 
 export class HttpError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(chalk.red(`Error ${status}: ${message}`));
+  constructor(public readonly status: number, public readonly serverMessage: string) {
+    super(chalk.red(`Error ${status}: ${serverMessage}`));
   }
+}
+
+const MAX_RATE_LIMIT_RETRIES = 3;
+const MAX_RATE_LIMIT_WAIT_MS = 30_000;
+
+function rateLimitDelay(headers: Headers, attempt: number): number {
+  const now = Date.now();
+  const retryAfter = headers.get('Retry-After')?.trim();
+  if (retryAfter) {
+    if (/^\d+(?:\.\d+)?$/.test(retryAfter)) return Number(retryAfter) * 1_000;
+    const date = /^[a-z]/i.test(retryAfter) ? Date.parse(retryAfter) : NaN;
+    if (Number.isFinite(date)) return Math.max(0, date - now);
+  }
+  const reset = headers.get('X-RateLimit-Reset')?.trim();
+  if (reset && /^\d+(?:\.\d+)?$/.test(reset)) {
+    return Math.max(0, Number(reset) * 1_000 - now);
+  }
+  return 500 * 2 ** attempt;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message || error.name : String(error);
 }
 
 /**
@@ -16,7 +38,8 @@ export class HttpError extends Error {
  * `204 No Content` response resolves with `undefined` regardless of the
  * requested type `T`. A non-2xx response rejects with an `HttpError` whose
  * message is the chalk-red-colored string `Error <status>: <server message>`
- * (server message extracted via `extractErrorMessage`).
+ * (server message extracted via `extractErrorMessage`). Rate-limited
+ * requests get up to three retries and at most 30 seconds of total wait.
  */
 export class HttpClient {
   private serverUrl: string;
@@ -63,15 +86,29 @@ export class HttpClient {
   }
 
   private async request<T>(method: string, url: string, body?: unknown): Promise<T> {
-    const response = await rawRequest({ method, url, headers: this.headers, body });
+    let waited = 0;
+    for (let attempt = 0; ; attempt++) {
+      const response = await rawRequest({ method, url, headers: this.headers, body }).catch((error: unknown) => {
+        const cause = error instanceof Error ? error.cause : undefined;
+        const causes = cause instanceof AggregateError && cause.errors.length > 0 ? cause.errors : [cause];
+        const suffix = cause === undefined ? '' : ` (${causes.map(errorMessage).join(', ')})`;
+        const { origin, pathname } = new URL(url);
+        throw new Error(`Request to ${origin}${pathname} failed: ${errorMessage(error)}${suffix}`, { cause: error });
+      });
 
-    if (response.status === 204) return undefined as T;
+      if (response.status === 204) return undefined as T;
+      if (response.ok) return response.json as T;
 
-    if (!response.ok) {
-      throw new HttpError(response.status, extractErrorMessage(response));
+      if (response.status !== 429 || attempt >= MAX_RATE_LIMIT_RETRIES) {
+        throw new HttpError(response.status, extractErrorMessage(response));
+      }
+      const delay = rateLimitDelay(response.headers, attempt);
+      if (waited + delay > MAX_RATE_LIMIT_WAIT_MS) {
+        throw new HttpError(response.status, extractErrorMessage(response));
+      }
+      waited += delay;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
     }
-
-    return response.json as T;
   }
 }
 

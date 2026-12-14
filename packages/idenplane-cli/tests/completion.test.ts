@@ -70,3 +70,19 @@ for (const shell of ['bash', 'zsh', 'fish']) {
     assert.match(output.join(''), /list create get update delete add-member remove-member members/);
   });
 }
+
+test('bash completion includes the role remove alias', (t) => {
+  const program = new Command().exitOverride();
+  registerCompletionCommand(program);
+  const output: string[] = [];
+  const write = t.mock.method(process.stdout, 'write', (chunk: string) => {
+    output.push(chunk);
+    return true;
+  });
+  try {
+    program.parse(['node', 'idenplane', 'completion', 'bash']);
+  } finally {
+    write.mock.restore();
+  }
+  assert.match(output.join(''), /local role_cmds="[^"]*\bremove\b[^"]*"/);
+});

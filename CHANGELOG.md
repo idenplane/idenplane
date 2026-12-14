@@ -104,6 +104,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **The Python SDK includes the server's reason in HTTP exceptions.** The full response body remains available on the exception.
 - **The Go SDK distinguishes unauthenticated and forbidden admin requests.** Errors for users, roles and groups include the server's reason when available.
 - **Service account access tokens omit the password authentication context.** The client credentials grant issues these tokens without a user sign-in.
+- **CLI migrations use environment credentials.** Each importer accepts the same environment variables and saved credentials as other admin commands.
+- **CLI login and validation reject incomplete admin MFA.** Login refuses to save sessions that still need MFA enrolment, and validation checks whether the session has verified MFA.
+- **CLI prompts accept pasted passwords and piped input.** Deletes require `--yes` when stdin is non-interactive.
+- **Failed CLI login preserves saved credentials.** The CLI verifies a supplied API key before saving it.
+- **The CLI retries rate-limited requests.** It honours server retry headers within a bounded wait and reports the server error if retries are exhausted.
+- **CLI configuration commands use effective credentials.** `config show` identifies the source with credentials redacted, and `config validate` checks the credentials the CLI will use.
+- **CLI user and group commands accept names alongside IDs.** User and role commands resolve usernames, and group commands resolve names and nested paths.
+- **CLI realm list, get, and create show three columns.** Tables show the name, display name, and enabled state. JSON output retains all fields.
+- **CLI bulk user imports exit with status 1 when a row fails.** Dry runs return the same status when validation fails.
+- **CLI config output names `~/.idenplane/config.json` and explains that stored credentials are encrypted.**
+- **CLI login connection errors include the request URL and underlying cause.**
+- **CLI `whoami` displays `API key` as the identity when authenticated with a key.**
+- **Bash completion includes the CLI `role remove` alias.**
 - **Clients imported from Keycloak keep their client scopes.** The Keycloak importer created a realm's client scopes, with their group membership mappers, but did not assign them to the imported clients, so an application lost the claims those scopes add (the `groups` claim, for example) after the migration. A client now gets the realm's client scopes it has in Keycloak, as default or optional scopes; Keycloak's own `web-origins`, `acr` and `basic` scopes, which Idenplane does not have, are left out. Found by the new Keycloak migration interop test.
 - **Java applications get an answer over plain HTTP.** The JDK HTTP client, which Spring Boot 4 uses by default, offers an HTTP/2 upgrade (`Upgrade: h2c`) on every request to an `http://` URL. Idenplane closed those connections without a response, so a Java application calling the token, UserInfo or JWKS endpoint over plain HTTP (an internal Docker or Kubernetes address, for example) failed with an I/O error. Only WebSocket upgrades are handled as upgrades now; any other request is answered in HTTP/1.1. Found by the new Spring Security interop test.
 - **Refresh token reuse under concurrency.** When several requests presented the same refresh token at once, one of them could fail with a 500 instead of `invalid_grant`: the session it loaded had just been ended by the reuse detection of another request. It now gets `invalid_grant`, like the others.

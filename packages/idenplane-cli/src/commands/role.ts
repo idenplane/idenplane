@@ -1,7 +1,8 @@
 import { Command } from 'commander';
 import { HttpClient } from '../http.js';
 import { printResult, success } from '../output.js';
-import { confirm } from '../prompt.js';
+import { confirmDelete } from '../prompt.js';
+import { resolveUser, userPath } from '../user-reference.js';
 
 /**
  * Registers `idenplane role list|create|get|update|delete|assign|unassign`
@@ -69,7 +70,7 @@ export function registerRoleCommands(program: Command): void {
     .option('--yes', 'Skip confirmation prompt')
     .action(async (name: string, opts) => {
       if (!opts.yes) {
-        const ok = await confirm(`Delete role "${name}"?`);
+        const ok = await confirmDelete(`Delete role "${name}"?`);
         if (!ok) {
           console.log('Aborted.');
           return;
@@ -81,42 +82,31 @@ export function registerRoleCommands(program: Command): void {
     });
 
   role
-    .command('assign <userId> <roleName>')
-    .description('Assign a realm role to a user')
+    .command('assign <user> <roleName>')
+    .description('Assign a realm role to a user by username or ID')
     .requiredOption('--realm <realm>', 'Realm name')
-    .action(async (userId: string, roleName: string, opts) => {
+    .action(async (reference: string, roleName: string, opts) => {
       const client = new HttpClient();
+      const { id } = await resolveUser(client, opts.realm, reference);
       await client.post(
-        `/admin/realms/${opts.realm}/users/${userId}/role-mappings/realm`,
+        `${userPath(opts.realm, id)}/role-mappings/realm`,
         { roleNames: [roleName] },
       );
-      success(`Role "${roleName}" assigned to user "${userId}".`);
+      success(`Role "${roleName}" assigned to user "${reference}".`);
     });
 
   role
-    .command('unassign <userId> <roleName>')
-    .description('Remove a realm role from a user')
+    .command('unassign <user> <roleName>')
+    .alias('remove')
+    .description('Remove a realm role from a user by username or ID')
     .requiredOption('--realm <realm>', 'Realm name')
-    .action(async (userId: string, roleName: string, opts) => {
+    .action(async (reference: string, roleName: string, opts) => {
       const client = new HttpClient();
+      const { id } = await resolveUser(client, opts.realm, reference);
       await client.delete(
-        `/admin/realms/${opts.realm}/users/${userId}/role-mappings/realm`,
+        `${userPath(opts.realm, id)}/role-mappings/realm`,
         { roleNames: [roleName] },
       );
-      success(`Role "${roleName}" removed from user "${userId}".`);
-    });
-
-  // Keep 'remove' as an alias for backward compat
-  role
-    .command('remove <userId> <roleName>')
-    .description('Remove a realm role from a user (alias for unassign)')
-    .requiredOption('--realm <realm>', 'Realm name')
-    .action(async (userId: string, roleName: string, opts) => {
-      const client = new HttpClient();
-      await client.delete(
-        `/admin/realms/${opts.realm}/users/${userId}/role-mappings/realm`,
-        { roleNames: [roleName] },
-      );
-      success(`Role "${roleName}" removed from user "${userId}".`);
+      success(`Role "${roleName}" removed from user "${reference}".`);
     });
 }
