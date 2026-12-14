@@ -40,7 +40,6 @@ import {
   PaginateList,
 } from '../common/dto/pagination.dto.js';
 
-
 /** GET /users/:id/consents/history: 20 by default, up to 100. */
 export const CONSENT_HISTORY_PAGE: PaginationOptions = {
   defaultMax: 20,
