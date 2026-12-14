@@ -58,15 +58,11 @@ func (rs *RoleService) Create(ctx context.Context, req CreateRoleRequest) (*Role
 	if req.Name == "" {
 		return nil, ErrInvalidConfig("Name is required")
 	}
-	resp, err := rs.client.doRequest(ctx, http.MethodPost, rs.rolesURL(), req)
+	resp, err := rs.client.doRequest(ctx, "create role", http.MethodPost, rs.rolesURL(), req, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("create role: status %d", resp.StatusCode))
-	}
 
 	var role Role
 	if err := json.NewDecoder(resp.Body).Decode(&role); err != nil {
@@ -77,18 +73,11 @@ func (rs *RoleService) Create(ctx context.Context, req CreateRoleRequest) (*Role
 
 // Get fetches a single realm role by name.
 func (rs *RoleService) Get(ctx context.Context, name string) (*Role, error) {
-	resp, err := rs.client.doRequest(ctx, http.MethodGet, rs.roleURL(name), nil)
+	resp, err := rs.client.doRequest(ctx, "get role", http.MethodGet, rs.roleURL(name), nil, ErrRoleNotFound(name))
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrRoleNotFound(name)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("get role: status %d", resp.StatusCode))
-	}
 
 	var role Role
 	if err := json.NewDecoder(resp.Body).Decode(&role); err != nil {
@@ -99,15 +88,11 @@ func (rs *RoleService) Get(ctx context.Context, name string) (*Role, error) {
 
 // List returns all realm roles. Client roles are excluded by the backend.
 func (rs *RoleService) List(ctx context.Context) ([]*Role, error) {
-	resp, err := rs.client.doRequest(ctx, http.MethodGet, rs.rolesURL(), nil)
+	resp, err := rs.client.doRequest(ctx, "list roles", http.MethodGet, rs.rolesURL(), nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("list roles: status %d", resp.StatusCode))
-	}
 
 	var roles []*Role
 	if err := json.NewDecoder(resp.Body).Decode(&roles); err != nil {
@@ -119,18 +104,11 @@ func (rs *RoleService) List(ctx context.Context) ([]*Role, error) {
 // Update applies a partial update to the role with the given name and
 // returns the updated record.
 func (rs *RoleService) Update(ctx context.Context, name string, req UpdateRoleRequest) (*Role, error) {
-	resp, err := rs.client.doRequest(ctx, http.MethodPut, rs.roleURL(name), req)
+	resp, err := rs.client.doRequest(ctx, "update role", http.MethodPut, rs.roleURL(name), req, ErrRoleNotFound(name))
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrRoleNotFound(name)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("update role: status %d", resp.StatusCode))
-	}
 
 	var role Role
 	if err := json.NewDecoder(resp.Body).Decode(&role); err != nil {
@@ -141,17 +119,11 @@ func (rs *RoleService) Update(ctx context.Context, name string, req UpdateRoleRe
 
 // Delete removes the role with the given name.
 func (rs *RoleService) Delete(ctx context.Context, name string) error {
-	resp, err := rs.client.doRequest(ctx, http.MethodDelete, rs.roleURL(name), nil)
+	resp, err := rs.client.doRequest(ctx, "delete role", http.MethodDelete, rs.roleURL(name), nil, ErrRoleNotFound(name))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrRoleNotFound(name)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ErrServerError(fmt.Sprintf("delete role: status %d", resp.StatusCode))
-	}
 	return nil
 }

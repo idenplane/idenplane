@@ -1556,6 +1556,12 @@ describe('AuthService', () => {
         expect(payload).not.toHaveProperty('sid');
       });
 
+      it('omits acr from the service account access token', async () => {
+        await request();
+
+        expect(jwkService.signJwt.mock.calls[0][0]).not.toHaveProperty('acr');
+      });
+
       it('does not count the service account as an active user', async () => {
         await request();
         expect(usage.record).not.toHaveBeenCalled();

@@ -227,10 +227,11 @@ func (c *Client) authHeader() string {
 // doRequest builds, authenticates, and dispatches an admin API request.
 // When body is non-nil it is JSON-encoded and the Content-Type header set.
 // Admin calls use the configured API key or Bearer admin JWT.
+// If notFound is provided, it supplies the error for a 404 response.
 //
 // This is shared by UserService, RoleService, and GroupService, all of which
 // speak the same admin-API conventions.
-func (c *Client) doRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
+func (c *Client) doRequest(ctx context.Context, operation, method, path string, body any, notFound *Error) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -263,7 +264,53 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any) (
 	if err != nil {
 		return nil, requestError(ctx, "request failed", err)
 	}
-	return resp, nil
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+
+	failure := ErrServerError(fmt.Sprintf("%s: status %d", operation, resp.StatusCode))
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		failure.Code = ErrCodeNotAuthenticated
+	case http.StatusForbidden:
+		failure.Code = ErrCodeForbidden
+	case http.StatusNotFound:
+		if notFound != nil {
+			failure = notFound
+		}
+	}
+	if detail := adminErrorDetail(resp.Body); detail != "" {
+		failure.Message += ": " + detail
+	}
+	return nil, failure
+}
+
+func adminErrorDetail(body io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	if err != nil {
+		return ""
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+
+	var details []string
+	for _, field := range []string{"message", "error", "error_description"} {
+		values, ok := payload[field].([]any)
+		if !ok {
+			values = []any{payload[field]}
+		}
+		for _, value := range values {
+			if detail, ok := value.(string); ok {
+				if detail = strings.TrimSpace(detail); detail != "" {
+					details = append(details, detail)
+				}
+			}
+		}
+	}
+	return strings.Join(details, ", ")
 }
 
 // Error is the base error type for Idenplane errors.
@@ -288,6 +335,7 @@ type ErrorCode string
 const (
 	ErrCodeInvalidConfig    ErrorCode = "invalid_config"
 	ErrCodeNotAuthenticated ErrorCode = "not_authenticated"
+	ErrCodeForbidden        ErrorCode = "forbidden"
 	ErrCodeTokenExpired     ErrorCode = "token_expired"
 	ErrCodeServerError      ErrorCode = "server_error"
 	ErrCodeNetworkError     ErrorCode = "network_error"
