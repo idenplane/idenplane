@@ -25,6 +25,7 @@ import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { SetPasswordDto } from './dto/set-password.dto.js';
+import { USERS_PAGE } from './dto/users-pagination.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
@@ -39,8 +40,6 @@ import {
   PaginateList,
 } from '../common/dto/pagination.dto.js';
 
-/** GET /users: 20 by default, up to 1000. */
-export const USERS_PAGE: PaginationOptions = { defaultMax: 20, maxCap: 1000 };
 
 /** GET /users/:id/consents/history: 20 by default, up to 100. */
 export const CONSENT_HISTORY_PAGE: PaginationOptions = {
@@ -189,7 +188,10 @@ export class UsersController {
 
   @Get(':userId')
   @ApiOperation({ summary: 'Get a user by ID' })
-  @ApiResponse({ status: 200, description: 'User details' })
+  @ApiResponse({
+    status: 200,
+    description: 'User details including passwordChangeRequired',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'User not found' })
   findOne(@CurrentRealm() realm: Realm, @Param('userId') userId: string) {
@@ -247,7 +249,12 @@ export class UsersController {
     @Param('userId') userId: string,
     @Body() dto: SetPasswordDto,
   ) {
-    return this.usersService.setPassword(realm, userId, dto.password);
+    return this.usersService.setPassword(
+      realm,
+      userId,
+      dto.password,
+      dto.temporary,
+    );
   }
 
   @Post(':userId/send-verification-email')

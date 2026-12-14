@@ -1585,11 +1585,12 @@ export class BrokerService {
       `Federated sign-in refused: user ${user.id} is already linked to '${idp.alias}' ` +
         `as ${JSON.stringify(linkedExternalUserId)}, not ${JSON.stringify(external.sub)}`,
     );
-    await this.events
+    void this.events
       ?.recordLoginEvent({
         realmId: idp.realmId,
         userId: user.id,
         type: LoginEventType.LOGIN_ERROR,
+        username: external.preferredUsername || external.email || external.sub,
         error: FEDERATED_LINK_CONFLICT,
         details: {
           identityProvider: idp.alias,

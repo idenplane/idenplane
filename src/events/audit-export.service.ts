@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { Prisma as _Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { adminEventJson } from './admin-event-chain.js';
+import { resolveAdminActorNames } from './admin-event-actors.js';
 
 export interface ExportLoginEventsParams {
   realmId: string;
@@ -77,6 +78,7 @@ const ADMIN_EVENT_CSV_HEADERS = [
   'ipAddress',
   'representation',
   'createdAt',
+  'actorName',
 ];
 
 @Injectable()
@@ -165,6 +167,8 @@ export class AuditExportService {
       take: params.limit,
     });
 
+    const names = await resolveAdminActorNames(this.prisma, events);
+
     if (params.format === 'csv') {
       const filename = `admin-events-${params.realmId}-${Date.now()}.csv`;
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -186,6 +190,7 @@ export class AuditExportService {
             evt.ipAddress,
             evt.representation,
             evt.createdAt.toISOString(),
+            names.get(evt.adminUserId) ?? null,
           ]) + '\n',
         );
       }
@@ -197,7 +202,12 @@ export class AuditExportService {
         'Content-Disposition',
         `attachment; filename="${filename}"`,
       );
-      res.json(events.map(adminEventJson));
+      res.json(
+        events.map((event) => ({
+          ...adminEventJson(event),
+          actorName: names.get(event.adminUserId) ?? null,
+        })),
+      );
     }
   }
 }

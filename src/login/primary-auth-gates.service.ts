@@ -20,10 +20,12 @@ export interface PrimaryAuthRequest {
   /** The submitted login form; its OAuth fields survive a refusal. */
   form: Record<string, string | undefined>;
   /**
-   * Skip the password-expiry gate: the user was identified without a
+   * Skip the password-change gate: the user was identified without a
    * password (a passkey), as the passkey sign-in has always done.
    */
   skipPasswordExpiry?: boolean;
+  /** The username or email submitted for this sign-in, when available. */
+  username?: string;
   /**
    * The OAuth request (and remember-me) to resume once an expired password
    * is changed. Kept server-side, keyed by the change token; defaults to
@@ -38,7 +40,7 @@ export const PASSWORD_CHANGE_RESUME_TYPE = 'password_change_resume';
 /** How long a forced password change may take (the change token's TTL). */
 export const PASSWORD_CHANGE_TTL_SECONDS = 300;
 
-/** The sign-in an expired-password change interrupted. */
+/** The sign-in a required password change interrupted. */
 export interface PasswordChangeResume {
   userId: string;
   realmId: string;
@@ -118,6 +120,7 @@ export class PrimaryAuthGatesService {
           realmId: realm.id,
           type: LoginEventType.LOGIN_ERROR,
           userId: user.id,
+          username: request.username,
           clientId: form['client_id'],
           ipAddress: request.ipAddress,
           error: `Login blocked by risk assessment (score=${assessment.riskScore})`,
@@ -150,10 +153,25 @@ export class PrimaryAuthGatesService {
       };
     }
 
-    // Check password expiry
+    // The change page replaces local passwords. A linked account cannot
+    // satisfy a pending local password change with its directory password.
     if (
       !request.skipPasswordExpiry &&
-      this.passwordPolicyService.isExpired(user, realm)
+      user.passwordChangeRequired &&
+      user.federationLink
+    ) {
+      return this.backToLogin(
+        realm,
+        serverText('msgCannotChangePassword'),
+        form,
+      );
+    }
+
+    // Check for a required password change or expiry.
+    if (
+      !request.skipPasswordExpiry &&
+      (user.passwordChangeRequired ||
+        this.passwordPolicyService.isExpired(user, realm))
     ) {
       const changeToken = this.crypto.generateSecret(32);
       // Store a short-lived verification token for the change-password flow
@@ -176,7 +194,7 @@ export class PrimaryAuthGatesService {
 
       return {
         kind: 'block',
-        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent(serverText('msgPasswordExpired'))}`,
+        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent(serverText(user.passwordChangeRequired ? 'msgTemporaryPasswordChangeRequired' : 'msgPasswordExpired'))}`,
       };
     }
 

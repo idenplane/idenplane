@@ -601,6 +601,7 @@ export class RealmExportService {
         passwordHash: true,
         passwordAlgorithm: true,
         passwordChangedAt: true,
+        passwordChangeRequired: true,
         userCredentials: {
           where: { type: { in: ['totp', 'email'] }, verified: true },
           select: {
@@ -620,6 +621,7 @@ export class RealmExportService {
         entry.password = {
           hash: row.passwordHash,
           algorithm: row.passwordAlgorithm,
+          ...(row.passwordChangeRequired ? { changeRequired: true } : {}),
           ...(row.passwordChangedAt
             ? { changedAt: row.passwordChangedAt.toISOString() }
             : {}),

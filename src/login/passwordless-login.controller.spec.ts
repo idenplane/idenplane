@@ -175,6 +175,7 @@ describe('PasswordlessLoginController', () => {
         realm,
         method: 'code',
         user,
+        username: 'jane@example.com',
         oauthParams: {
           client_id: 'app',
           redirect_uri: 'https://app.example/cb',

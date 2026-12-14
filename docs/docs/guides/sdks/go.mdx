@@ -235,7 +235,7 @@ if err := client.Users.Delete(ctx, user.ID); err != nil {
 }
 ```
 
-The SDK sends pagination as `first` and `max`. The server ignores the `temporary` argument to `ResetPassword`.
+The SDK sends pagination as `first` and `max`. Pass `true` as the `temporary` argument to `ResetPassword` to require a password change at the next password sign-in.
 
 `Create` follows the admin API's `201` + `Location` header response with a `GET` to populate the full record, unless the `POST` body already carried one.
 

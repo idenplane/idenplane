@@ -754,6 +754,7 @@ export class FlowRuntimeService {
       await this.magicLinks.cancelFlowLink(state.magicLink.requestId);
     }
     state.magicLink = link;
+    if (!pinned) state.username = email;
     state.magicLinkSends = sends + 1;
     state.magicLinkSentAt = new Date().toISOString();
     if (pinned && !link) {
@@ -1088,6 +1089,10 @@ export class FlowRuntimeService {
     }
 
     const ip = resolveClientIp(req);
+    const username =
+      submission.endpoint === 'password'
+        ? (submission.username ?? '').trim()
+        : undefined;
     let outcome: StepOutcome & { user?: User };
     try {
       outcome = await this.runHandler(realm, step, submission, txn, pinned, ip);
@@ -1109,12 +1114,12 @@ export class FlowRuntimeService {
         return this.restartReply(realm, state, 'user_mismatch');
 
       case 'locked':
-        this.recordStepError(realm, state, step, ip, outcome.message);
+        this.recordStepError(realm, state, step, ip, outcome.message, username);
         await this.end(txn.id, realm, res);
         return this.restartReply(realm, state, 'locked');
 
       case 'failed': {
-        this.recordStepError(realm, state, step, ip, outcome.message);
+        this.recordStepError(realm, state, step, ip, outcome.message, username);
         const reply = await this.onFailed(
           realm,
           { ...active, txn },
@@ -1228,14 +1233,17 @@ export class FlowRuntimeService {
       return this.restartReply(realm, state, 'failed');
     }
 
-    if (identifying) {
+    const usedPassword = PASSWORD_STEP_TYPES.has(step.type);
+    if (submission.endpoint === 'password') {
+      state.username = (submission.username ?? '').trim();
+    }
+    if (identifying || (usedPassword && user.passwordChangeRequired)) {
       state.userId = user.id;
       if (submission.endpoint === 'password') {
         state.rememberMe = submission.rememberMe;
       }
-      // The gates, once, right after identification: risk (block / step-up),
-      // email verification, password expiry (not after a passkey, as the
-      // built-in passkey sign-in).
+      // Apply the account gates after identification. A later password step
+      // still has to enforce a pending password change.
       const gate = await this.gates.evaluate(realm, user, {
         ipAddress: resolveClientIp(req),
         userAgent: req.headers['user-agent'] ?? null,
@@ -1244,8 +1252,9 @@ export class FlowRuntimeService {
             ? submission.deviceFingerprint
             : null,
         form: state.oauthParams,
+        username: state.username,
         // No password was used: a passkey, a federated sign-in or a link.
-        skipPasswordExpiry: !PASSWORD_STEP_TYPES.has(step.type),
+        skipPasswordExpiry: !usedPassword,
         // After a forced password change the login starts again through
         // /auth with this request (the built-in path may not finish it).
         resume: {
@@ -1432,6 +1441,10 @@ export class FlowRuntimeService {
     // ACR and AMR from the receipts, and nothing else.
     const acr = acrFromReceipts(state.receipts);
     const amr = amrFromReceipts(state.receipts);
+    if (user.passwordChangeRequired && amr.includes('pwd')) {
+      await this.end(active.txn.id, realm, res);
+      return this.restartReply(realm, state, 'failed');
+    }
 
     // The legacy MFA rule, exactly as continueAfterPrimaryAuth applies it.
     const clientRequiresMfa =
@@ -1878,7 +1891,7 @@ export class FlowRuntimeService {
           ? err.message
           : null;
       if (message === null) throw err;
-      this.recordStepError(realm, state, step, ip, message);
+      this.recordStepError(realm, state, step, ip, message, loginName);
       const qs = new URLSearchParams({ error: message, captcha: '1' });
       // A password fallback of the current step keeps its password form.
       if (step.id !== this.currentStep(active)?.id) qs.set('password', '1');
@@ -2213,13 +2226,15 @@ export class FlowRuntimeService {
     step: RuntimeStep,
     ip: string,
     message: string,
+    username?: string,
   ): void {
     // The second-factor verifier records its own MFA error event.
     if (step.type === 'totp') return;
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
       type: LoginEventType.LOGIN_ERROR,
-      userId: state.userId ?? undefined,
+      userId: username === undefined ? (state.userId ?? undefined) : undefined,
+      username: username ?? state.username,
       clientId: state.oauthParams['client_id'],
       ipAddress: ip,
       error: message,

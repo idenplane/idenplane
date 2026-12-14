@@ -20,7 +20,7 @@ The Users API provides endpoints for managing users within a realm. All endpoint
 GET /admin/realms/:realmName/users
 ```
 
-Returns a paginated list of users in the realm, oldest first. Paging is `first`/`max`, like every admin list (see Pagination in the [API Reference](/api)).
+Returns a paginated list of users in the realm, oldest first. Paging is `first`/`max`, like every admin list (see Pagination in the [API Reference](./index.mdx)).
 
 ### Query Parameters
 
@@ -89,6 +89,7 @@ Creates a new user in the realm. The optional email, first name and last name ma
 | `enabled` | boolean | No | Whether user is enabled (default: true) |
 | `emailVerified` | boolean | No | Email is verified (default: false) |
 | `password` | string | No | Initial password (at least 8 characters; the realm's password policy applies) |
+| `temporary` | boolean | No | With a password, require the user to change it at the next password sign-in (default: false) |
 
 ### Request Example
 
@@ -127,7 +128,7 @@ curl -X POST "http://localhost:3000/admin/realms/master/users" \
 GET /admin/realms/:realmName/users/:userId
 ```
 
-Returns a single user by ID.
+Returns a single user by ID. The boolean `passwordChangeRequired` is true while a temporary password still needs to be changed.
 
 ### Request Example
 
@@ -147,6 +148,7 @@ curl -X GET "http://localhost:3000/admin/realms/master/users/user-uuid-456" \
   "lastName": "Doe",
   "enabled": true,
   "emailVerified": false,
+  "passwordChangeRequired": true,
   "createdAt": "2024-02-01T09:00:00Z",
   "updatedAt": "2024-02-01T09:00:00Z"
 }
@@ -236,8 +238,11 @@ Sets or resets a user's password.
 | Field | Type | Required | Description |
 |-------|------|---------|-------------|
 | `password` | string | Yes | New password |
+| `temporary` | boolean | No | Require the user to change this password at the next password sign-in (default: false) |
 
-The endpoint also accepts a `temporary` field, but ignores it: Idenplane has no "change password at next sign-in" action yet.
+With `"temporary": true`, the user enters the temporary password on the realm sign-in page and chooses a different password that meets the realm's policy before sign-in can finish. The realm issues no authorization code or tokens before the change. In a custom auth flow the browser restarts the original sign-in request after the change. Admin console sign-in and password step-up require the user to change a temporary password through the realm sign-in page first. Temporary passwords can be set for local accounts. Idenplane rejects temporary password requests for LDAP-managed accounts because the password and its change requirement would live in separate systems.
+
+A successful password change clears `passwordChangeRequired`. An admin reset with `temporary: false` or with the field omitted also clears it.
 
 **The user is signed out everywhere** (since 0.12.0). Setting the password ends every session the user has in the realm: OAuth sessions and their refresh tokens (offline tokens included), browser SSO sessions and forward-auth proxy sessions. For a `master` realm user, every admin console token they hold stops working too. Access tokens already issued stay valid until they expire (`accessTokenLifespan`, 5 minutes by default). The user signs in again with the new password.
 
@@ -248,7 +253,8 @@ curl -X PUT "http://localhost:3000/admin/realms/master/users/user-uuid-456/reset
   -H "x-admin-api-key: your-api-key-here" \
   -H "Content-Type: application/json" \
   -d '{
-    "password": "example-new-password-1"
+    "password": "example-new-password-1",
+    "temporary": true
   }'
 ```
 

@@ -925,6 +925,7 @@ export const EXPORT_MODELS = {
         'disablement ownership tied to the local LDAP link; the enabled status is exported separately',
       phoneNumber: 'enrolled SMS factor (encrypted); users enrol again',
       passwordChangedAt: 'credential state; goes with passwordHash',
+      passwordChangeRequired: 'credential state; goes with passwordHash',
       lockedUntil: 'brute-force runtime state',
       scimExternalId:
         "SCIM provisioning state: the IdP's id for the user, written again by its next sync",

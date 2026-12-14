@@ -514,6 +514,12 @@ export class AccountController {
       );
     }
 
+    if (user.passwordChangeRequired && newPassword === currentPassword) {
+      return res.redirect(
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
+      );
+    }
+
     if (ldapManaged) {
       // Set in LDAP, never stored here; if LDAP refuses, nothing changes.
       try {
@@ -525,6 +531,12 @@ export class AccountController {
         return res.redirect(
           `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
         );
+      }
+      if (user.passwordChangeRequired) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: { passwordChangeRequired: null },
+        });
       }
     } else {
       // Check password history
@@ -545,7 +557,11 @@ export class AccountController {
       const passwordHash = await this.crypto.hashPassword(newPassword);
       await this.prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash, passwordChangedAt: new Date() },
+        data: {
+          passwordHash,
+          passwordChangedAt: new Date(),
+          passwordChangeRequired: null,
+        },
       });
 
       // Record password history, with the replaced hash if it was not in

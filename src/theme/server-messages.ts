@@ -128,6 +128,8 @@ export const SERVER_MESSAGES = {
   msgVerifyEmailFirst:
     'Please verify your email address before signing in. Check your inbox for the verification link.',
   msgPasswordExpired: 'Your password has expired and must be changed.',
+  msgTemporaryPasswordChangeRequired:
+    'Change your temporary password to finish signing in.',
   msgMfaSetupRequired:
     'Two-factor authentication is required. Please set it up now.',
   msgUsernamePasswordRequired: 'Username and password are required',

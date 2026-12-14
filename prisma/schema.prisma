@@ -463,8 +463,9 @@ model User {
   /// type "sms" only: the verified number, encrypted at rest.
   phoneNumber String? @map("phone_number")
 
-  passwordChangedAt DateTime? @map("password_changed_at")
-  lockedUntil       DateTime? @map("locked_until")
+  passwordChangedAt      DateTime? @map("password_changed_at")
+  passwordChangeRequired Boolean?  @map("password_change_required")
+  lockedUntil            DateTime? @map("locked_until")
 
   /// The user's language (Keycloak's `locale` attribute): set when they
   /// pick one on a page, used for the pages and the emails they get.

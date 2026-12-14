@@ -204,6 +204,9 @@ describe('AuditExportService', () => {
         },
       ];
       prisma.adminEvent.findMany.mockResolvedValue(mockEvents);
+      prisma.$queryRaw.mockResolvedValue([
+        { actorId: 'admin-1', name: 'Alice' },
+      ]);
 
       const res = makeMockResponse();
       await service.exportAdminEvents(
@@ -211,7 +214,9 @@ describe('AuditExportService', () => {
         res as any,
       );
 
-      expect(res.json).toHaveBeenCalledWith(mockEvents);
+      expect(res.json).toHaveBeenCalledWith([
+        { ...mockEvents[0], actorName: 'Alice' },
+      ]);
     });
   });
 
@@ -231,6 +236,9 @@ describe('AuditExportService', () => {
         },
       ];
       prisma.adminEvent.findMany.mockResolvedValue(mockEvents);
+      prisma.$queryRaw.mockResolvedValue([
+        { actorId: 'admin-1', name: 'Alice' },
+      ]);
 
       const res = makeMockResponse();
       await service.exportAdminEvents(
@@ -248,9 +256,11 @@ describe('AuditExportService', () => {
       expect(headerRow).toContain('operationType');
       expect(headerRow).toContain('resourceType');
       expect(headerRow).toContain('resourcePath');
+      expect(headerRow.trimEnd()).toMatch(/,actorName$/);
 
       const dataRow: string = (res.write as jest.Mock).mock.calls[1][0];
       expect(dataRow).toContain('aevt-1');
+      expect(dataRow.trimEnd()).toMatch(/,Alice$/);
       expect(dataRow).toContain('DELETE');
       expect(dataRow).toContain('CLIENT');
       expect(res.end).toHaveBeenCalled();

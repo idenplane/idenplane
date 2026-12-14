@@ -238,7 +238,7 @@ with Client(Config.from_env()) as client:
     client.users.delete("user-id-123")
 ```
 
-The server ignores the optional `temporary` argument.
+Pass `temporary=True` to require a password change at the next password sign-in.
 
 ---
 

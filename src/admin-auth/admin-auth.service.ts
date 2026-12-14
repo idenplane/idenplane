@@ -209,6 +209,12 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (user.passwordChangeRequired) {
+      throw new UnauthorizedException(
+        'Change your temporary password on the realm sign-in page before signing in to the admin console',
+      );
+    }
+
     // Get admin roles
     const userRoles = await this.prisma.userRole.findMany({
       where: { userId: user.id },
@@ -328,6 +334,8 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('This sign-in was already completed');
     }
     const { user, roles, realmId } = await this.adminAccount(userId);
+    if (user.passwordChangeRequired)
+      throw new UnauthorizedException(CHALLENGE_GONE);
     await this.bruteForceService.resetFailures(realmId, user.id);
     return this.issueAdminToken(user, roles, proof);
   }

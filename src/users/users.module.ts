@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { UsersController } from './users.controller.js';
+import { RoleUsersController } from './role-users.controller.js';
 import { UsersService } from './users.service.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { ConsentModule } from '../consent/consent.module.js';
@@ -15,7 +16,7 @@ import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
     OrganizationsCoreModule,
     LdapWriteModule,
   ],
-  controllers: [UsersController],
+  controllers: [UsersController, RoleUsersController],
   providers: [UsersService],
   exports: [UsersService],
 })

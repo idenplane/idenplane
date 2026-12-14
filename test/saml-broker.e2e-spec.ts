@@ -582,19 +582,27 @@ describe('SAML identity-provider broker (e2e)', () => {
       expect(links.map((l) => l.externalUserId)).toEqual([
         'okta-first-subject',
       ]);
-      const event = await ctx.prisma.loginEvent.findFirst({
-        where: {
-          realmId: seeded.realm.id,
-          userId: user.id,
-          error: 'federated_identity_conflict',
-        },
-      });
+      const findEvent = () =>
+        ctx.prisma.loginEvent.findFirst({
+          where: {
+            realmId: seeded.realm.id,
+            userId: user.id,
+            error: 'federated_identity_conflict',
+          },
+        });
+      const deadline = Date.now() + 3000;
+      let event = await findEvent();
+      while (!event && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        event = await findEvent();
+      }
       expect(event?.type).toBe('LOGIN_ERROR');
       expect(event?.details).toMatchObject({
         identityProvider: ALIAS,
         providerType: 'saml',
         externalUserId: 'okta-second-subject',
         linkedExternalUserId: 'okta-first-subject',
+        username: expect.any(String),
       });
     } finally {
       await ctx.prisma.realm.update({

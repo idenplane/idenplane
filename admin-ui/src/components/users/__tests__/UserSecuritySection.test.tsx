@@ -9,6 +9,29 @@ import UserSecuritySection from '../UserSecuritySection';
 const BASE = '/admin/realms';
 
 describe('UserSecuritySection', () => {
+  it('sends a temporary password when the switch is enabled', async () => {
+    let body: unknown;
+    server.use(
+      http.put(`${BASE}/:name/users/:id/reset-password`, async ({ request }) => {
+        body = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <UserSecuritySection realmName="my-realm" userId="u1" username="alice" />,
+    );
+
+    const temporary = screen.getByRole('switch', { name: 'Temporary' });
+    expect(temporary).not.toBeChecked();
+    await user.type(screen.getByLabelText('New Password'), 'TestPassword123!');
+    await user.click(temporary);
+    await user.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(await screen.findByText('Password reset successfully.')).toBeInTheDocument();
+    expect(body).toEqual({ password: 'TestPassword123!', temporary: true });
+    expect(temporary).not.toBeChecked();
+  });
+
   it('lists the second factors and removes only the phone', async () => {
     let smsDeleted = false;
     let allDeleted = false;

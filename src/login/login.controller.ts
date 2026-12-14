@@ -544,6 +544,7 @@ export class LoginController {
         userAgent: req.headers['user-agent'] ?? null,
         deviceFingerprint: body.device_fingerprint ?? null,
         form: b,
+        username: body.username,
       });
       if (gates.kind === 'block') {
         return res.redirect(gates.redirectUrl);
@@ -587,6 +588,7 @@ export class LoginController {
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
         type: LoginEventType.LOGIN_ERROR,
+        username: body.username,
         clientId: body.client_id,
         ipAddress: resolveClientIp(req),
         error: errMessage,
@@ -1345,20 +1347,27 @@ export class LoginController {
     const user = await this.prisma.user.findUnique({
       where: { id: record.userId },
     });
-    if (!user || !user.passwordHash) {
+    if (
+      !user?.enabled ||
+      !user.passwordHash ||
+      (user.passwordChangeRequired && user.federationLink)
+    ) {
       return res.redirect(
         `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgUserNotFound'))}`,
       );
     }
 
     // Verify current password
-    const valid = await this.passwords.verifyUserPassword(
-      user,
-      currentPassword,
-    );
+    const { valid } = await this.passwords.check(user, currentPassword);
     if (!valid) {
       return res.redirect(
         `${redirectBase}&error=${encodeURIComponent(serverText('msgCurrentPasswordIncorrect'))}`,
+      );
+    }
+
+    if (user.passwordChangeRequired && newPassword === currentPassword) {
+      return res.redirect(
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
       );
     }
 
@@ -1388,12 +1397,33 @@ export class LoginController {
       }
     }
 
-    // Update password
     const passwordHash = await this.crypto.hashPassword(newPassword);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash, passwordChangedAt: new Date() },
+    const passwordChangedAt = new Date();
+    const changed = await this.prisma.$transaction(async (tx) => {
+      // A concurrent reset or submission must not replace a newer password.
+      const { count } = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          enabled: true,
+          passwordHash: user.passwordHash,
+          passwordChangedAt: user.passwordChangedAt,
+          passwordChangeRequired: user.passwordChangeRequired,
+        },
+        data: {
+          passwordHash,
+          passwordChangedAt,
+          passwordChangeRequired: null,
+        },
+      });
+      if (!count) return false;
+      await tx.verificationToken.deleteMany({ where: { id: record.id } });
+      return true;
     });
+    if (!changed) {
+      return res.redirect(
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgChangePasswordSessionExpired'))}`,
+      );
+    }
 
     // Record history, with the replaced hash if it was not in it yet.
     await this.passwordPolicyService.recordHistory(
@@ -1403,9 +1433,6 @@ export class LoginController {
       realm.passwordHistoryCount,
       user,
     );
-
-    // Consume the token
-    await this.prisma.verificationToken.delete({ where: { id: record.id } });
 
     // Every password change ends the sessions opened with the old password.
     // The user is between the first factor and a session here, so there is
@@ -1421,7 +1448,12 @@ export class LoginController {
     const updated = resume
       ? await this.loginService.findUserById(user.id)
       : null;
-    if (!resume || !updated?.enabled) {
+    if (
+      !resume ||
+      !updated?.enabled ||
+      updated.passwordChangeRequired ||
+      updated.passwordChangedAt?.getTime() !== passwordChangedAt.getTime()
+    ) {
       return res.redirect(`/realms/${realm.name}/login?info=${info}`);
     }
     return this.resumeAfterPasswordChange(realm, updated, resume, req, res);
@@ -2500,7 +2532,7 @@ export class LoginController {
       }
       const [verified] = await this.prisma.user.updateManyAndReturn({
         where,
-        data: { emailVerified: true },
+        data: { emailVerified: true, passwordChangeRequired: null },
       });
       await this.sessions.revokeAllUserSessions(realm, previous.id);
       if (!verified) return invalidLink();
@@ -2519,6 +2551,7 @@ export class LoginController {
       data: {
         passwordHash,
         passwordChangedAt: new Date(),
+        passwordChangeRequired: null,
         emailVerified: true,
       },
     });

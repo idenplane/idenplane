@@ -58,6 +58,12 @@ Idenplane defaults to DENY when no policy matches. This ensures secure access co
 
 Roles are the foundation of RBAC in Idenplane. Users can be assigned multiple roles, directly or through groups (realm roles and client roles). A composite role contains other roles: whoever holds it holds them too, transitively, and policies see them in `subject.roles` and `subject.clientRoles`.
 
+### Listing users who hold a realm role
+
+`GET /admin/realms/{realm}/roles/{roleName}/users` lists direct assignments to the named realm role. Use `effective=true` to include assignments inherited through groups, parent groups and composite roles. The endpoint requires `roles:read` and returns `404` for an unknown realm role.
+
+The response is `{"users": [...], "total": 150}` and uses the same `first` and `max` rules as the [Users API](../api/users.md). The first page defaults to 20 users and a page can contain up to 1000.
+
 ### Assigning Roles to Users
 
 Create the role first. Set `USER_ID` to the user's ID and `ROLE_ID` to the ID of the existing `admin` realm role.
