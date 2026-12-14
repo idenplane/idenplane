@@ -13,13 +13,18 @@ function checkReport(report, dryRun, scopes) {
   assert.equal(report.source, 'keycloak', 'The administrator receives a Keycloak migration report');
   assert.equal(report.dryRun, dryRun, `The report identifies the requested ${action}`);
   assert.deepEqual(report.errors, [], `The administrator sees no errors in the ${action} report`);
-  // Keycloak ships with a conditional second-factor flow. Idenplane warns
-  // about the realm-wide policy even though this user has no second factor.
-  assert.equal(report.warnings.length, 1, `The ${action} reports only Keycloak’s conditional second-factor flow`);
-  assert.equal(report.warnings[0].entity, 'realm');
-  assert.match(report.warnings[0].message,
-    /^The browser flow asks for a second factor only .+\(a CONDITIONAL sub-flow.+mfaRequired off\)/,
-    `The ${action} explains that the migrated realm does not require MFA`);
+  // A stock Keycloak realm gives two warnings: its client registration
+  // policies come over with registration left off, and its conditional
+  // second-factor flow leaves realm-wide MFA off.
+  assert.equal(report.warnings.length, 2,
+    `The ${action} reports only Keycloak’s client registration policies and conditional second-factor flow`);
+  assert.ok(report.warnings.every((warning) => warning.entity === 'realm'));
+  assert.ok(report.warnings.some((warning) =>
+    /^The realm’s client registration policies were imported .+ stays off until you turn it on/.test(warning.message)),
+  `The ${action} explains that dynamic client registration stays off`);
+  assert.ok(report.warnings.some((warning) =>
+    /^The browser flow asks for a second factor only .+\(a CONDITIONAL sub-flow.+mfaRequired off\)/.test(warning.message)),
+  `The ${action} explains that the migrated realm does not require MFA`);
   const expected = { realms: 1, users: 1, clients: 1, roles: 1, groups: 1, scopes };
   for (const [entity, count] of Object.entries(expected)) {
     assert.deepEqual(report.summary[entity], { created: count, skipped: 0, failed: 0 },

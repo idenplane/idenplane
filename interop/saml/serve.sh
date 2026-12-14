@@ -19,5 +19,5 @@ php -r '
         exit(1);
     }
 '
-mkdir -p /tmp/interop-saml/sessions
+mkdir -p /tmp/interop-saml/sessions /tmp/interop-saml/cache
 exec php -d session.save_path=/tmp/interop-saml/sessions -S 0.0.0.0:8080 -t /tmp/interop-saml/www

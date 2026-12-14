@@ -3,6 +3,7 @@
 $config = [
     'baseurlpath' => 'http://localhost:3007/simplesaml/',
     'certdir' => '/tmp/interop-saml/cert/',
+    'cachedir' => '/tmp/interop-saml/cache/',
     'metadatadir' => '/tmp/interop-saml/metadata/',
     'metadata.sources' => [['type' => 'flatfile']],
     'secretsalt' => hash_file('sha256', '/tmp/interop-saml/cert/sp.key'),
