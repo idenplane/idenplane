@@ -473,10 +473,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Install from the repository checkout
-        run: |
-          node scripts/setup-env.cjs
-          docker compose --env-file .env.example --env-file .env \
-            -f docker-compose.yml -f walkthrough/compose.mail.yml up -d --wait --wait-timeout 180
+        run: bash scripts/ci/install-compose.sh -f walkthrough/compose.mail.yml up -d --wait --wait-timeout 180
 
       - name: Run the Chromium walkthrough
         working-directory: walkthrough

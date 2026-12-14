@@ -279,7 +279,9 @@ updates:
   # no config), so the module only ever moved when an advisory forced it. This
   # adds the routine version updates that keep it from drifting in between.
   - package-ecosystem: maven
-    directory: "/packages/idenplane-java"
+    directories:
+      - "/packages/idenplane-java"
+      - "/interop/spring"
     schedule:
       interval: weekly
       day: monday
@@ -368,6 +370,7 @@ updates:
       - "/packages/idenplane-angular"
       - "/packages/angular-aot-check"
       - "/walkthrough"
+      - "/interop"
       - "/packages/idenplane-nextjs"
       - "/packages/idenplane-cli"
       - "/packages/idenplane-http-internal"

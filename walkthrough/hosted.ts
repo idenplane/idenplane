@@ -1,6 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { admin, html, password, suffix, type AuthRequest, type Client, type Theme } from './fixtures';
 
+export { enterPassword } from './sign-in';
+
 export const protocol = (realm: string) => `/realms/${realm}/protocol/openid-connect`;
 const exact = { exact: true };
 
@@ -49,12 +51,6 @@ export async function signInRequest(page: Page, flow: AuthRequest) {
     await expect(page.locator(`#login-form input[name="${key}"]`),
       `The sign-in form still carries ${key} for the visitor’s application`).toHaveValue(flow.params.get(key)!);
   }
-}
-
-export async function enterPassword(page: Page, username: string, value = password) {
-  await field(page, 'Username or email').fill(username);
-  await field(page, 'Password').fill(value);
-  await button(page, 'Sign In').click();
 }
 
 export async function callback(page: Page, flow: AuthRequest, mode = 'query') {

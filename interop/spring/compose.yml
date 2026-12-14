@@ -1,0 +1,2 @@
+# Spring Boot runs on the host. This override uses the same Idenplane project.
+services: {}

@@ -1,0 +1,4 @@
+/test-results/
+/playwright-report/
+/spring/target/
+/.logs/
