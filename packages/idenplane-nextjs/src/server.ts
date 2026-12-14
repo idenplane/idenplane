@@ -116,6 +116,13 @@ export async function getServerAuth(
   assertSecureServerUrl(config.serverUrl, config.allowInsecureHttp);
   assertAudience(config.audience, 'getServerAuth');
 
+  // Wait for the request before the verifier reads the JWKS cache clock.
+  // Next.js 13 and 14 do not export connection().
+  const nextServer = await import('next/server');
+  if ('connection' in nextServer && typeof nextServer.connection === 'function') {
+    await nextServer.connection();
+  }
+
   const accessToken = cookies.get(config.cookieName ?? DEFAULT_ACCESS_TOKEN_COOKIE)?.value;
   if (!accessToken) return null;
 

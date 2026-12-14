@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { defineComponent, provide, h } from 'vue';
+import { computed, defineComponent, provide, h } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { IDENPLANE_KEY, IdenplanePlugin } from '../plugin.js';
 import { useAuth, useUser, usePermissions } from '../composables.js';
@@ -33,9 +33,9 @@ function buildClient(o: {
     on: vi.fn((event: string, handler: (data?: unknown) => void) => {
       if (!handlers[event]) handlers[event] = [];
       handlers[event].push(handler);
-      return () => {
+      return vi.fn(() => {
         handlers[event] = handlers[event].filter((h) => h !== handler);
-      };
+      });
     }),
     emit: (event: string, data?: unknown) => {
       handlers[event]?.forEach((h) => h(data));
@@ -128,6 +128,40 @@ describe('useAuth', () => {
     expect(client.logout).toHaveBeenCalled();
   });
 
+  it('keeps auth state in sync with the client after a false init result', async () => {
+    const client = buildClient();
+    const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;
+    const alice = { sub: 'u1', name: 'Alice', email: 'alice@example.com' };
+
+    client.isAuthenticated.mockReturnValue(true);
+    client.getUserInfo.mockReturnValue(alice);
+    client.emit('login');
+    await flushPromises();
+    expect(auth.isLoading.value).toBe(false);
+    expect(auth.isAuthenticated.value).toBe(true);
+    expect(auth.user.value).toEqual(alice);
+
+    client.isAuthenticated.mockReturnValue(false);
+    client.emit('logout');
+    expect(auth.isAuthenticated.value).toBe(false);
+    expect(auth.user.value).toBeNull();
+
+    client.isAuthenticated.mockReturnValue(true);
+    client.emit('ready', true);
+    expect(auth.isAuthenticated.value).toBe(true);
+    expect(auth.user.value).toEqual(alice);
+
+    client.isAuthenticated.mockReturnValue(false);
+    client.emit('ready', false);
+    expect(auth.isAuthenticated.value).toBe(false);
+    expect(auth.user.value).toBeNull();
+
+    client.isAuthenticated.mockReturnValue(true);
+    client.emit('tokenRefresh');
+    expect(auth.isAuthenticated.value).toBe(true);
+    expect(auth.user.value).toEqual(alice);
+  });
+
   it('stays loading during the callback exchange, including when ready(false) fires', async () => {
     vi.stubGlobal('window', { location: { href: 'http://localhost/callback?code=c&state=s' } });
     const client = buildClient();
@@ -204,6 +238,57 @@ describe('useUser', () => {
     await result.refresh();
     expect(client.fetchUserInfo).toHaveBeenCalled();
   });
+
+  it('keeps the user cleared when a refresh finishes after sign-out', async () => {
+    const alice = { sub: 'u1', name: 'Alice', email: 'alice@example.com' };
+    const client = buildClient({ authenticated: true, user: alice });
+    const result = withProvider(client, () => useUser()) as ReturnType<typeof useUser>;
+    const refresh = result.refresh();
+
+    client.getAccessToken.mockReturnValue(null);
+    client.emit('logout');
+    await refresh;
+
+    expect(result.user.value).toBeNull();
+  });
+
+  it('updates the mounted user on auth events and unsubscribes on unmount', () => {
+    const client = buildClient();
+    const alice = { sub: 'u1', name: 'Alice', email: 'alice@example.com' };
+    let result!: ReturnType<typeof useUser>;
+    const Probe = defineComponent({
+      setup() {
+        result = useUser();
+        return () => h('div');
+      },
+    });
+    const view = mount(Probe, { global: { provide: { [IDENPLANE_KEY]: client } } });
+    try {
+      expect(result.user.value).toBeNull();
+
+      client.isAuthenticated.mockReturnValue(true);
+      client.getUserInfo.mockReturnValue(alice);
+      client.emit('login');
+      expect(result.user.value).toEqual(alice);
+
+      client.getUserInfo.mockReturnValue({ ...alice, name: 'Alice Smith' });
+      client.emit('tokenRefresh');
+      expect(result.user.value?.name).toBe('Alice Smith');
+
+      client.isAuthenticated.mockReturnValue(false);
+      client.emit('logout');
+      expect(result.user.value).toBeNull();
+
+      client.isAuthenticated.mockReturnValue(true);
+      client.emit('ready', true);
+      expect(result.user.value?.name).toBe('Alice Smith');
+    } finally {
+      view.unmount();
+    }
+    for (const { value: unsubscribe } of client.on.mock.results) {
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    }
+  });
 });
 
 // ── usePermissions ────────────────────────────────────────────────
@@ -225,6 +310,28 @@ describe('usePermissions', () => {
     const client = buildClient({ authenticated: true, roles: ['read:data'] });
     const perms = withProvider(client, () => usePermissions()) as ReturnType<typeof usePermissions>;
     expect(perms.hasPermission('read:data')).toBe(true);
+  });
+
+  it('checks any or all realm roles reactively as the user signs in and out', () => {
+    const client = buildClient({ roles: ['admin', 'editor'] });
+    const perms = withProvider(client, () => usePermissions()) as ReturnType<typeof usePermissions>;
+    const canEdit = computed(() => perms.hasAnyRole(['missing', 'editor']));
+    const canManage = computed(() => perms.hasAllRoles(['admin', 'editor']));
+
+    expect(canEdit.value).toBe(false);
+    expect(canManage.value).toBe(false);
+
+    client.isAuthenticated.mockReturnValue(true);
+    client.emit('login');
+    expect(canEdit.value).toBe(true);
+    expect(canManage.value).toBe(true);
+    expect(perms.hasAnyRole(['missing'])).toBe(false);
+    expect(perms.hasAllRoles(['admin', 'missing'])).toBe(false);
+
+    client.isAuthenticated.mockReturnValue(false);
+    client.emit('logout');
+    expect(canEdit.value).toBe(false);
+    expect(canManage.value).toBe(false);
   });
 
   it('roles computed ref returns an array', () => {

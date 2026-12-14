@@ -1902,8 +1902,8 @@ export class AuthService {
       // RFC 9068 §2.2: surface the authentication context (acr) and methods
       // (amr) in the access token too, so a resource server can make step-up /
       // assurance decisions from the bearer token without needing the id_token.
-      // Mirror the id_token resolution (default acr = password).
-      acr: acr ?? ACR_PASSWORD,
+      // Only user grants have an authentication context. Default those to password.
+      ...(session === null ? {} : { acr: acr ?? ACR_PASSWORD }),
       ...(amr && amr.length > 0 ? { amr } : {}),
       // RFC 8705 §3.1, RFC 9449 §6.1. Protected, so withProtectedClaims
       // restores it after mappers and plugins: none of them can rebind or

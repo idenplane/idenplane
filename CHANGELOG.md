@@ -91,9 +91,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
 - **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
 
+### Added
+
+- **The Vue SDK can check several realm roles at once.** `usePermissions()` exposes `hasAnyRole()` and `hasAllRoles()`.
+
 ### Fixed
 
 - **The Python SDK installs its typing dependency on every Python.** `typing-extensions` was declared only for Python 3.10, while every module imports it, so `pip install idenplane` on Python 3.11 or later failed at import with `ModuleNotFoundError: No module named 'typing_extensions'` unless another package had installed it. Fixed in Python SDK 0.6.1; a test now checks that every module the SDK imports is an unconditional dependency. Found by installing the SDK on a clean machine.
+- **The Vue SDK updates `useUser()` after sign-in, sign-out, session restoration and token refresh.**
+- **The Vue SDK keeps `useAuth()` in sync when the client becomes ready or refreshes its token.**
+- **The Next.js SDK waits for the request before verifying server-side sessions.** Pages using Cache Components can verify tokens without a prerendering error from the JWKS cache clock.
+- **The Python SDK includes the server's reason in HTTP exceptions.** The full response body remains available on the exception.
+- **The Go SDK distinguishes unauthenticated and forbidden admin requests.** Errors for users, roles and groups include the server's reason when available.
+- **Service account access tokens omit the password authentication context.** The client credentials grant issues these tokens without a user sign-in.
 - **Clients imported from Keycloak keep their client scopes.** The Keycloak importer created a realm's client scopes, with their group membership mappers, but did not assign them to the imported clients, so an application lost the claims those scopes add (the `groups` claim, for example) after the migration. A client now gets the realm's client scopes it has in Keycloak, as default or optional scopes; Keycloak's own `web-origins`, `acr` and `basic` scopes, which Idenplane does not have, are left out. Found by the new Keycloak migration interop test.
 - **Java applications get an answer over plain HTTP.** The JDK HTTP client, which Spring Boot 4 uses by default, offers an HTTP/2 upgrade (`Upgrade: h2c`) on every request to an `http://` URL. Idenplane closed those connections without a response, so a Java application calling the token, UserInfo or JWKS endpoint over plain HTTP (an internal Docker or Kubernetes address, for example) failed with an I/O error. Only WebSocket upgrades are handled as upgrades now; any other request is answered in HTTP/1.1. Found by the new Spring Security interop test.
 - **Refresh token reuse under concurrency.** When several requests presented the same refresh token at once, one of them could fail with a 500 instead of `invalid_grant`: the session it loaded had just been ended by the reuse detection of another request. It now gets `invalid_grant`, like the others.
