@@ -42,6 +42,80 @@ function pagedClient(pages: Array<Array<Record<string, unknown>>>) {
 describe('LdapClientWrapper searches', () => {
   beforeEach(() => ClientMock.mockReset());
 
+  const groupSearch = {
+    groupsDn: 'ou=groups,dc=example',
+    groupObjectClass: 'group',
+    attributes: ['cn', 'member'],
+    rangedAttribute: 'member',
+  };
+  const groupDn = 'cn=large,ou=groups,dc=example';
+  const members = Array.from(
+    { length: 3001 },
+    (_, i) => `uid=user-${i},dc=example`,
+  );
+
+  it('reads every AD membership range on the bound search connection', async () => {
+    const client = pagedClient([
+      [
+        {
+          dn: groupDn,
+          cn: 'large',
+          member: [],
+          'Member;Range=0-1499': members.slice(0, 1500),
+        },
+      ],
+    ]);
+    client.search
+      .mockResolvedValueOnce({
+        searchEntries: [
+          { dn: groupDn, 'member;range=1500-2999': members.slice(1500, 3000) },
+        ],
+      })
+      .mockResolvedValueOnce({
+        searchEntries: [{ dn: groupDn, 'member;range=3000-*': members[3000] }],
+      });
+    ClientMock.mockReturnValue(client);
+
+    const onPage = jest.fn();
+    await new LdapClientWrapper(config, search).searchGroups(
+      groupSearch,
+      onPage,
+    );
+    expect(client.search).toHaveBeenNthCalledWith(1, groupDn, {
+      scope: 'base',
+      attributes: ['member;range=1500-*'],
+    });
+    expect(client.search).toHaveBeenNthCalledWith(2, groupDn, {
+      scope: 'base',
+      attributes: ['member;range=3000-*'],
+    });
+    expect(onPage).toHaveBeenCalledWith([
+      { dn: groupDn, attributes: expect.objectContaining({ member: members }) },
+    ]);
+  });
+
+  it('rejects an incomplete range rather than publishing an empty group', async () => {
+    const client = pagedClient([
+      [
+        {
+          dn: groupDn,
+          cn: 'large',
+          member: [],
+          'member;range=0-1499': members.slice(0, 1500),
+        },
+      ],
+    ]);
+    client.search.mockResolvedValue({
+      searchEntries: [{ dn: groupDn, 'member;range=1500-*': [] }],
+    });
+    ClientMock.mockReturnValue(client);
+    const onPage = jest.fn();
+    await expect(
+      new LdapClientWrapper(config, search).searchGroups(groupSearch, onPage),
+    ).rejects.toThrow('memberships kept');
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
   it('pages through the users with the paged results control', async () => {
     const client = pagedClient([
       [

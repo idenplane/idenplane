@@ -81,10 +81,12 @@ type Config struct {
 	// ClientSecret is the client secret for confidential clients. Optional for public clients.
 	ClientSecret string
 
-	// AdminToken is the bearer token used on admin API calls (e.g. UserService).
-	// Typically obtained via the client-credentials flow against a service account
-	// with the realm-management role. Leave empty to omit the Authorization header.
+	// AdminToken is an admin JWT from POST /admin/auth/login. It is sent as
+	// Bearer on admin API calls when AdminAPIKey is unset.
 	AdminToken string
+
+	// AdminAPIKey is the key sent in x-admin-api-key on admin API calls.
+	AdminAPIKey string
 
 	// Scopes is the OAuth 2.0 scopes to request (default: ["openid", "profile", "email"]).
 	Scopes []string
@@ -101,7 +103,7 @@ type Config struct {
 	// AllowInsecureHTTP permits ServerURL to use "http://" for a non-loopback
 	// host (default: false). Loopback hosts (localhost, 127.0.0.1, ::1) are
 	// always permitted over "http://" since local development has no TLS to
-	// offer. Anywhere else, plaintext HTTP would send the admin token and
+	// offer. Anywhere else, plaintext HTTP would send admin credentials and
 	// discovery responses over the wire unencrypted, so Validate rejects it
 	// unless this is set.
 	AllowInsecureHTTP bool
@@ -224,12 +226,12 @@ func (c *Client) authHeader() string {
 
 // doRequest builds, authenticates, and dispatches an admin API request.
 // When body is non-nil it is JSON-encoded and the Content-Type header set.
-// When the client has an AdminToken configured, the Authorization header is
-// attached so admin endpoints don't return 401.
+// Admin calls use the configured API key or Bearer admin JWT.
+// If notFound is provided, it supplies the error for a 404 response.
 //
 // This is shared by UserService, RoleService, and GroupService, all of which
-// speak the same admin-API conventions (JSON in/out, bearer auth).
-func (c *Client) doRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
+// speak the same admin-API conventions.
+func (c *Client) doRequest(ctx context.Context, operation, method, path string, body any, notFound *Error) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -246,14 +248,69 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any) (
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	if auth := c.authHeader(); auth != "" {
+	client := c.config.httpClient()
+	if c.config.AdminAPIKey != "" {
+		req.Header.Set("x-admin-api-key", c.config.AdminAPIKey)
+		// Go forwards custom headers on redirects, including to other hosts.
+		withoutRedirects := *client
+		withoutRedirects.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		client = &withoutRedirects
+	} else if auth := c.authHeader(); auth != "" {
 		req.Header.Set("Authorization", auth)
 	}
-	resp, err := c.config.httpClient().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, requestError(ctx, "request failed", err)
 	}
-	return resp, nil
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+
+	failure := ErrServerError(fmt.Sprintf("%s: status %d", operation, resp.StatusCode))
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		failure.Code = ErrCodeNotAuthenticated
+	case http.StatusForbidden:
+		failure.Code = ErrCodeForbidden
+	case http.StatusNotFound:
+		if notFound != nil {
+			failure = notFound
+		}
+	}
+	if detail := adminErrorDetail(resp.Body); detail != "" {
+		failure.Message += ": " + detail
+	}
+	return nil, failure
+}
+
+func adminErrorDetail(body io.Reader) string {
+	raw, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	if err != nil {
+		return ""
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+
+	var details []string
+	for _, field := range []string{"message", "error", "error_description"} {
+		values, ok := payload[field].([]any)
+		if !ok {
+			values = []any{payload[field]}
+		}
+		for _, value := range values {
+			if detail, ok := value.(string); ok {
+				if detail = strings.TrimSpace(detail); detail != "" {
+					details = append(details, detail)
+				}
+			}
+		}
+	}
+	return strings.Join(details, ", ")
 }
 
 // Error is the base error type for Idenplane errors.
@@ -278,6 +335,7 @@ type ErrorCode string
 const (
 	ErrCodeInvalidConfig    ErrorCode = "invalid_config"
 	ErrCodeNotAuthenticated ErrorCode = "not_authenticated"
+	ErrCodeForbidden        ErrorCode = "forbidden"
 	ErrCodeTokenExpired     ErrorCode = "token_expired"
 	ErrCodeServerError      ErrorCode = "server_error"
 	ErrCodeNetworkError     ErrorCode = "network_error"

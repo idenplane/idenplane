@@ -50,6 +50,15 @@ describe('Scoped admin API keys (e2e)', () => {
   let everywhere: { id: string; key: string };
   let keyMaker: { id: string; key: string };
 
+  it('reports that a realm-scoped writer cannot create realms', async () => {
+    const realmWriter = await createKey({
+      name: `${PREFIX}realm-writer`, permissions: ['realms:write'], realms: [REALM_A],
+    });
+    const response = await as(realmWriter.key).get('/admin/auth/permissions').expect(200);
+    expect(response.body).toMatchObject({ allRealms: false, realms: [REALM_A] });
+    await as(realmWriter.key).post('/admin/realms', { name: `${PREFIX}unavailable` }).expect(403);
+  });
+
   beforeAll(async () => {
     ctx = await createTestApp();
     await cleanup();
@@ -149,6 +158,69 @@ describe('Scoped admin API keys (e2e)', () => {
         readerA.key,
       );
     });
+  });
+
+  it('resolves actor names on admin event reads for scoped and server keys', async () => {
+    const realm = await ctx.prisma.realm.update({
+      where: { name: REALM_A },
+      data: { adminEventsEnabled: true },
+    });
+    try {
+      const key = await createKey({
+        name: `${PREFIX}event-actor`,
+        permissions: ['users:write'],
+        realms: [REALM_A],
+      });
+      const base = `/admin/realms/${REALM_A}`;
+      const ids = [`api-key:${key.id}`, 'api-key:admin'];
+      const usernames = [`${PREFIX}actor-scoped`, `${PREFIX}actor-root`];
+      await as(key.key)
+        .post(`${base}/users`, { username: usernames[0] })
+        .expect(201);
+      await root()
+        .post(`${base}/users`, { username: usernames[1] })
+        .expect(201);
+
+      const read = async (path: string) => {
+        const res = await root().get(path).expect(200);
+        return (
+          res.body as Array<{ representation?: { username?: string } }>
+        ).filter((e) => usernames.includes(e.representation?.username ?? ''));
+      };
+      const list = `${base}/admin-events?operationType=CREATE&resourceType=USER`;
+      const deadline = Date.now() + 3000;
+      let events = await read(list);
+      while (events.length < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        events = await read(list);
+      }
+      const expected = [
+        expect.objectContaining({
+          adminUserId: ids[0],
+          actorName: `${PREFIX}event-actor`,
+        }),
+        expect.objectContaining({
+          adminUserId: ids[1],
+          actorName: 'ADMIN_API_KEY',
+        }),
+      ];
+      expect(events).toEqual(expect.arrayContaining(expected));
+      expect(await read(`${base}/events/admin/export?format=json`)).toEqual(
+        expect.arrayContaining(expected),
+      );
+
+      await ctx.prisma.adminApiKey.delete({ where: { id: key.id } });
+      expect(await read(list)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ adminUserId: ids[0], actorName: null }),
+        ]),
+      );
+    } finally {
+      await ctx.prisma.realm.update({
+        where: { id: realm.id },
+        data: { adminEventsEnabled: false },
+      });
+    }
   });
 
   describe('enforcement by permission and realm', () => {

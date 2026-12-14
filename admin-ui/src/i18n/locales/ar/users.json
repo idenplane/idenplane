@@ -74,6 +74,7 @@
   "password.new": "كلمة المرور الجديدة",
   "password.success": "تمت إعادة تعيين كلمة المرور بنجاح.",
   "password.failed": "تعذّرت إعادة تعيين كلمة المرور.",
+  "password.temporary": "مؤقتة",
   "password.resetting": "جارٍ إعادة التعيين…",
   "password.reset": "إعادة تعيين كلمة المرور",
   "security.title": "الأمان",

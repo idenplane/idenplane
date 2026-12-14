@@ -21,6 +21,8 @@ export interface AuthenticatedAdmin {
   amr?: string[];
   /** The token's `auth_time` (seconds): when its factors were checked. */
   authTime?: number;
+  /** The user's original admin sign-in time in milliseconds. */
+  sessionStartedAt?: number;
   /**
    * A scoped admin API key, as authentication just read it from the
    * database. Its `userId` is `api-key:<key id>`.

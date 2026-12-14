@@ -80,6 +80,22 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     );
   });
 
+  it('saves only the description and keeps the scope name read-only', async () => {
+    server.use(http.put(SCOPE_URL, async ({ request }) => {
+      put = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(scope());
+    }));
+    const user = userEvent.setup();
+    renderPage();
+    const name = await screen.findByLabelText('Name', { selector: '#name' });
+    expect(name).toHaveAttribute('readonly');
+    const description = screen.getByLabelText('Description', { exact: true });
+    await user.clear(description);
+    await user.type(description, 'Updated scope description');
+    await user.click(screen.getByRole('button', { name: 'Save', exact: true }));
+    await waitFor(() => expect(put).toEqual({ description: 'Updated scope description' }));
+  });
+
   it('offers the three token claim checkboxes, all on for a new mapper', async () => {
     renderPage();
     await screen.findByText('legacy claim');

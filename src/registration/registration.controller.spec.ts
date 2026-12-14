@@ -72,6 +72,21 @@ describe('RegistrationController', () => {
   });
 
   describe('register', () => {
+    it('says verification needs an administrator when email could not be sent', async () => {
+      service.register.mockResolvedValue({
+        userId: 'u1',
+        requiresApproval: false,
+        emailSent: false,
+      });
+      const result = await controller.register(
+        { ...realm, requireEmailVerification: true },
+        dto,
+        makeReq(),
+      );
+      expect(result.message).toContain('An administrator must verify');
+      expect(result.message).not.toContain('check your email');
+    });
+
     it('requires terms acceptance when the realm has terms of service', async () => {
       const tosRealm = {
         ...realm,

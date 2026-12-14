@@ -15,6 +15,10 @@ import {
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
+import {
+  authorizationResponse,
+  sendAuthorizationResponse,
+} from './authorization-response.js';
 import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
 import { RequestObjectService } from './request-object.service.js';
 import { LoginService } from '../login/login.service.js';
@@ -81,7 +85,7 @@ export function sessionTooOld(
 export function stringParams(
   body: Record<string, unknown>,
 ): Record<string, string> {
-  const params: Record<string, string> = {};
+  const params = Object.create(null) as Record<string, string>;
   for (const [key, value] of Object.entries(body ?? {})) {
     if (typeof value === 'string') params[key] = value;
     else if (
@@ -130,11 +134,12 @@ export class OAuthController {
     @Res() res: Response,
   ) {
     // A repeated `resource` (RFC 8707 §2): its values, space-separated.
-    const resource = (query as Record<string, unknown>)['resource'];
-    const sent = Array.isArray(resource)
-      ? { ...query, resource: resource.map(String).join(' ') }
-      : query;
+    const sent = stringParams(query);
+    let params = sent;
     try {
+      if (Object.keys(query ?? {}).some((name) => !Object.hasOwn(sent, name))) {
+        throw new BadRequestException(serverText('msgRequestNotProcessed'));
+      }
       const hasRequest = sent['request'] !== undefined;
       if (hasRequest && sent['request_uri'] !== undefined) {
         throw new AuthorizationRequestError(
@@ -150,7 +155,7 @@ export class OAuthController {
             sent['request'],
           )
         : null;
-      const params = pushed ?? signed ?? sent;
+      params = pushed ?? signed ?? sent;
       // OIDC ui_locales: the application's choice of language is kept in the
       // locale cookie, so the login page this redirects to (and every form
       // post after it) is in that language.
@@ -177,11 +182,11 @@ export class OAuthController {
       );
     } catch (err) {
       // A failed request object cannot supply an error callback or state.
-      // Use the outer values only after checking the client's registered URI.
+      // For validation errors use only a callback registered to the client.
       if (
         err instanceof AuthorizationRequestError &&
-        err.oauthError === 'invalid_request_object' &&
-        (await this.tryRedirectRequestObjectError(realm, sent, res, err))
+        (err.useCallback || err.oauthError === 'invalid_request_object') &&
+        (await this.tryRedirectValidationError(realm, params, res, err))
       ) {
         return;
       }
@@ -224,18 +229,10 @@ export class OAuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const params = stringParams(body);
-    // Preserve the presence of duplicate or non-string routing parameters
-    // so an invalid signed request cannot fall through to the plain flow.
-    for (const name of ['request', 'request_uri']) {
-      if (body?.[name] !== undefined && params[name] === undefined) {
-        params[name] = '';
-      }
-    }
-    return this.authorize(realm, params, req, res);
+    return this.authorize(realm, body, req, res);
   }
 
-  private async tryRedirectRequestObjectError(
+  private async tryRedirectValidationError(
     realm: Realm,
     params: Record<string, unknown>,
     res: Response,
@@ -257,10 +254,18 @@ export class OAuthController {
     }
     this.redirectWithError(
       res,
-      redirectUri,
+      realm,
+      {
+        redirect_uri: redirectUri,
+        state: typeof state === 'string' ? state : undefined,
+        response_mode:
+          error.useCallback === 'requested' &&
+          typeof params['response_mode'] === 'string'
+            ? params['response_mode']
+            : undefined,
+      },
       error.oauthError,
       error.message,
-      typeof state === 'string' ? state : undefined,
     );
     return true;
   }
@@ -331,12 +336,12 @@ export class OAuthController {
     ) {
       return this.redirectWithError(
         res,
-        query['redirect_uri'],
+        realm,
+        query,
         'invalid_request',
         pushed && !hasPushedRequest
           ? 'Pushed authorization requests are required for this client'
           : 'A signed authorization request object is required for this client',
-        query['state'],
       );
     }
 
@@ -349,10 +354,10 @@ export class OAuthController {
     if (targets.error !== undefined) {
       return this.redirectWithError(
         res,
-        query['redirect_uri'],
+        realm,
+        query,
         targets.error,
         targets.description,
-        query['state'],
       );
     }
 
@@ -362,10 +367,10 @@ export class OAuthController {
     if (badPrompt) {
       return this.redirectWithError(
         res,
-        query['redirect_uri'],
+        realm,
+        query,
         'invalid_request',
         badPrompt,
-        query['state'],
       );
     }
 
@@ -420,10 +425,10 @@ export class OAuthController {
           if (silent) {
             return this.redirectWithError(
               res,
-              query['redirect_uri'],
+              realm,
+              query,
               'login_required',
               'The sign-in is older than max_age',
-              query['state'],
             );
           }
           if (boundFlow) {
@@ -463,10 +468,10 @@ export class OAuthController {
           if (silent) {
             return this.redirectWithError(
               res,
-              query['redirect_uri'],
+              realm,
+              query,
               'interaction_required',
               'Additional authentication is required',
-              query['state'],
             );
           }
           return this.flowRuntime.beginFromAuthorize(
@@ -495,10 +500,10 @@ export class OAuthController {
         ) {
           return this.redirectWithError(
             res,
-            query['redirect_uri'],
+            realm,
+            query,
             UNMET_AUTHENTICATION_REQUIREMENTS,
             'The requested authentication level is not supported',
-            query['state'],
           );
         }
         const claimsAcr = enforceAcr
@@ -529,10 +534,10 @@ export class OAuthController {
         ) {
           return this.redirectWithError(
             res,
-            query['redirect_uri'],
+            realm,
+            query,
             'interaction_required',
             'Additional authentication is required',
-            query['state'],
           );
         }
 
@@ -594,10 +599,10 @@ export class OAuthController {
             if (silent) {
               return this.redirectWithError(
                 res,
-                query['redirect_uri'],
+                realm,
+                query,
                 'consent_required',
                 'User consent is required',
-                query['state'],
               );
             }
             const reqId = await this.consentService.storeConsentRequest({
@@ -626,12 +631,18 @@ export class OAuthController {
           query as unknown as AuthorizeParams,
           ssoAuthContext,
         );
-        return res.redirect(302, result.redirectUrl);
+        return sendAuthorizationResponse(res, realm, this.themeRender, result);
       }
     }
 
     if (silent) {
-      return this.handlePromptNone(res, query['redirect_uri'], query['state']);
+      return this.redirectWithError(
+        res,
+        realm,
+        query,
+        'login_required',
+        'User is not authenticated',
+      );
     }
 
     if (boundFlow) {
@@ -679,31 +690,21 @@ export class OAuthController {
 
   private redirectWithError(
     res: Response,
-    redirectUri: string,
+    realm: Realm,
+    query: Record<string, string | undefined>,
     error: string,
     errorDescription: string,
-    state?: string,
   ): void {
-    const url = new URL(redirectUri);
-    url.searchParams.set('error', error);
-    url.searchParams.set('error_description', errorDescription);
-    if (state !== undefined) {
-      url.searchParams.set('state', state);
-    }
-    res.redirect(302, url.toString());
-  }
-
-  private handlePromptNone(
-    res: Response,
-    redirectUri: string,
-    state?: string,
-  ): void {
-    this.redirectWithError(
+    sendAuthorizationResponse(
       res,
-      redirectUri,
-      'login_required',
-      'User is not authenticated',
-      state,
+      realm,
+      this.themeRender,
+      authorizationResponse(
+        query['redirect_uri']!,
+        query['response_mode'],
+        { error, error_description: errorDescription },
+        query['state'],
+      ),
     );
   }
 

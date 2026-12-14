@@ -1,3 +1,4 @@
+import { loadServerConfig } from '../src/common/http/base-url.config';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -61,6 +62,30 @@ describe('Well-Known / OIDC Discovery (e2e)', () => {
       expect(body.id_token_signing_alg_values_supported).toContain('RS256');
       expect(body.scopes_supported).toContain('openid');
       expect(body.code_challenge_methods_supported).toContain('S256');
+    });
+
+    it('uses the clean configured URL and advertises authorization response modes', async () => {
+      const previous = process.env['BASE_URL'];
+      try {
+        process.env['BASE_URL'] = 'https://auth.example.test///';
+        await loadServerConfig();
+        const res = await request(app.getHttpServer())
+          .get(`/realms/${seeded.realm.name}/.well-known/openid-configuration`)
+          .expect(200);
+        const issuer = `https://auth.example.test/realms/${seeded.realm.name}`;
+        expect(res.body.issuer).toBe(issuer);
+        expect(res.body.end_session_endpoint).toBe(
+          `${issuer}/protocol/openid-connect/logout`,
+        );
+        expect(res.body.response_modes_supported).toEqual([
+          'query',
+          'fragment',
+          'form_post',
+        ]);
+      } finally {
+        if (previous === undefined) delete process.env['BASE_URL'];
+        else process.env['BASE_URL'] = previous;
+      }
     });
 
     it('should include introspection and revocation endpoints', async () => {

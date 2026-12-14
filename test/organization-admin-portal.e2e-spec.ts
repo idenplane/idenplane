@@ -326,7 +326,9 @@ describe('Organization admin portal (e2e)', () => {
     const alice = await sessionFor('alice');
     await alice.get(`/realms/${REALM}/account`);
     const res = await alice.post(`${base}/org-a/mfa`, { requireMfa: 'on' });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(303);
+    const retry = await alice.get(res.headers.location as string);
+    expect(retry.text).toContain('This page has expired. Please try again.');
   });
 
   describe('roles', () => {

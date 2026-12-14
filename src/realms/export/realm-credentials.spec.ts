@@ -13,6 +13,7 @@ describe('readCredentialsPayload', () => {
               hash: '$argon2id$v=19$m=65536,t=3,p=4$abc$def',
               algorithm: 'argon2',
               changedAt: '2026-11-01T10:00:00.000Z',
+              changeRequired: true,
             },
             totp: {
               secret: 'jbsw y3dp ehpk 3pxp',
@@ -37,6 +38,7 @@ describe('readCredentialsPayload', () => {
           hash: '$argon2id$v=19$m=65536,t=3,p=4$abc$def',
           algorithm: 'argon2',
           changedAt: '2026-11-01T10:00:00.000Z',
+          changeRequired: true,
         },
         totp: {
           secret: 'JBSWY3DPEHPK3PXP',

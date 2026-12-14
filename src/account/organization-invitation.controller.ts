@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Post,
   Req,
@@ -145,17 +144,12 @@ export class OrganizationInvitationController {
       return this.render(realm, req, res, check.status);
     }
 
-    const csrfToken = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), csrfToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     return this.render(realm, req, res, 'pending', {
       organizationName:
         check.organization.displayName ?? check.organization.name,
       role: check.invitation.role,
+      error: req.query?.['error'] ?? '',
       csrfToken,
     });
   }
@@ -170,14 +164,12 @@ export class OrganizationInvitationController {
     @Res() res: Response,
   ) {
     const cookies = req.cookies as Record<string, string | undefined>;
-    if (
-      !this.csrfService.validate(
-        body['_csrf'],
-        cookies?.[this.csrfService.cookieName(realm.name)],
-      )
-    ) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/account/organization-invitation',
+    );
     const user = await this.sessionUser(realm, req);
     if (!user) return res.redirect(302, `/realms/${realm.name}/login`);
 

@@ -7,7 +7,11 @@ failures without re-issuing the request.
 
 from __future__ import annotations
 
+import json
+
 import requests
+
+_MAX_ERROR_DETAIL_LENGTH = 300
 
 
 class IdenplaneError(Exception):
@@ -60,6 +64,30 @@ def _read_body(resp: requests.Response) -> str | None:
     return text if text else None
 
 
+def _error_detail(body: str) -> str:
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+
+    details: list[str] = []
+    for field in ("message", "error", "error_description"):
+        value = payload.get(field)
+        if isinstance(value, str):
+            value = [value]
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, str) and (detail := item.strip()):
+                    details.append(detail)
+
+    detail = ", ".join(details)
+    if len(detail) > _MAX_ERROR_DETAIL_LENGTH:
+        return detail[: _MAX_ERROR_DETAIL_LENGTH - 3] + "..."
+    return detail
+
+
 def _raise_for_status(resp: requests.Response) -> None:
     """Map ``requests.Response`` status codes to typed SDK exceptions.
 
@@ -72,6 +100,8 @@ def _raise_for_status(resp: requests.Response) -> None:
 
     body = _read_body(resp)
     message = f"HTTP {status} from {resp.request.method if resp.request else '?'} {resp.url}"
+    if body and (detail := _error_detail(body)):
+        message += f": {detail}"
 
     if status in (401, 403):
         raise AuthError(message, status_code=status, body=body)

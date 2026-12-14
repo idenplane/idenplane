@@ -5,6 +5,10 @@ export function listRealmGroups(client: HttpClient, realm: string): Promise<Grou
   return client.get(`/admin/realms/${encodeURIComponent(realm)}/groups`);
 }
 
+export async function resolveRealmGroup(client: HttpClient, realm: string, reference: string): Promise<GroupResponse> {
+  return resolveGroup(await listRealmGroups(client, realm), reference);
+}
+
 export function resolveGroup(groups: GroupResponse[], reference: string): GroupResponse {
   const byId = groups.find((group) => group.id === reference);
   if (byId) return byId;
@@ -18,8 +22,9 @@ export function resolveGroup(groups: GroupResponse[], reference: string): GroupR
     if (matches.length === 1) return matches[0];
   }
 
-  const byName = groups.find((group) => group.name === reference);
-  if (byName) return byName;
+  const byName = groups.filter((group) => group.name === reference);
+  if (byName.length > 1) throw new Error(`Group name "${reference}" is ambiguous. Use the full path or group ID.`);
+  if (byName.length === 1) return byName[0];
   throw new Error(`Group "${reference}" not found.`);
 }
 

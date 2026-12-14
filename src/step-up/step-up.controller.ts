@@ -649,8 +649,9 @@ export class StepUpController {
       }
 
       const ip = resolveClientIp(req);
+      let verified;
       try {
-        await this.loginService.validateCredentials(
+        verified = await this.loginService.validateCredentials(
           realm,
           user.username,
           password,
@@ -673,6 +674,12 @@ export class StepUpController {
         // Fails closed when the CAPTCHA cannot be verified.
         if (err instanceof LoginCaptchaUnavailableException) throw err;
         throw await this.invalidPassword(realm, ip, user.id);
+      }
+
+      if (verified.passwordChangeRequired) {
+        throw new UnauthorizedException(
+          'Change your temporary password before using password step-up',
+        );
       }
 
       await this.stepUpService.recordStepUp(

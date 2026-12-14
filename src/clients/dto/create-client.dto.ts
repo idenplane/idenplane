@@ -31,6 +31,7 @@ import {
 } from '../../client-auth/client-jwks.js';
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
 import { isClientBaseUrl } from '../client-base-url.js';
+import { normalizeWebOrigin } from '../web-origin.js';
 import {
   SIGNING_ALGORITHMS,
   type SigningAlgorithm,
@@ -179,6 +180,14 @@ export class CreateClientDto {
   @IsArray()
   @IsString({ each: true })
   @IsNoWildcardOrigin()
+  @Satisfies(
+    (value) =>
+      !Array.isArray(value) ||
+      value.every(
+        (origin) => origin === '*' || normalizeWebOrigin(origin) !== null,
+      ),
+    'must contain only origins such as https://app.example.com, with no path, query or fragment, or "+".',
+  )
   webOrigins?: string[];
 
   @ApiPropertyOptional({
@@ -201,10 +210,14 @@ export class CreateClientDto {
   @IsBoolean()
   requireConsent?: boolean;
 
-  @ApiPropertyOptional({ example: 'https://example.com/backchannel-logout' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'https://example.com/backchannel-logout',
+  })
   @IsOptional()
   @IsString()
-  backchannelLogoutUri?: string;
+  backchannelLogoutUri?: string | null;
 
   @ApiPropertyOptional({ default: true })
   @NotNullIfPresent()

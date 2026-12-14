@@ -24,6 +24,29 @@ describe('OAuthController', () => {
   });
 
   describe('authorize error rendering', () => {
+    it('renders 400 before checking scopes when a parameter is repeated', async () => {
+      const req = {};
+      const res = { status: jest.fn().mockReturnThis(), redirect: jest.fn() };
+
+      await controller.authorize(
+        realm,
+        { scope: ['openid', 'profile'] } as never,
+        req as never,
+        res as never,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(themeRender.render).toHaveBeenCalledWith(
+        res,
+        realm,
+        'login',
+        'error',
+        expect.any(Object),
+        req,
+      );
+      expect(oauthService.validateAuthRequest).not.toHaveBeenCalled();
+    });
+
     it('renders a themed error page (not raw JSON) when the client is unknown', async () => {
       oauthService.validateAuthRequest.mockRejectedValue(
         new NotFoundException('Client not found'),

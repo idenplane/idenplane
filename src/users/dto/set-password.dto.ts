@@ -8,7 +8,8 @@ export class SetPasswordDto {
   password!: string;
 
   @ApiPropertyOptional({
-    description: 'If true, the user must change the password on next login',
+    default: false,
+    description: 'Require a new password at the next password sign-in',
   })
   @IsOptional()
   @IsBoolean()

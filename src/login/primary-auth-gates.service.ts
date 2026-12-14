@@ -10,6 +10,7 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { serverText } from '../theme/server-messages.js';
+import { verificationRequiredUrl } from './hosted-oauth.js';
 
 /** The request a password sign-in came with, as the gates need it. */
 export interface PrimaryAuthRequest {
@@ -19,10 +20,12 @@ export interface PrimaryAuthRequest {
   /** The submitted login form; its OAuth fields survive a refusal. */
   form: Record<string, string | undefined>;
   /**
-   * Skip the password-expiry gate: the user was identified without a
+   * Skip the password-change gate: the user was identified without a
    * password (a passkey), as the passkey sign-in has always done.
    */
   skipPasswordExpiry?: boolean;
+  /** The username or email submitted for this sign-in, when available. */
+  username?: string;
   /**
    * The OAuth request (and remember-me) to resume once an expired password
    * is changed. Kept server-side, keyed by the change token; defaults to
@@ -37,7 +40,7 @@ export const PASSWORD_CHANGE_RESUME_TYPE = 'password_change_resume';
 /** How long a forced password change may take (the change token's TTL). */
 export const PASSWORD_CHANGE_TTL_SECONDS = 300;
 
-/** The sign-in an expired-password change interrupted. */
+/** The sign-in a required password change interrupted. */
 export interface PasswordChangeResume {
   userId: string;
   realmId: string;
@@ -117,16 +120,13 @@ export class PrimaryAuthGatesService {
           realmId: realm.id,
           type: LoginEventType.LOGIN_ERROR,
           userId: user.id,
+          username: request.username,
           clientId: form['client_id'],
           ipAddress: request.ipAddress,
           error: `Login blocked by risk assessment (score=${assessment.riskScore})`,
         });
 
-        return this.backToLogin(
-          realm,
-          'Login blocked due to suspicious activity. Check your email for details.',
-          form,
-        );
+        return this.backToLogin(realm, serverText('msgRiskBlocked'), form);
       }
 
       // STEP_UP is applied after the account gates below, so a risky
@@ -147,13 +147,31 @@ export class PrimaryAuthGatesService {
 
     // Check email verification requirement
     if (realm.requireEmailVerification && user.email && !user.emailVerified) {
-      return this.backToLogin(realm, serverText('msgVerifyEmailFirst'), form);
+      return {
+        kind: 'block',
+        redirectUrl: verificationRequiredUrl(realm.name, form),
+      };
     }
 
-    // Check password expiry
+    // The change page replaces local passwords. A linked account cannot
+    // satisfy a pending local password change with its directory password.
     if (
       !request.skipPasswordExpiry &&
-      this.passwordPolicyService.isExpired(user, realm)
+      user.passwordChangeRequired &&
+      user.federationLink
+    ) {
+      return this.backToLogin(
+        realm,
+        serverText('msgCannotChangePassword'),
+        form,
+      );
+    }
+
+    // Check for a required password change or expiry.
+    if (
+      !request.skipPasswordExpiry &&
+      (user.passwordChangeRequired ||
+        this.passwordPolicyService.isExpired(user, realm))
     ) {
       const changeToken = this.crypto.generateSecret(32);
       // Store a short-lived verification token for the change-password flow
@@ -176,7 +194,7 @@ export class PrimaryAuthGatesService {
 
       return {
         kind: 'block',
-        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent(serverText('msgPasswordExpired'))}`,
+        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent(serverText(user.passwordChangeRequired ? 'msgTemporaryPasswordChangeRequired' : 'msgPasswordExpired'))}`,
       };
     }
 
@@ -205,6 +223,21 @@ export class PrimaryAuthGatesService {
     const data = row.data as unknown as PasswordChangeResume;
     if (data.realmId !== realmId || data.userId !== userId) return null;
     return data;
+  }
+
+  /** The expired credential can only be used to restart sign-in. */
+  async passwordChangeRestartParams(changeToken: string, realmId: string) {
+    const row = await this.prisma.pendingAction.findUnique({
+      where: { tokenHash: this.resumeHash(changeToken) },
+    });
+    if (
+      !row ||
+      row.type !== PASSWORD_CHANGE_RESUME_TYPE ||
+      row.expiresAt.getTime() + 15 * 60_000 <= Date.now()
+    )
+      return {};
+    const data = row.data as unknown as PasswordChangeResume;
+    return data.realmId === realmId ? data.oauthParams : {};
   }
 
   private async storeResume(

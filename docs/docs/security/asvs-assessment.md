@@ -232,7 +232,7 @@ Every row below has its own recommendation.
 | V6.3.2 | 1 | Pass | src/admin-auth/admin-seed.service.ts:14-30 (random initial password; weak ones refused in production) |  |
 | V6.3.3 | 2 | Pass | src/admin-auth/admin-auth.service.ts (login, completeMfaLogin); src/admin-rbac/admin-access-policy.ts (decideAdminMfa); src/admin-auth/admin-seed.service.ts (required on new installs); test/admin-mfa.e2e-spec.ts | FIXED in 0.11.0: admin console sign-in asks for a second factor once the admin has one, and the server-wide requirement (on for new installs) confines an admin without one to enrolment. After an upgrade it is off until turned on; /admin/upgrade/health warns. End-user realms set `mfaRequired` per realm. |
 | V6.3.4 | 2 | Pass | src/device/device.controller.ts; src/auth/auth.service.ts (device and code grants refuse disabled users); src/admin-auth/admin-auth.service.ts; docs/docs/security/admin-mfa.md | Disabled users can no longer finish the device flow or exchange a code (0.10.0). FIXED in 0.11.0: admin sign-in enforces the admin's second factor on every pathway that issues a user token (password step, step-up, enrolment); the API key pathway is documented as break-glass. |
-| V6.4.1 | 1 | Partial | src/users/dto/set-password.dto.ts:15 (temporary ignored) | Initial passwords never expire or force a change. **Recommendation:** mustChangePassword flag (M). |
+| V6.4.1 | 1 | Supported | `src/login/primary-auth-gates.service.ts` | Temporary passwords set through the admin API require a password change before password sign-in can finish. |
 | V6.4.2 | 1 | Pass | No secret questions or hints |  |
 | V6.4.3 | 2 | Pass | src/login/login.controller.ts (reset sets the password, then normal login with MFA) |  |
 | V6.4.4 | 2 | Partial | src/mfa/mfa.service.ts (admin factor reset); src/admin-mfa/admin-mfa.service.ts (reset); docs/docs/security/admin-mfa.md | Since 0.11.0 an admin MFA reset needs the resetting admin's own recent MFA check (or the API key), is always recorded as an admin event, and the console asks to confirm who is asking. There is still no documented identity-proofing procedure for end users. **Recommendation:** Document one (S). |
@@ -245,7 +245,7 @@ Every row below has its own recommendation.
 | V6.6.2 | 2 | Pass | src/sms/sms-otp.service.ts:25-54; src/auth-flow/email-otp.service.ts:66 |  |
 | V6.6.3 | 2 | Pass | src/sms/sms-otp.service.ts:14-20,631; src/auth-flow/email-otp.service.ts:13-26 |  |
 | V6.8.1 | 2 | Pass | prisma/schema.prisma (FederatedIdentity unique per IdP); src/broker/broker.service.ts:555-583 |  |
-| V6.8.2 | 2 | Partial | src/broker/broker.service.ts:386-420 | Upstream id\_token is not verified; identity comes from userinfo over TLS with the IdP access token. **Recommendation:** Verify the id\_token via the IdP JWKS (M). |
+| V6.8.2 | 2 | Partial | src/broker/upstream-oidc.ts, src/broker/broker.service.ts | The broker now verifies the upstream ID token for OIDC providers configured with an issuer and JWKS URL, and checks that userinfo names the same subject. Other providers rely on userinfo over TLS. |
 | V6.8.3 | 2 | N/A | src/saml (IdP only) | Idenplane never consumes SAML assertions. The AuthnRequests it receives are accepted once per ID within their validity window since 0.11.0 (src/saml/saml-idp.service.ts claimRequestId; test/saml-request-replay.e2e-spec.ts). |
 | V6.8.4 | 2 | Partial | src/broker/broker.service.ts:375 | Upstream acr/amr are ignored. **Recommendation:** Map upstream amr; document the fallback (M). |
 
@@ -301,8 +301,8 @@ Every row below has its own recommendation.
 | Req | L | Status | Evidence | Notes and recommendation |
 |---|---|---|---|---|
 | V10.1.1 | 2 | Partial | admin-ui/src/context/AuthContext.tsx:5 | Admin access token lives in browser memory (refresh in an HttpOnly cookie). **Recommendation:** BFF for the console (L). |
-| V10.1.2 | 2 | Partial | src/broker/broker.service.ts:147-169,226-247 | Legacy broker state is not bound to the browser; no PKCE upstream. **Recommendation:** Bind state to a cookie; PKCE S256 upstream (M). |
-| V10.2.1 | 2 | Partial | src/broker/broker.service.ts:183-188 | Login CSRF possible on the legacy broker callback. **Recommendation:** As V10.1.2. |
+| V10.1.2 | 2 | Partial | src/broker/upstream-oidc.ts, src/broker/broker.service.ts, src/broker/broker.controller.ts | Since the assessment, the broker has added upstream PKCE S256 and bound built-in sign-in state to a browser cookie. |
+| V10.2.1 | 2 | Partial | src/broker/broker.controller.ts, test/broker-signin.e2e-spec.ts | Since the assessment, the built-in broker callback has started checking the initiating browser's cookie before exchanging the code. |
 | V10.2.2 | 2 | Pass | src/broker/broker.service.ts:181,243 | Per-IdP callback URL. |
 | V10.3.1 | 2 | Partial | src/tokens/access-token-type.ts; src/tokens/tokens.service.ts | FIXED in part: token type now checked; audience is not. **Recommendation:** See V9.2.3. |
 | V10.3.2 | 2 | Pass | src/tokens/tokens.service.ts:518-533 |  |

@@ -8,6 +8,9 @@ import { ModuleRef } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { redactAdminRepresentation } from './admin-event-redaction.js';
+import { LoginEventType } from './event-types.js';
+import { findUserByLoginName } from '../login/login-identifier.js';
+import { resolveAdminActorNames } from './admin-event-actors.js';
 import type {
   LoginEventTypeValue,
   OperationTypeValue,
@@ -30,6 +33,7 @@ import {
 export interface RecordLoginEventParams {
   realmId: string;
   userId?: string;
+  username?: string;
   sessionId?: string;
   type: LoginEventTypeValue;
   clientId?: string;
@@ -125,25 +129,54 @@ export class EventsService implements OnApplicationBootstrap {
   }
 
   async recordLoginEvent(params: RecordLoginEventParams): Promise<void> {
-    const realm = await this.prisma.realm.findUnique({
-      where: { id: params.realmId },
-      select: { eventsEnabled: true },
-    });
+    const realm = await this.prisma.realm
+      .findUnique({
+        where: { id: params.realmId },
+        select: { eventsEnabled: true },
+      })
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to check whether to record login event: ${(err as Error).message}`,
+        );
+        return null;
+      });
     if (!realm?.eventsEnabled) return;
 
+    let { userId, details } = params;
     try {
+      if (params.type === LoginEventType.LOGIN_ERROR) {
+        const submitted =
+          typeof params.username === 'string' ? params.username : '';
+        details = {
+          ...details,
+          username: Array.from(submitted.trim()).slice(0, 255).join(''),
+        };
+        if (!userId && submitted) {
+          try {
+            userId = (
+              await findUserByLoginName(this.prisma, params.realmId, submitted)
+            )?.id;
+          } catch (err) {
+            this.logger.warn(
+              `Failed to look up login event user: ${(err as Error).message}`,
+            );
+          }
+        }
+      }
       await this.prisma.loginEvent.create({
         data: {
           realmId: params.realmId,
-          userId: params.userId,
+          userId:
+            userId ??
+            (params.type === LoginEventType.LOGIN_ERROR ? null : undefined),
           sessionId: params.sessionId,
           type: params.type,
           clientId: params.clientId,
           ipAddress: params.ipAddress,
           error: params.error,
           details:
-            params.details !== undefined
-              ? (params.details as unknown as Prisma.InputJsonValue)
+            details !== undefined
+              ? (details as Prisma.InputJsonValue)
               : undefined,
         },
       });
@@ -158,12 +191,12 @@ export class EventsService implements OnApplicationBootstrap {
       realmId: params.realmId,
       eventType: `user.${params.type.toLowerCase()}`,
       payload: {
-        userId: params.userId,
+        userId,
         sessionId: params.sessionId,
         clientId: params.clientId,
         ipAddress: params.ipAddress,
         error: params.error,
-        details: params.details,
+        details,
       },
     });
 
@@ -174,12 +207,12 @@ export class EventsService implements OnApplicationBootstrap {
       {
         category: 'login',
         type: params.type,
-        userId: params.userId,
+        userId,
         sessionId: params.sessionId,
         clientId: params.clientId,
         ipAddress: params.ipAddress,
         error: params.error,
-        details: params.details,
+        details,
       },
     );
 
@@ -187,12 +220,12 @@ export class EventsService implements OnApplicationBootstrap {
     void this.pluginManager?.dispatchEvent({
       type: `user.${params.type.toLowerCase()}`,
       realmId: params.realmId,
-      userId: params.userId,
+      userId,
       sessionId: params.sessionId,
       clientId: params.clientId,
       ipAddress: params.ipAddress,
       error: params.error,
-      details: params.details,
+      details,
     });
   }
 
@@ -341,7 +374,7 @@ export class EventsService implements OnApplicationBootstrap {
 
     return this.prisma.loginEvent.findMany({
       where: where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: params.first ?? 0,
       take: params.max ?? 100,
     });
@@ -360,11 +393,15 @@ export class EventsService implements OnApplicationBootstrap {
 
     const events = await this.prisma.adminEvent.findMany({
       where: where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: params.first ?? 0,
       take: params.max ?? 100,
     });
-    return events.map(adminEventJson);
+    const names = await resolveAdminActorNames(this.prisma, events);
+    return events.map((event) => ({
+      ...adminEventJson(event),
+      actorName: names.get(event.adminUserId) ?? null,
+    }));
   }
 
   async clearLoginEvents(realmId: string): Promise<void> {

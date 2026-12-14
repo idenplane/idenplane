@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { prismaMigrateStatus } from './migrate-status.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RedisService } from '../redis/redis.service.js';
 import { policyProblems } from '../authorization/policy-engine.js';
 import { classifyIdpProviderType } from '../identity-providers/idp-provider-types.js';
 import { storedSamlConfig } from '../identity-providers/saml-config.js';
@@ -63,7 +64,10 @@ export const CRITICAL_TABLES = [
 @Injectable()
 export class UpgradeHealthService {
   private readonly logger = new Logger(UpgradeHealthService.name);
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   /**
    * Run all post-upgrade health checks.
@@ -737,9 +741,7 @@ export class UpgradeHealthService {
    * Check Redis connectivity.
    */
   private async checkRedisConnectivity(): Promise<UpgradeHealthCheck> {
-    const redisUrl = process.env['REDIS_URL'];
-
-    if (!redisUrl) {
+    if (!this.redis?.isConfigured()) {
       return {
         name: 'redis_connectivity',
         status: 'warn',
@@ -747,53 +749,12 @@ export class UpgradeHealthService {
       };
     }
 
-    try {
-      // Simple connectivity check using Node.js net
-      const { createConnection } = await import('net');
-      const url = new URL(redisUrl);
-      const host = url.hostname;
-      const port = parseInt(url.port || '6379', 10);
-
-      return new Promise((resolve) => {
-        const socket = createConnection({ host, port, timeout: 5000 });
-
-        socket.on('connect', () => {
-          socket.destroy();
-          resolve({
-            name: 'redis_connectivity',
-            status: 'pass',
-            message: 'Redis connection successful',
-            details: `${host}:${port}`,
-          });
-        });
-
-        socket.on('error', (err) => {
-          resolve({
-            name: 'redis_connectivity',
-            status: 'warn',
-            message: 'Redis connection failed',
-            details: err.message,
-          });
-        });
-
-        socket.on('timeout', () => {
-          socket.destroy();
-          resolve({
-            name: 'redis_connectivity',
-            status: 'warn',
-            message: 'Redis connection timed out',
-            details: `${host}:${port}`,
-          });
-        });
-      });
-    } catch (err) {
-      return {
-        name: 'redis_connectivity',
-        status: 'warn',
-        message: 'Unable to check Redis connectivity',
-        details: err instanceof Error ? err.message : String(err),
-      };
-    }
+    const alive = await this.redis.ping();
+    return {
+      name: 'redis_connectivity',
+      status: alive ? 'pass' : 'warn',
+      message: alive ? 'Redis connection successful' : 'Redis unavailable',
+    };
   }
 
   /**

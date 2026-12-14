@@ -135,10 +135,27 @@ the chart generates one.
 {{- if and $metricsToken (lt (len $metricsToken) 32) }}
 {{- fail "secrets.METRICS_TOKEN must be at least 32 characters. Leave it empty to have one generated (with serviceMonitor.enabled)." }}
 {{- end }}
-{{- if and (not .Values.postgresql.enabled) (not .Values.secrets.DATABASE_URL) }}
-{{- fail "postgresql.enabled is false: set secrets.DATABASE_URL to your database." }}
+{{- $hasDatabaseEnv := false }}
+{{- range .Values.extraEnv }}
+{{- if and (eq .name "DATABASE_URL") (or .value .valueFrom) }}
+{{- $hasDatabaseEnv = true }}
 {{- end }}
 {{- end }}
+{{- if and (not .Values.postgresql.enabled) (not (or .Values.secrets.DATABASE_URL $hasDatabaseEnv .Values.extraEnvFrom)) }}
+{{- fail "postgresql.enabled is false: supply DATABASE_URL via secrets, extraEnv or extraEnvFrom." }}
+{{- end }}
+{{- end }}
+
+{{/*
+Resolve the keys once per render. The Deployment checksum must use the same
+newly generated keys as the Secret on the first install.
+*/}}
+{{- define "idenplane.keysSecret" -}}
+{{- if not (hasKey . "idenplaneKeysSecret") -}}
+{{- $_ := set . "idenplaneKeysSecret" (include "idenplane.renderKeysSecret" .) -}}
+{{- end -}}
+{{- get . "idenplaneKeysSecret" -}}
+{{- end -}}
 
 {{/*
 The Secret holding the bootstrap file, and the file's key in it.

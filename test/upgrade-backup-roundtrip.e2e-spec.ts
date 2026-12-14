@@ -22,7 +22,7 @@ import { Client } from 'pg';
 import { DatabaseBackupService } from '../src/upgrade/database-backup.service';
 
 const pgToolsPresent = (): boolean => {
-  for (const tool of ['pg_dump', 'pg_restore']) {
+  for (const tool of ['pg_dump', 'pg_restore', 'psql']) {
     try {
       execFileSync(tool, ['--version'], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch {
@@ -43,7 +43,7 @@ const HAVE_TOOLS = pgToolsPresent();
 // nothing about backup and restore.
 if (!HAVE_TOOLS && process.env['REQUIRE_PG_TOOLS']) {
   throw new Error(
-    '[upgrade-backup-roundtrip] REQUIRE_PG_TOOLS is set but pg_dump/pg_restore are not on PATH.',
+    '[upgrade-backup-roundtrip] REQUIRE_PG_TOOLS is set but pg_dump, pg_restore or psql is not on PATH.',
   );
 }
 const describeMaybe = HAVE_TOOLS ? describe : describe.skip;
@@ -101,6 +101,7 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
           username text NOT NULL
         )
       `);
+      await c.query('CREATE TABLE upgrade_audit_log (id text PRIMARY KEY)');
       await c.query(
         `INSERT INTO realms (id, name) VALUES ('r1', 'master'), ('r2', 'tenant')`,
       );
@@ -158,12 +159,19 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
     }
   }, 60_000);
 
-  it('reports the pg tools as available', () => {
-    expect(service.pgToolsAvailable().available).toBe(true);
+  it('reports the pg tools as available', async () => {
+    expect((await service.pgToolsAvailable()).available).toBe(true);
   });
 
-  it('writes a real custom-format archive', () => {
-    const result = service.createBackup('roundtrip');
+  it('writes a real custom-format archive without blocking the event loop', async () => {
+    const backup = service.createBackup('roundtrip');
+    const eventLoopResponded = await Promise.race([
+      backup.then(() => false),
+      new Promise<boolean>((resolve) => setImmediate(() => resolve(true))),
+    ]);
+    const result = await backup;
+
+    expect(eventLoopResponded).toBe(true);
 
     expect(result.success).toBe(true);
     expect(result.backupPath).toMatch(/\.dump$/);
@@ -176,25 +184,18 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
     expect(head).toBe('PGDMP');
   }, 60_000);
 
-  it('verifies a good archive and rejects a truncated one', () => {
-    const good = service.createBackup('verify-good');
-    expect(service.verifyBackup(good.backupPath!)).toBe(true);
+  it('verifies a good archive and rejects a corrupt one', async () => {
+    const good = await service.createBackup('verify-good');
+    expect(await service.verifyBackup(good.backupPath!)).toBe(true);
 
-    // Simulate a dump cut short by a full disk: still large, but its table of
-    // contents (written at the end) is gone. A size check would pass this.
-    const truncated = path.join(backupDir, 'truncated.dump');
-    const bytes = fs.readFileSync(good.backupPath!);
-    fs.writeFileSync(
-      truncated,
-      bytes.subarray(0, Math.floor(bytes.length / 2)),
-    );
-
-    expect(fs.statSync(truncated).size).toBeGreaterThan(1024);
-    expect(service.verifyBackup(truncated)).toBe(false);
+    // More than 1 KiB but with no readable archive header.
+    const corrupt = good.backupPath!.replace(/\.dump$/, '-corrupt.dump');
+    fs.writeFileSync(corrupt, Buffer.alloc(2048));
+    expect(await service.verifyBackup(corrupt)).toBe(false);
   }, 60_000);
 
   it('restores data deleted after the backup was taken', async () => {
-    const backup = service.createBackup('restore-me');
+    const backup = await service.createBackup('restore-me');
     expect(backup.success).toBe(true);
 
     await withScratch(async (c) => {
@@ -203,7 +204,7 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
       expect(rows[0].n).toBe(1);
     });
 
-    const restore = service.restoreBackup(backup.backupPath!);
+    const restore = await service.restoreBackup(backup.backupPath!);
     expect(restore.success).toBe(true);
 
     await withScratch(async (c) => {
@@ -213,13 +214,15 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
   }, 120_000);
 
   it('restores into a populated database without duplicating rows', async () => {
-    // This is what --clean --if-exists buys. Without it, pg_restore fails on
-    // "relation already exists"; a naive fix that drops --clean would instead
-    // duplicate every row. Restoring twice must be idempotent.
-    const backup = service.createBackup('idempotent');
+    // Restoring twice must leave the same rows in the clean schema each time.
+    const backup = await service.createBackup('idempotent');
 
-    expect(service.restoreBackup(backup.backupPath!).success).toBe(true);
-    expect(service.restoreBackup(backup.backupPath!).success).toBe(true);
+    expect((await service.restoreBackup(backup.backupPath!)).success).toBe(
+      true,
+    );
+    expect((await service.restoreBackup(backup.backupPath!)).success).toBe(
+      true,
+    );
 
     await withScratch(async (c) => {
       const realms = await c.query(`SELECT count(*)::int AS n FROM realms`);

@@ -114,7 +114,7 @@ describe('Admin console MFA (e2e)', () => {
   };
 
   /** Enrols TOTP with `token`; the authenticator, codes and new token. */
-  const enrolTotp = async (token: string) => {
+  const enrolTotp = async (token: string, olderSetupFor?: string) => {
     const setup = await http()
       .post('/admin/auth/mfa/totp')
       .set(...bearer(token))
@@ -127,6 +127,12 @@ describe('Admin console MFA (e2e)', () => {
       digits: 6,
       period: 30,
     });
+    if (olderSetupFor) {
+      await ctx.prisma.userCredential.update({
+        where: { userId_type: { userId: olderSetupFor, type: 'totp' } },
+        data: { createdAt: new Date(Date.now() - 16 * 60_000) },
+      });
+    }
     const activated = await http()
       .post('/admin/auth/mfa/totp/activate')
       .set(...bearer(token))
@@ -238,9 +244,9 @@ describe('Admin console MFA (e2e)', () => {
       });
     });
 
-    it('enrols TOTP, shows the recovery codes once and upgrades the session', async () => {
+    it('enrols a pending TOTP secret after 15 minutes, shows recovery codes and upgrades the session', async () => {
       const before = await passwordToken('alice');
-      const enrolled = await enrolTotp(before);
+      const enrolled = await enrolTotp(before, ids.alice);
       alice.totp = enrolled.totp;
       alice.codes = enrolled.recoveryCodes;
 
@@ -308,6 +314,84 @@ describe('Admin console MFA (e2e)', () => {
           where: { userId: ids['alice'], type: 'MFA_VERIFY_ERROR' },
         }),
       ).toBe(1);
+    });
+
+    it('renews a valid console cookie past half-life without updating MFA proof', async () => {
+      const token = await signIn('alice', 'totp', await freshCode(alice.totp));
+      const before = claims(token);
+      const cookie = (value: string) =>
+        ['Cookie', `admin_rt=${value}`] as const;
+      const early = await http()
+        .get('/admin/auth/refresh')
+        .set(...cookie(token))
+        .expect(200);
+      expect(early.body.access_token).toBe(token);
+      expect(early.headers['cache-control']).toBe('no-store');
+      expect(early.headers['set-cookie']).toBeUndefined();
+
+      const clock = jest
+        .spyOn(Date, 'now')
+        .mockReturnValue((Number(before.iat) + 1801) * 1000);
+      const renewal = await (async () => {
+        try {
+          return await http()
+            .get('/admin/auth/refresh')
+            .set(...cookie(token))
+            .expect(200);
+        } finally {
+          clock.mockRestore();
+        }
+      })();
+      const renewed = renewal.body.access_token as string;
+      expect(renewed).not.toBe(token);
+      expect(String(renewal.headers['set-cookie'])).toContain(
+        `admin_rt=${renewed}`,
+      );
+      expect(String(renewal.headers['set-cookie'])).toContain('HttpOnly');
+      expect(claims(renewed)).toMatchObject({
+        acr: before.acr,
+        amr: before.amr,
+        auth_time: before.auth_time,
+      });
+      expect(Number(claims(renewed).exp)).toBeGreaterThan(Number(before.exp));
+
+      await http()
+        .post('/admin/auth/logout')
+        .set(...cookie(token))
+        .expect(200);
+      await http()
+        .get('/admin/auth/refresh')
+        .set(...cookie(renewed))
+        .expect(401);
+    });
+
+    it('refuses to renew a console session after its API key changes', async () => {
+      const login = await http()
+        .post('/admin/auth/login-with-api-key')
+        .send({ apiKey: TEST_ADMIN_API_KEY })
+        .expect(200);
+      const token = login.body.access_token as string;
+      expect(String(login.headers['set-cookie'])).toContain(
+        `admin_rt=${token}`,
+      );
+
+      const refresh = (value: string) =>
+        http().get('/admin/auth/refresh').set('Cookie', `admin_rt=${value}`);
+      const clock = jest
+        .spyOn(Date, 'now')
+        .mockReturnValue((Number(claims(token).iat) + 1801) * 1000);
+      const originalKey = process.env['ADMIN_API_KEY'];
+      try {
+        const { body } = await refresh(token).expect(200);
+        expect(body.access_token).not.toBe(token);
+        process.env['ADMIN_API_KEY'] = 'dummy-next-key';
+        const rejected = await refresh(token).expect(401);
+        expect(String(rejected.headers['set-cookie'])).toContain('admin_rt=;');
+      } finally {
+        clock.mockRestore();
+        if (originalKey === undefined) delete process.env['ADMIN_API_KEY'];
+        else process.env['ADMIN_API_KEY'] = originalKey;
+      }
     });
 
     it('signs in with the code, with MFA claims, and only once per code', async () => {

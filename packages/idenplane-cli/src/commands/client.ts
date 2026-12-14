@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { HttpClient } from '../http.js';
 import { printResult, success } from '../output.js';
-import { confirm } from '../prompt.js';
+import { confirmDelete } from '../prompt.js';
 
 /**
  * Registers `idenplane client list|create|get|update|delete|rotate-secret`
@@ -50,7 +50,7 @@ export function registerClientCommands(program: Command): void {
     .option('--json', 'Output as JSON')
     .action(async (clientId: string, opts) => {
       const http = new HttpClient();
-      const result = await http.get(`/admin/realms/${opts.realm}/clients/${clientId}`);
+      const result = await http.get(`/admin/realms/${opts.realm}/clients/${encodeURIComponent(clientId)}`);
       printResult(result, opts);
     });
 
@@ -74,7 +74,7 @@ export function registerClientCommands(program: Command): void {
       if (opts.grantTypes) body.grantTypes = opts.grantTypes;
       if (opts.enable) body.enabled = true;
       if (opts.disable) body.enabled = false;
-      const result = await http.put(`/admin/realms/${opts.realm}/clients/${clientId}`, body);
+      const result = await http.put(`/admin/realms/${opts.realm}/clients/${encodeURIComponent(clientId)}`, body);
       printResult(result, opts);
     });
 
@@ -85,14 +85,14 @@ export function registerClientCommands(program: Command): void {
     .option('--yes', 'Skip confirmation prompt')
     .action(async (clientId: string, opts) => {
       if (!opts.yes) {
-        const ok = await confirm(`Delete client "${clientId}"?`);
+        const ok = await confirmDelete(`Delete client "${clientId}"?`);
         if (!ok) {
           console.log('Aborted.');
           return;
         }
       }
       const http = new HttpClient();
-      await http.delete(`/admin/realms/${opts.realm}/clients/${clientId}`);
+      await http.delete(`/admin/realms/${opts.realm}/clients/${encodeURIComponent(clientId)}`);
       success(`Client "${clientId}" deleted.`);
     });
 
@@ -104,7 +104,7 @@ export function registerClientCommands(program: Command): void {
     .action(async (clientId: string, opts) => {
       const http = new HttpClient();
       const result = await http.post(
-        `/admin/realms/${opts.realm}/clients/${clientId}/rotate-secret`,
+        `/admin/realms/${opts.realm}/clients/${encodeURIComponent(clientId)}/regenerate-secret`,
       );
       printResult(result, opts);
     });

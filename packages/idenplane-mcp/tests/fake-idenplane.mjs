@@ -1,7 +1,8 @@
 /**
  * A stand-in for the Idenplane admin API, for the tests that need no real
  * server: it answers `GET /admin/auth/permissions` (who am I, in
- * permissions) as told, records every request, and answers 404 to the rest.
+ * permissions) as told, records every request, and answers other routes as
+ * directed by the test (404 by default).
  */
 
 import { createServer } from 'node:http';
@@ -14,14 +15,18 @@ export const ALL_PERMISSIONS = [
 ].flatMap((r) => [`${r}:read`, `${r}:write`]);
 
 /**
- * @param {{ status?: number, permissions?: string[], name?: string }} [answer]
- *   What `/admin/auth/permissions` returns (default: 200 with every permission).
- * @returns {Promise<{ url: string, requests: { method: string, url: string, key: string | undefined }[], close: () => Promise<void> }>}
+ * @param {{ status?: number, permissions?: string[], name?: string, allRealms?: boolean, respond?: Function }} [answer]
+ *   What `/admin/auth/permissions` returns (default: 200 with every permission),
+ *   and an optional responder for the other routes.
  */
 export async function startFakeIdenplane(answer = {}) {
   const requests = [];
-  const server = createServer((req, res) => {
-    requests.push({ method: req.method, url: req.url, key: req.headers['x-admin-api-key'] });
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const request = { method: req.method, url: req.url, key: req.headers['x-admin-api-key'] };
+    if (chunks.length) request.body = JSON.parse(Buffer.concat(chunks).toString());
+    requests.push(request);
     res.setHeader('content-type', 'application/json');
     if (req.method === 'GET' && req.url === '/admin/auth/permissions') {
       const status = answer.status ?? 200;
@@ -34,12 +39,19 @@ export async function startFakeIdenplane(answer = {}) {
                 scoped: true,
                 apiKey: { id: 'k1', name: answer.name ?? 'test-key', expiresAt: null, allowedIps: [] },
                 permissions: answer.permissions ?? ALL_PERMISSIONS,
-                allRealms: true,
+                allRealms: answer.allRealms ?? true,
                 realms: [],
               }
             : { statusCode: status, message: 'refused' },
         ),
       );
+      return;
+    }
+    const reply = answer.respond?.(request);
+    if (reply) {
+      res.statusCode = reply.status ?? 200;
+      for (const [name, value] of Object.entries(reply.headers ?? {})) res.setHeader(name, value);
+      res.end(JSON.stringify(reply.body));
       return;
     }
     res.statusCode = 404;

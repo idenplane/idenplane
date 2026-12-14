@@ -198,7 +198,7 @@ The response of each endpoint keeps its shape: some return a plain array, some a
 
 | Endpoint | Default `max` | Largest `max` | Response |
 |---|---|---|---|
-| `GET /admin/realms/{realm}/users` | 20 | 1000 | `{"users": [...], "total": 150}` |
+| `GET /admin/realms/{realm}/users`, `.../roles/{roleName}/users` | 20 | 1000 | `{"users": [...], "total": 150}` |
 | `GET /admin/realms/{realm}/users/{id}/consents/history` | 20 | 100 | `{"history": [...], "total": 12, "page": 1, "pageSize": 20}` (`page` is the page `first` falls on) |
 | `GET /admin/realms/{realm}/events`, `.../admin-events` | 100 | 1000 | A plain array, without a total |
 | `GET /admin/realms/{realm}/events/login/export`, `.../events/admin/export` | 1000 | 10000 | A JSON or CSV file |

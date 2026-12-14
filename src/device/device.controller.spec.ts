@@ -14,7 +14,7 @@ import { ACR_MFA } from '../authn-core/acr.js';
 describe('DeviceController (verification pages)', () => {
   const realm = { id: 'realm-1', name: 'demo' } as Realm;
   const csrf = new CsrfService();
-  const CSRF = 'csrf-token-value';
+  const CSRF = 'a'.repeat(64);
 
   let verification: {
     start: jest.Mock;

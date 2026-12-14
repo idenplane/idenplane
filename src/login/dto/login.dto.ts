@@ -52,6 +52,10 @@ export class LoginDto {
 
   @IsOptional()
   @IsString()
+  response_mode?: string;
+
+  @IsOptional()
+  @IsString()
   scope?: string;
 
   @IsOptional()
@@ -169,7 +173,7 @@ export class PasswordlessCodeDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^[0-9s]{0,16}$/, { message: 'code must be digits' })
+  @Matches(/^[0-9\s]{0,16}$/, { message: 'code must be digits' })
   code?: string;
 }
 
@@ -207,6 +211,10 @@ export class OAuthContextDto {
   @IsOptional()
   @IsString()
   response_type?: string;
+
+  @IsOptional()
+  @IsString()
+  response_mode?: string;
 
   @IsOptional()
   @IsString()

@@ -11,6 +11,7 @@ import type { AuthenticationFlow, Client, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { loadEffectiveRoles } from '../roles/effective-roles.js';
 import { LoginService } from '../login/login.service.js';
+import { rememberMfaRestart } from '../login/hosted-oauth.js';
 import { SessionIssuer } from '../login/session-issuer.service.js';
 import {
   PostAuthService,
@@ -18,6 +19,7 @@ import {
 } from '../login/post-auth.service.js';
 import { PrimaryAuthGatesService } from '../login/primary-auth-gates.service.js';
 import { SecondFactorVerifier } from '../login/second-factor-verifier.service.js';
+import type { AuthorizationFormPost } from '../oauth/authorization-response.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
@@ -37,6 +39,7 @@ import { ACR_MFA, riskStepUpAcr, satisfiesAcr } from '../authn-core/acr.js';
 import {
   UNMET_AUTHENTICATION_REQUIREMENTS,
   isEnforceAcrOnFreshLoginEnabled,
+  loginFormParamKeys,
 } from '../authn-core/acr-enforcement.js';
 import {
   AUTHN_TXN_COOKIE,
@@ -157,6 +160,7 @@ type Reply =
       /** Shown on the login page the redirect leads to (see LOGIN_NOTICES). */
       notice?: LoginNotice;
     }
+  | { kind: 'formPost'; formPost: AuthorizationFormPost }
   | { kind: 'error'; status: number; title: string; message: string };
 
 interface ActiveTxn {
@@ -458,7 +462,7 @@ export class FlowRuntimeService {
         maskedPhone = SmsOtpService.maskPhone(phone);
       }
     }
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -750,6 +754,7 @@ export class FlowRuntimeService {
       await this.magicLinks.cancelFlowLink(state.magicLink.requestId);
     }
     state.magicLink = link;
+    if (!pinned) state.username = email;
     state.magicLinkSends = sends + 1;
     state.magicLinkSentAt = new Date().toISOString();
     if (pinned && !link) {
@@ -1084,6 +1089,10 @@ export class FlowRuntimeService {
     }
 
     const ip = resolveClientIp(req);
+    const username =
+      submission.endpoint === 'password'
+        ? (submission.username ?? '').trim()
+        : undefined;
     let outcome: StepOutcome & { user?: User };
     try {
       outcome = await this.runHandler(realm, step, submission, txn, pinned, ip);
@@ -1105,12 +1114,12 @@ export class FlowRuntimeService {
         return this.restartReply(realm, state, 'user_mismatch');
 
       case 'locked':
-        this.recordStepError(realm, state, step, ip, outcome.message);
+        this.recordStepError(realm, state, step, ip, outcome.message, username);
         await this.end(txn.id, realm, res);
         return this.restartReply(realm, state, 'locked');
 
       case 'failed': {
-        this.recordStepError(realm, state, step, ip, outcome.message);
+        this.recordStepError(realm, state, step, ip, outcome.message, username);
         const reply = await this.onFailed(
           realm,
           { ...active, txn },
@@ -1224,14 +1233,17 @@ export class FlowRuntimeService {
       return this.restartReply(realm, state, 'failed');
     }
 
-    if (identifying) {
+    const usedPassword = PASSWORD_STEP_TYPES.has(step.type);
+    if (submission.endpoint === 'password') {
+      state.username = (submission.username ?? '').trim();
+    }
+    if (identifying || (usedPassword && user.passwordChangeRequired)) {
       state.userId = user.id;
       if (submission.endpoint === 'password') {
         state.rememberMe = submission.rememberMe;
       }
-      // The gates, once, right after identification: risk (block / step-up),
-      // email verification, password expiry (not after a passkey, as the
-      // built-in passkey sign-in).
+      // Apply the account gates after identification. A later password step
+      // still has to enforce a pending password change.
       const gate = await this.gates.evaluate(realm, user, {
         ipAddress: resolveClientIp(req),
         userAgent: req.headers['user-agent'] ?? null,
@@ -1240,8 +1252,9 @@ export class FlowRuntimeService {
             ? submission.deviceFingerprint
             : null,
         form: state.oauthParams,
+        username: state.username,
         // No password was used: a passkey, a federated sign-in or a link.
-        skipPasswordExpiry: !PASSWORD_STEP_TYPES.has(step.type),
+        skipPasswordExpiry: !usedPassword,
         // After a forced password change the login starts again through
         // /auth with this request (the built-in path may not finish it).
         resume: {
@@ -1428,6 +1441,10 @@ export class FlowRuntimeService {
     // ACR and AMR from the receipts, and nothing else.
     const acr = acrFromReceipts(state.receipts);
     const amr = amrFromReceipts(state.receipts);
+    if (user.passwordChangeRequired && amr.includes('pwd')) {
+      await this.end(active.txn.id, realm, res);
+      return this.restartReply(realm, state, 'failed');
+    }
 
     // The legacy MFA rule, exactly as continueAfterPrimaryAuth applies it.
     const clientRequiresMfa =
@@ -1443,14 +1460,13 @@ export class FlowRuntimeService {
         : null;
     if (essential?.kind === 'unsupported') {
       await this.end(active.txn.id, realm, res);
-      return {
-        kind: 'redirect',
-        url: authorizationError(
+      return this.authorizationReply(
+        authorizationError(
           state.oauthParams,
           UNMET_AUTHENTICATION_REQUIREMENTS,
           'The requested authentication level is not supported',
         ),
-      };
+      );
     }
     const { target, mandatory } = computeTargetAcr({
       requested: state.requestedAcr,
@@ -1485,16 +1501,15 @@ export class FlowRuntimeService {
         if (client) {
           // The request's own essential acr is what failed: say so.
           const unmet = !meetsEssentialAcr(acr, essential);
-          return {
-            kind: 'redirect',
-            url: authorizationError(
+          return this.authorizationReply(
+            authorizationError(
               state.oauthParams,
               unmet ? UNMET_AUTHENTICATION_REQUIREMENTS : 'access_denied',
               unmet
                 ? 'The requested authentication level could not be met'
                 : description,
             ),
-          };
+          );
         }
         return {
           kind: 'error',
@@ -1537,7 +1552,13 @@ export class FlowRuntimeService {
       authContext,
       req,
     );
-    return { kind: 'redirect', url };
+    return this.authorizationReply(url);
+  }
+
+  private authorizationReply(result: string | AuthorizationFormPost): Reply {
+    return typeof result === 'string'
+      ? { kind: 'redirect', url: result }
+      : { kind: 'formPost', formPost: result };
   }
 
   /**
@@ -1805,9 +1826,13 @@ export class FlowRuntimeService {
     const committed = await this.store.commit(active.txn, state, { rotate });
     if (!committed) return this.concurrent();
     if (committed.token) this.setTxnCookie(realm, res, committed.token);
+    const next = { ...active, txn: committed.txn };
+    if (this.currentStep(next)?.type === 'totp' && !state.enrolling) {
+      rememberMfaRestart(realm.name, state.oauthParams, res);
+    }
     return {
       kind: 'redirect',
-      url: this.pageOf(realm, { ...active, txn: committed.txn }, {}),
+      url: this.pageOf(realm, next, {}),
     };
   }
 
@@ -1866,7 +1891,7 @@ export class FlowRuntimeService {
           ? err.message
           : null;
       if (message === null) throw err;
-      this.recordStepError(realm, state, step, ip, message);
+      this.recordStepError(realm, state, step, ip, message, loginName);
       const qs = new URLSearchParams({ error: message, captcha: '1' });
       // A password fallback of the current step keeps its password form.
       if (step.id !== this.currentStep(active)?.id) qs.set('password', '1');
@@ -1979,7 +2004,7 @@ export class FlowRuntimeService {
     const fallback = state.synthetic
       ? undefined
       : active.graph.fallbackOf(step);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
 
     if (step.type === 'email_otp') {
       this.themeRender.render(
@@ -2087,6 +2112,9 @@ export class FlowRuntimeService {
     const registerQs = new URLSearchParams(
       pickOAuthParams(state.oauthParams, OAUTH_FORM_PARAM_KEYS),
     ).toString();
+    const forgotPasswordQs = new URLSearchParams(
+      pickOAuthParams(state.oauthParams, loginFormParamKeys()),
+    ).toString();
     // The password form's CAPTCHA (captchaOnLogin), as on the built-in page.
     const captcha = passwordStep
       ? await this.formCaptchaWidget(
@@ -2118,6 +2146,7 @@ export class FlowRuntimeService {
         client_id: '',
         redirect_uri: '',
         response_type: '',
+        response_mode: '',
         scope: '',
         state: '',
         nonce: '',
@@ -2130,6 +2159,7 @@ export class FlowRuntimeService {
         info: messages.info,
         login_hint: pinned?.username ?? state.loginHint ?? '',
         registerUrl: `/realms/${realm.name}/register${registerQs ? `?${registerQs}` : ''}`,
+        forgotPasswordUrl: `/realms/${realm.name}/forgot-password${forgotPasswordQs ? `?${forgotPasswordQs}` : ''}`,
         // Only the providers of this step (or its fallback): a social step.
         identityProviders,
         csrfToken,
@@ -2196,13 +2226,15 @@ export class FlowRuntimeService {
     step: RuntimeStep,
     ip: string,
     message: string,
+    username?: string,
   ): void {
     // The second-factor verifier records its own MFA error event.
     if (step.type === 'totp') return;
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
       type: LoginEventType.LOGIN_ERROR,
-      userId: state.userId ?? undefined,
+      userId: username === undefined ? (state.userId ?? undefined) : undefined,
+      username: username ?? state.username,
       clientId: state.oauthParams['client_id'],
       ipAddress: ip,
       error: message,
@@ -2328,6 +2360,8 @@ export class FlowRuntimeService {
       res.clearCookie(WEBAUTHN_LOGIN_COOKIE, { path: `/realms/${realm.name}` });
       if (reply.kind === 'redirect') {
         res.status(200).json({ redirectUrl: reply.url });
+      } else if (reply.kind === 'formPost') {
+        res.status(200).json({ formPost: reply.formPost });
       } else {
         res
           .status(reply.status)
@@ -2337,6 +2371,8 @@ export class FlowRuntimeService {
     }
     if (reply.kind === 'redirect') {
       res.redirect(302, reply.url);
+    } else if (reply.kind === 'formPost') {
+      this.themeRender.renderAuthorizationForm(res, realm, reply.formPost);
     } else {
       this.renderError(realm, reply, req, res);
     }
@@ -2378,17 +2414,6 @@ export class FlowRuntimeService {
 
   private clearTxnCookie(realm: Realm, res: Response): void {
     res.clearCookie(AUTHN_TXN_COOKIE, { path: `/realms/${realm.name}` });
-  }
-
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
   }
 
   private findClient(

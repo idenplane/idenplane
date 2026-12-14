@@ -223,8 +223,9 @@ describe('IdenplaneClient', () => {
       expect(result).toBe(true);
     });
 
-    it('returns false and clears tokens when refresh fails', async () => {
-      const client = new IdenplaneClient(BASE_CONFIG);
+    it('reports session expiry during startup without calling the logout endpoint', async () => {
+      const onLogout = vi.fn();
+      const client = new IdenplaneClient({ ...BASE_CONFIG, onLogout });
 
       (client as any).storage.set('access_token', makeExpiredAccessToken());
       (client as any).storage.set('refresh_token', 'expired-refresh-token');
@@ -236,6 +237,7 @@ describe('IdenplaneClient', () => {
         if (url.includes('/token')) {
           return Promise.resolve({
             ok: false,
+            status: 400,
             json: () => Promise.resolve({ error: 'invalid_grant' }),
           });
         }
@@ -245,6 +247,9 @@ describe('IdenplaneClient', () => {
       const result = await client.init();
       expect(result).toBe(false);
       expect(client.getAccessToken()).toBeNull();
+      expect(client['storage'].get('refresh_token')).toBeNull();
+      expect(onLogout).toHaveBeenCalledExactlyOnceWith('session-expired');
+      expect(fetchMock.mock.calls.some(([url]) => url === oidcDiscovery.end_session_endpoint)).toBe(false);
     });
 
     it('emits ready event with correct value', async () => {
@@ -254,6 +259,17 @@ describe('IdenplaneClient', () => {
 
       await client.init();
       expect(handler).toHaveBeenCalledWith(false);
+    });
+
+    it('keeps the stored refresh token when restoring a session hits a 503', async () => {
+      const client = new IdenplaneClient(BASE_CONFIG);
+      client['storage'].set('access_token', makeExpiredAccessToken());
+      client['storage'].set('refresh_token', 'still-valid');
+      fetchMock.mockResolvedValueOnce(Response.json(oidcDiscovery));
+      fetchMock.mockResolvedValueOnce(Response.json({ error: 'unavailable' }, { status: 503 }));
+
+      expect(await client.init()).toBe(false);
+      expect(client['storage'].get('refresh_token')).toBe('still-valid');
     });
   });
 
@@ -562,8 +578,10 @@ describe('IdenplaneClient', () => {
       expect(refreshHandler).toHaveBeenCalledWith(newTokens);
     });
 
-    it('clears tokens when refresh fails', async () => {
+    it('clears tokens and emits logout when the server rejects the refresh token', async () => {
       const client = new IdenplaneClient({ ...BASE_CONFIG, refreshStrategy: 'rotation' });
+      const logout = vi.fn();
+      client.on('logout', logout);
       (client as any).storage.set('access_token', makeValidAccessToken());
       (client as any).storage.set('refresh_token', 'expired-refresh');
 
@@ -583,6 +601,122 @@ describe('IdenplaneClient', () => {
 
       await expect(client.refreshTokens()).rejects.toThrow();
       expect(client.getAccessToken()).toBeNull();
+      expect(logout).toHaveBeenCalledExactlyOnceWith('session-expired');
+    });
+
+    it.each(['network error', '503'])('keeps the session after a %s and can retry', async (failure) => {
+      const client = new IdenplaneClient({ ...BASE_CONFIG, autoRefresh: false });
+      const current = makeValidAccessToken();
+      client['storage'].set('access_token', current);
+      client['storage'].set('refresh_token', 'still-valid');
+      const logout = vi.fn();
+      client.on('logout', logout);
+      fetchMock.mockResolvedValueOnce(Response.json(oidcDiscovery));
+      if (failure === '503') {
+        fetchMock.mockResolvedValueOnce(Response.json({ error: 'unavailable' }, { status: 503 }));
+      } else {
+        fetchMock.mockRejectedValueOnce(new TypeError('unavailable'));
+      }
+      const tokens = makeTokenResponse();
+      fetchMock.mockResolvedValueOnce(Response.json(tokens));
+
+      await expect(client.refreshTokens()).rejects.toThrow('unavailable');
+      expect(client.isAuthenticated()).toBe(true);
+      expect(client.getAccessToken()).toBe(current);
+      expect(logout).not.toHaveBeenCalled();
+      await expect(client.refreshTokens()).resolves.toEqual(tokens);
+    });
+
+    it('shares one promise between manual and scheduled refreshes', async () => {
+      vi.useFakeTimers();
+      const client = new IdenplaneClient(BASE_CONFIG);
+      const tokens = makeTokenResponse();
+      const refreshed = vi.fn();
+      client.on('tokenRefresh', refreshed);
+      client['storage'].set('access_token', makeValidAccessToken({ exp: Math.floor(Date.now() / 1000) + 31 }));
+      client['storage'].set('refresh_token', 'original');
+      let finish!: (response: Response) => void;
+      fetchMock.mockResolvedValueOnce(Response.json(oidcDiscovery));
+      fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { finish = resolve; }));
+      try {
+        await client.init();
+        const pending = client.refreshTokens();
+        expect(client.refreshTokens()).toBe(pending);
+        await vi.advanceTimersByTimeAsync(1000);
+        finish(Response.json(tokens));
+        await expect(pending).resolves.toEqual(tokens);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(refreshed).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('waits for the other tab and adopts its rotated tokens', async () => {
+      const values = new Map<string, string>();
+      const current = makeValidAccessToken();
+      values.set('idenplane_access_token', current);
+      values.set('idenplane_refresh_token', 'original');
+      vi.stubGlobal('window', {});
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      });
+      let lock = Promise.resolve<unknown>(undefined);
+      const request = vi.fn((_name: string, _options: LockOptions, callback: () => Promise<unknown>) => {
+        const pending = lock.then(callback);
+        lock = pending.catch(() => {});
+        return pending;
+      });
+      vi.stubGlobal('navigator', { locks: { request } });
+      const config = { ...BASE_CONFIG, storage: 'localStorage', autoRefresh: false } as const;
+      const a = new IdenplaneClient(config);
+      const b = new IdenplaneClient(config);
+      const refreshed = vi.fn();
+      b.on('tokenRefresh', refreshed);
+      b['cachedUserInfo'] = { token: current, user: { sub: 'old-profile' } };
+      const rotated = makeValidAccessToken({ jti: 'rotated' });
+      const tokens = makeTokenResponse({ access_token: rotated });
+      fetchMock.mockResolvedValueOnce(Response.json(oidcDiscovery));
+      fetchMock.mockResolvedValueOnce(Response.json(tokens));
+
+      const results = await Promise.all([a.refreshTokens(), b.refreshTokens()]);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(2); // discovery and one refresh
+      expect(results[1]).toMatchObject({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
+      expect(refreshed).toHaveBeenCalledOnce();
+      expect(b.getUserInfo()?.sub).toBe('user-123');
+    });
+
+    it('does not emit session expiry after explicit logout while waiting for a lock', async () => {
+      const values = new Map([
+        ['idenplane_access_token', makeValidAccessToken()],
+        ['idenplane_refresh_token', 'original'],
+      ]);
+      vi.stubGlobal('window', { location: { href: BASE_CONFIG.redirectUri } });
+      vi.stubGlobal('localStorage', {
+        get length() { return values.size; },
+        key: (index: number) => [...values.keys()][index] ?? null,
+        getItem: (key: string) => values.get(key) ?? null,
+        removeItem: (key: string) => values.delete(key),
+      });
+      let grantLock!: () => void;
+      const held = new Promise<void>((resolve) => { grantLock = resolve; });
+      const request = vi.fn(async (_name: string, _options: LockOptions, callback: () => Promise<unknown>) => {
+        await held;
+        return callback();
+      });
+      vi.stubGlobal('navigator', { locks: { request } });
+      const onLogout = vi.fn();
+      const client = new IdenplaneClient({ ...BASE_CONFIG, storage: 'localStorage', onLogout });
+      const pending = client.refreshTokens();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+
+      await client.logout();
+      grantLock();
+      await expect(pending).rejects.toThrow('Session changed during refresh');
+      expect(onLogout).toHaveBeenCalledExactlyOnceWith(undefined);
+      expect(fetchMock.mock.calls.some(([url]) => url === oidcDiscovery.token_endpoint)).toBe(false);
     });
 
     it('emits backward-compatible tokenRefreshed event', async () => {

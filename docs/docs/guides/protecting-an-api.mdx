@@ -57,12 +57,12 @@ Discovery (`/.well-known/openid-configuration`) lists the realm's client scopes 
 
 | Requested scope | Result |
 |---|---|
-| A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | Handled as before 0.19.0. |
+| A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | For the authorization code flow, default assignments are included and optional assignments are included when requested. Clients without any built-in OIDC scope assignments can request built-in scopes, including after an import. |
 | A client scope assigned to the application (default or optional) | Granted. Its protocol mappers run. |
 | A client scope of the realm **not** assigned to the application | Refused with `invalid_scope`, as in Keycloak. |
 | A name that is no client scope of the realm | Ignored (RFC 6749 §3.3 allows it), as before. The token response's `scope` tells the application what it got. |
 
-A refresh may narrow the scope, never widen it. If an assignment is removed later, the scope is dropped from tokens issued from older codes and refresh tokens.
+A refresh may narrow the scope, never widen it. If a custom scope assignment is removed later, new tokens issued from older codes and refresh tokens drop that scope.
 
 ## 3. Ask for a token for the API
 
@@ -80,12 +80,12 @@ GET /realms/my-realm/protocol/openid-connect/auth
 
 An unknown resource ends the request at once with `error=invalid_target` at the `redirect_uri`, before anyone signs in. The code exchange needs nothing more: the token is issued for the resources of the authorization request. The token request may also send `resource`, to choose one of them (it may narrow them, never widen them). Refreshed tokens keep the audience.
 
-A service calling the API on its own behalf uses client credentials with `resource`:
+A service calling the API on its own behalf uses client credentials with `resource`. To check service-account roles, assign the roles to the service account and request the `roles` scope.
 
 ```bash
 curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=client_credentials -d client_id=reporting -d client_secret=... \
-  -d resource=https://api.example.com -d scope=orders:read
+  -d grant_type=client_credentials -d client_id=reporting -d "client_secret=$CLIENT_SECRET" \
+  -d resource=https://api.example.com -d "scope=orders:read roles"
 ```
 
 `resource` works with every token grant (authorization code, refresh token, client credentials, password, device code). It may be repeated: the token's `aud` is then the list.
@@ -120,7 +120,7 @@ curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/t
   -d client_id=orders-api -d client_secret=... -d token=eyJ...
 ```
 
-A client may introspect a token issued to it (`azp`) and, since 0.19.0, a token meant for it: one whose `aud` contains its resource identifier or its `client_id`. It must authenticate with a secret or a certificate. Any other client gets `{"active": false}`. Introspection also tells you when a token was revoked or its session ended, which a local check cannot.
+A client may introspect a token issued to it (`azp`) and, since 0.19.0, a token meant for it: one whose `aud` contains its resource identifier or its `client_id`. It must authenticate with a secret or a certificate. A resource server outside the token's `aud` sees `{"active": false}` even for a valid token issued to another client. Request a new token with `resource` set to the API's registered identifier, or add an audience mapper to the requesting application's client scope to include the API in `aud`. Introspection also tells you when a token was revoked or its session ended, which a local check cannot.
 
 ## Without `resource`: the audience mapper
 

@@ -1,0 +1,19 @@
+services:
+  app:
+    # libcurl resolves *.localhost to loopback within the network namespace.
+    # Sharing this namespace lets Nextcloud reach the same issuer on port 3000.
+    ports:
+      - "127.0.0.1:3003:80"
+  nextcloud:
+    image: nextcloud:35.0.4-apache@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
+    network_mode: "service:app"
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: local-admin
+      NEXTCLOUD_ADMIN_PASSWORD: Nextcloud-dummy-42!
+      NEXTCLOUD_TRUSTED_DOMAINS: nextcloud.localhost
+      OVERWRITEHOST: nextcloud.localhost:3003
+      OVERWRITEPROTOCOL: http
+      OVERWRITECLIURL: http://nextcloud.localhost:3003
+    volumes:
+      - ./interop/nextcloud/configure.sh:/interop-configure.sh:ro

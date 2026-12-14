@@ -1,5 +1,12 @@
-import '@angular/compiler'; // JIT compiler for the partially compiled @angular/core services
+import '@angular/compiler'; // Load Angular's partially compiled HTTP dependencies in Vitest.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HTTP_INTERCEPTORS } from '@angular/common/http';
+import { createEnvironmentInjector, Injector, runInInjectionContext, type EnvironmentInjector } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { filter } from 'rxjs/operators';
+import { IDENPLANE_CONFIG } from '../auth.config.js';
+import { AUTH_INTERCEPTOR_PROVIDER, AuthInterceptor } from '../auth.interceptor.js';
+import { IdenplaneModule, provideIdenplane } from '../auth.module.js';
 import { AuthService } from '../auth.service.js';
 import type { LoginOptions } from '../auth.service.js';
 
@@ -39,6 +46,51 @@ const config = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('provideIdenplane', () => {
+  it.each([
+    ['forRoot', [IdenplaneModule.forRoot(config)]],
+    ['independent factory provider', [provideIdenplane(config), AUTH_INTERCEPTOR_PROVIDER]],
+  ] as const)('registers the legacy interceptor via %s', (_name, providers) => {
+    stubBrowser();
+    const injector = createEnvironmentInjector([...providers], Injector.NULL as EnvironmentInjector);
+    try {
+      expect(injector.get(HTTP_INTERCEPTORS)).toEqual([expect.any(AuthInterceptor)]);
+    } finally {
+      injector.destroy();
+    }
+  });
+
+  it('has a root factory that injects the configuration token', () => {
+    stubBrowser();
+    const injector = Injector.create({ providers: [{ provide: IDENPLANE_CONFIG, useValue: config }] });
+    expect(AuthService.ɵprov.providedIn).toBe('root');
+    const auth = runInInjectionContext(injector, () => AuthService.ɵprov.factory());
+    expect(auth.bearerTokenOrigins.has(IDP)).toBe(true);
+    auth.ngOnDestroy();
+  });
+
+  it('creates AuthService through its factory and clears its state on a rejected refresh', async () => {
+    stubBrowser();
+    const injector = createEnvironmentInjector([provideIdenplane(config)], Injector.NULL as EnvironmentInjector);
+    try {
+      const auth = injector.get(AuthService);
+      expect(injector.get(AuthService)).toBe(auth);
+      const claims = btoa(JSON.stringify({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 600 }));
+      auth.client['storage'].set('access_token', `header.${claims}.signature`);
+      auth.client['storage'].set('refresh_token', 'old-refresh-token');
+      await firstValueFrom(auth.isLoading$.pipe(filter((loading) => !loading)));
+      expect(auth.isAuthenticated).toBe(true);
+
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'invalid_grant' }, { status: 400 })));
+      await expect(auth.client.refreshTokens()).rejects.toThrow('invalid_grant');
+      expect(auth.isAuthenticated).toBe(false);
+      expect(auth.user).toBeNull();
+    } finally {
+      injector.destroy();
+    }
+  });
 });
 
 describe('AuthService.login() options', () => {

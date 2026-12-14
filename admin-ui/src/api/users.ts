@@ -33,7 +33,7 @@ export async function getUsers(
   }
   if (filters.exact) params.exact = 'true';
   const { data } = await apiClient.get<{ users: User[]; total: number }>(
-    `/realms/${realmName}/users`,
+    `/realms/${encodeURIComponent(realmName)}/users`,
     { params },
   );
   return data;
@@ -44,7 +44,7 @@ export async function getUserById(
   id: string,
 ): Promise<User> {
   const { data } = await apiClient.get<User>(
-    `/realms/${realmName}/users/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${id}`,
   );
   return data;
 }
@@ -54,7 +54,7 @@ export async function createUser(
   user: Partial<User> & { password?: string },
 ): Promise<User> {
   const { data } = await apiClient.post<User>(
-    `/realms/${realmName}/users`,
+    `/realms/${encodeURIComponent(realmName)}/users`,
     user,
   );
   return data;
@@ -66,7 +66,7 @@ export async function updateUser(
   user: Partial<User>,
 ): Promise<User> {
   const { data } = await apiClient.put<User>(
-    `/realms/${realmName}/users/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${id}`,
     user,
   );
   return data;
@@ -76,17 +76,18 @@ export async function deleteUser(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/users/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${id}`);
 }
 
 export async function resetPassword(
   realmName: string,
   id: string,
   password: string,
+  temporary = false,
 ): Promise<void> {
   await apiClient.put(
-    `/realms/${realmName}/users/${id}/reset-password`,
-    { password },
+    `/realms/${encodeURIComponent(realmName)}/users/${id}/reset-password`,
+    { password, temporary },
   );
 }
 
@@ -95,7 +96,7 @@ export async function unlockUser(
   userId: string,
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${realmName}/brute-force/users/${userId}/unlock`,
+    `/realms/${encodeURIComponent(realmName)}/brute-force/users/${userId}/unlock`,
   );
 }
 
@@ -117,7 +118,7 @@ export async function getMfaStatus(
   userId: string,
 ): Promise<MfaStatus> {
   const { data } = await apiClient.get<MfaStatus>(
-    `/realms/${realmName}/users/${userId}/mfa/status`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/status`,
   );
   return data;
 }
@@ -127,7 +128,7 @@ export async function resetSmsMfa(
   realmName: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/users/${userId}/mfa/sms`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/sms`);
 }
 
 /** Turn off only the user's email codes (keeps the other factors). */
@@ -135,7 +136,7 @@ export async function resetEmailMfa(
   realmName: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/users/${userId}/mfa/email`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/email`);
 }
 
 /**
@@ -147,7 +148,7 @@ export async function resetMfa(
   userId: string,
   options: { keepPasskeys?: boolean } = {},
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/users/${userId}/mfa`, {
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa`, {
     params: options.keepPasskeys ? { keepPasskeys: 'true' } : undefined,
   });
 }
@@ -167,7 +168,7 @@ export async function getPasskeys(
   userId: string,
 ): Promise<UserPasskey[]> {
   const { data } = await apiClient.get<UserPasskey[]>(
-    `/realms/${realmName}/users/${userId}/mfa/passkeys`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/passkeys`,
   );
   return data;
 }
@@ -178,7 +179,7 @@ export async function removePasskey(
   credentialId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/mfa/passkeys/${encodeURIComponent(credentialId)}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/passkeys/${encodeURIComponent(credentialId)}`,
   );
 }
 
@@ -187,7 +188,7 @@ export async function getOfflineSessions(
   userId: string,
 ): Promise<OfflineSession[]> {
   const { data } = await apiClient.get<OfflineSession[]>(
-    `/realms/${realmName}/users/${userId}/offline-sessions`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/offline-sessions`,
   );
   return data;
 }
@@ -198,7 +199,7 @@ export async function revokeOfflineSession(
   tokenId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/offline-sessions/${tokenId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/offline-sessions/${tokenId}`,
   );
 }
 
@@ -214,7 +215,7 @@ export async function impersonateUser(
   userId: string,
 ): Promise<ImpersonationResult> {
   const { data } = await apiClient.post<ImpersonationResult>(
-    `/realms/${realmName}/users/${userId}/impersonate`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/impersonate`,
   );
   return data;
 }

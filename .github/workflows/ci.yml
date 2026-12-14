@@ -388,6 +388,12 @@ jobs:
         working-directory: admin-ui
         run: npm ci
 
+      - name: Restore the shared Chromium cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('admin-ui/package-lock.json') }}
+
       - name: Install Playwright browsers
         working-directory: admin-ui
         run: npx playwright install --with-deps chromium
@@ -419,6 +425,81 @@ jobs:
           name: playwright-report
           path: admin-ui/playwright-report/
           retention-days: 14
+
+  fresh-install-walkthrough:
+    name: Fresh-install walkthrough
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IDENPLANE_IMAGE: idenplane:walkthrough
+      COMPOSE_PROJECT_NAME: idenplane-walkthrough
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            admin-ui/package-lock.json
+            walkthrough/package-lock.json
+
+      - name: Install walkthrough dependencies
+        working-directory: walkthrough
+        run: npm ci
+
+      - name: Restore the shared Chromium cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('admin-ui/package-lock.json') }}
+
+      - name: Install Chromium
+        working-directory: walkthrough
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the PR image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: idenplane:walkthrough
+          platforms: linux/amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install from the repository checkout
+        run: bash scripts/ci/install-compose.sh -f walkthrough/compose.mail.yml up -d --wait --wait-timeout 180
+
+      - name: Run the Chromium walkthrough
+        working-directory: walkthrough
+        run: npm test
+
+      - name: Collect install logs and caught emails
+        if: failure()
+        run: |
+          mkdir -p walkthrough/test-results/install
+          docker compose -f docker-compose.yml -f walkthrough/compose.mail.yml logs --no-color \
+            > walkthrough/test-results/install/compose.log 2>&1 || true
+          curl --silent --show-error --fail --max-time 5 http://localhost:8025/ \
+            -o walkthrough/test-results/install/emails.json \
+            2> walkthrough/test-results/install/inbox.log || true
+
+      - name: Upload walkthrough failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fresh-install-walkthrough
+          path: walkthrough/test-results/
+          retention-days: 7
+
+      - name: Stop the disposable install
+        if: always() && hashFiles('.env') != ''
+        run: docker compose -f docker-compose.yml -f walkthrough/compose.mail.yml down -v
 
   sdk-packages:
     # Nothing built or tested these until now, so breakage sat unnoticed:
@@ -482,6 +563,116 @@ jobs:
       # smoke test. The other four expose a single `test`.
       - name: Test
         run: npm run ${{ matrix.package == 'idenplane-mcp' && 'test:all' || 'test' }}
+
+  angular-aot:
+    name: Angular SDK production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NG_CLI_ANALYTICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            packages/idenplane-js/package-lock.json
+            packages/idenplane-angular/package-lock.json
+            packages/angular-aot-check/package-lock.json
+            admin-ui/package-lock.json
+
+      - name: Build and pack both SDKs
+        run: |
+          for package in idenplane-js idenplane-angular; do
+            npm ci --prefix "packages/$package"
+            npm run build --prefix "packages/$package"
+            (cd "packages/$package" && npm pack --pack-destination "$RUNNER_TEMP")
+          done
+
+      # The app in packages/angular-aot-check is committed with a lockfile, so
+      # the Angular toolchain is installed from pinned hashes (Scorecard
+      # Pinned-Dependencies) and a new Angular release cannot fail this job on
+      # an unrelated PR. The two SDKs are what is under test, so they come from
+      # the tarballs packed above and are unpacked in place of an npm install.
+      - name: Build the AOT check app with the packed SDKs and the quick start
+        working-directory: packages/angular-aot-check
+        run: |
+          npm ci
+          for package in idenplane-sdk idenplane-angular; do
+            mkdir -p "node_modules/$package"
+            tar -xzf "$RUNNER_TEMP"/"$package"-*.tgz -C "node_modules/$package" --strip-components=1
+          done
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const guide = readFileSync(process.env.GITHUB_WORKSPACE + '/docs/docs/guides/sdks/angular.mdx', 'utf8');
+          const fence = '```';
+          for (const file of ['app.config.ts', 'nav.component.ts']) {
+            const start = fence + 'typescript\n// ' + file + '\n';
+            const snippet = guide.split(start)[1]?.split('\n' + fence)[0];
+            if (!snippet) throw new Error('Missing Angular quick start snippet for ' + file);
+            writeFileSync('src/app/' + file, snippet);
+          }
+          JS
+          npm run build
+
+      - name: Install Playwright and Chromium
+        working-directory: admin-ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Verify the production app renders in Chromium
+        working-directory: admin-ui
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile } from 'node:fs/promises';
+          import { createServer } from 'node:http';
+          import { join, extname } from 'node:path';
+          import { chromium, expect } from '@playwright/test';
+
+          const output = join(process.env.GITHUB_WORKSPACE, 'packages/angular-aot-check/dist/angular-aot-check/browser');
+          const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+          const server = createServer(async (req, res) => {
+            const path = new URL(req.url, 'http://localhost').pathname;
+            const file = extname(path) ? path : '/index.html';
+            try {
+              const content = await readFile(join(output, file));
+              res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+              res.end(content);
+            } catch {
+              res.writeHead(404).end();
+            }
+          });
+          await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+          const errors = [];
+          let browser;
+          try {
+            browser = await chromium.launch();
+            const page = await browser.newPage();
+            page.on('pageerror', error => errors.push(error.message));
+            page.on('console', message => {
+              if (message.type() === 'error') errors.push(message.text());
+            });
+            await page.route('http://localhost:3000/realms/my-realm/.well-known/openid-configuration', route =>
+              route.fulfill({
+                headers: { 'Access-Control-Allow-Origin': '*' },
+                json: { issuer: 'http://localhost:3000/realms/my-realm' },
+              }),
+            );
+            const app = 'http://127.0.0.1:' + server.address().port;
+            await page.goto(app + '/dashboard');
+            await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible();
+            await expect(page).toHaveURL(/\/login\?/);
+            assert.equal(new URL(page.url()).searchParams.get('next'), '/dashboard');
+          } finally {
+            if (errors.length) console.error(errors.join('\n'));
+            await browser?.close();
+            server.close();
+          }
+          assert.equal(errors.some(error => /JIT compiler (?:is )?unavailable|JIT compilation failed|needs to be compiled using the JIT compiler/i.test(error)), false);
+          JS
 
   go-modules:
     # No job in this workflow touched Go at all, so 35 tests in
@@ -852,10 +1043,56 @@ jobs:
         run: helm template idenplane helm/idenplane > /dev/null
 
       - name: Render with production values
-        run: helm template idenplane helm/idenplane -f helm/idenplane/values.production.yaml > /dev/null
+        run: |
+          out=$(helm template idenplane helm/idenplane -f helm/idenplane/values.production.yaml)
+          grep -q 'TRUSTED_PROXIES: "uniquelocal"' <<< "$out"
+          if grep -q '^kind: NetworkPolicy$' <<< "$out"; then
+            echo "::error::The production overlay enabled NetworkPolicy"
+            exit 1
+          fi
 
       - name: Render with bundled Redis
         run: helm template idenplane helm/idenplane --set redis.enabled=true > /dev/null
+
+      - name: Check environment settings and rollout checksums
+        run: |
+          chart=helm/idenplane
+          if helm template idenplane "$chart" --set-string env.TRUSTED_PROXIESS=10.0.0.0/24; then
+            echo "::error::Helm accepted an unknown env key"
+            exit 1
+          fi
+          out=$(helm template idenplane "$chart" --set-string env.TRUSTED_PROXIES=10.0.0.0/24 \
+            --set-string env.WEB_CONCURRENCY=2 --set-string env.UPGRADE_API_ENABLED=true \
+            --set-string secrets.CUSTOM_EXISTING_KEY=unused \
+            --set-string 'extraEnv[0].name=CUSTOM_LABEL,extraEnv[0].value=test' \
+            --set-string 'extraEnv[1].name=CUSTOM_TOKEN,extraEnv[1].valueFrom.secretKeyRef.name=external,extraEnv[1].valueFrom.secretKeyRef.key=token' \
+            --set-string 'extraEnvFrom[0].configMapRef.name=external-config')
+          grep -q 'BASE_URL: "https://idenplane.example.com"' <<< "$out"
+          grep -q 'TRUSTED_PROXIES: "10.0.0.0/24"' <<< "$out"
+          grep -q 'WEB_CONCURRENCY: "2"' <<< "$out"
+          grep -q 'UPGRADE_API_ENABLED: "true"' <<< "$out"
+          grep -q 'name: CUSTOM_LABEL' <<< "$out"
+          grep -q 'name: CUSTOM_TOKEN' <<< "$out"
+          grep -q 'name: external-config' <<< "$out"
+
+          checksums() {
+            helm template idenplane "$chart" \
+              --set-string secrets.ADMIN_API_KEY=dummy-012345678901234567890123456789012345 \
+              --set-string secrets.ADMIN_PASSWORD=dummy-admin-pass \
+              --set-string secrets.WEBHOOK_SECRET_KEY=fixture-only-webhook-key-for-rendering \
+              --set-string secrets.WEBHOOK_ENCRYPTION_SALT=fixture-salt \
+              "$@" | awk '/checksum\// { print $2 }'
+          }
+          mapfile -t before < <(checksums)
+          mapfile -t no_op < <(checksums)
+          mapfile -t config < <(checksums --set-string env.BASE_URL=https://auth.example.com)
+          mapfile -t secret < <(checksums --set-string secrets.WEBHOOK_ENCRYPTION_SALT=fixture-rotation-salt)
+          test "${#before[@]}" -eq 2
+          test "${before[*]}" = "${no_op[*]}"
+          test "${before[0]}" != "${config[0]}"
+          test "${before[1]}" = "${config[1]}"
+          test "${before[0]}" = "${secret[0]}"
+          test "${before[1]}" != "${secret[1]}"
 
       - name: Render with NetworkPolicy
         run: |

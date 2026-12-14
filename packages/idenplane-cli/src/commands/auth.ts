@@ -1,10 +1,11 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
-import { saveConfig, clearConfig } from '../config.js';
+import { saveConfig, clearConfig, requireAuth } from '../config.js';
 import { ask, askPassword } from '../prompt.js';
 import { printResult, success } from '../output.js';
-import { HttpClient } from '../http.js';
+import { createHttpClient, HttpClient } from '../http.js';
 import { adminLogin, AdminLoginError } from '../admin-login.js';
+import type { AdminIdentity } from '../types.js';
 
 /**
  * Registers the top-level `idenplane login|logout|whoami` commands for
@@ -24,16 +25,9 @@ export function registerAuthCommands(program: Command): void {
       const serverUrl = (opts.server || (await ask('Server URL: '))).replace(/\/$/, '');
 
       if (opts.apiKey) {
-        // Save config temporarily to allow HttpClient to use the API key
-        saveConfig({ serverUrl, accessToken: '', apiKey: opts.apiKey });
-        try {
-          const client = new HttpClient();
-          await client.get('/admin/auth/me');
-        } catch (err: unknown) {
-          // Validation failed — clear the saved config
-          clearConfig();
-          throw err;
-        }
+        const config = { serverUrl, accessToken: '', apiKey: opts.apiKey };
+        await createHttpClient(config).get('/admin/auth/me');
+        saveConfig(config);
         success(`Authenticated to ${serverUrl} via API key`);
         return;
       }
@@ -50,15 +44,14 @@ export function registerAuthCommands(program: Command): void {
         }
         throw err;
       }
-      saveConfig({ serverUrl, accessToken: data.access_token });
-      success(`Logged in to ${serverUrl} as ${username}`);
       if (data.mfa_enrolment_required) {
-        console.log(
-          chalk.yellow(
-            'This server requires a second factor for every admin. Set one up in the admin console before using the CLI.',
-          ),
+        throw new Error(
+          'Login failed: this server requires admin MFA. Enrol MFA in the admin console or use --api-key.',
         );
       }
+      if (!data.access_token) throw new Error('Login failed: the server did not return an access token.');
+      saveConfig({ serverUrl, accessToken: data.access_token });
+      success(`Logged in to ${serverUrl} as ${username}`);
     });
 
   program
@@ -74,8 +67,13 @@ export function registerAuthCommands(program: Command): void {
     .description('Show current authenticated user info')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
-      const client = new HttpClient();
-      const me = await client.get('/admin/auth/me');
-      printResult(me, opts);
+      const auth = requireAuth();
+      const me = await new HttpClient(auth).get<AdminIdentity>('/admin/auth/me');
+      if (!opts.json && (me.kind === 'api-key' || auth.headers['x-admin-api-key'])) {
+        const { username: _username, mfa: _mfa, ...details } = me;
+        printResult({ identity: 'API key', ...details }, opts);
+      } else {
+        printResult(me, opts);
+      }
     });
 }

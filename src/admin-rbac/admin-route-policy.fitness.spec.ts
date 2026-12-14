@@ -261,6 +261,7 @@ describe('admin route authorization (fitness)', () => {
       ],
       ['GET', '/admin/realms/:realmName/clients/:clientId/roles', 'roles:read'],
       ['GET', '/admin/realms/:realmName/roles', 'roles:read'],
+      ['GET', '/admin/realms/:realmName/roles/:roleName/users', 'roles:read'],
       ['GET', '/admin/realms/:realmName/groups', 'groups:read'],
       [
         'DELETE',

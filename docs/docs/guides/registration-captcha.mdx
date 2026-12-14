@@ -13,6 +13,18 @@ A realm with `registrationAllowed: true` lets people create their own accounts, 
 
 Both go through the same CAPTCHA check when the realm turns CAPTCHA on.
 
+Both registration paths compare email addresses without regard to letter case and keep the address as entered. The hosted form checks the address format on the server and keeps entered names, addresses, custom attributes and terms acceptance if the form needs a correction. Users enter their passwords and CAPTCHA answer again.
+
+## Verifying an email address
+
+With **Require email verification** on, users open the verification link and select **Confirm my email**. Opening the link alone leaves it usable, including when a mail client previews it. The success page can be refreshed for five minutes. Returning to a used link shows that the address is already verified.
+
+Users can select **Send the email again** from an expired link or after sign-in is blocked for an unverified address. The form gives the same reply for known and unknown addresses, and resends are subject to the realm's IP rate limit and the one-minute per-account cooldown.
+
+If email delivery is unavailable, the realm can still accept registration. The confirmation tells the user to ask an administrator to verify the address before sign-in. Completing a password reset using an emailed link also verifies the address. The verification and reset links stop working if any writer changes that address, including an administrator, SCIM, or a directory sync. Pending links issued before the upgrade still work until their original expiry unless the address changes after the upgrade.
+
+When an application started sign-in, open the most recently requested link in the same browser to return to that application.
+
 ## Turning on CAPTCHA
 
 CAPTCHA is a realm setting. Set it in the admin console under **Registration Settings → CAPTCHA Protection**, or with the admin API:
@@ -68,7 +80,7 @@ When CAPTCHA is on, the built-in themes (`idenplane` and `midnight`) render the 
 - **hCaptcha:** the checkbox widget, which posts `h-captcha-response`.
 - **reCAPTCHA v3:** the reCAPTCHA script loaded with the site key. On submit, the page runs `grecaptcha.execute(siteKey, {action: 'register'})` and puts the token in the hidden field `g-recaptcha-response`.
 
-The server reads the field for the realm's provider only. A missing or refused token sends the user back to the form with an error, and no account is created.
+The server reads the field for the realm's provider only. A missing or refused token shows the form again with an error. The server creates the account only after a successful check.
 
 The page's Content Security Policy admits the provider's origins on this page only, and only while CAPTCHA is on:
 

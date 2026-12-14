@@ -1,6 +1,8 @@
 // First: OpenTelemetry instruments modules as they load (tracing/tracing.ts).
 import './tracing/preload.js';
 import { NestFactory } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
+import { refreshReuseGraceSeconds } from './auth/refresh-reuse-grace.config.js';
 import { Logger as NestLogger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule } from '@nestjs/swagger';
 import { swaggerEnabled } from './common/swagger-enabled.js';
@@ -50,6 +52,10 @@ import {
   registerFormBodyParser,
 } from './common/http/body-parsers.js';
 import { applySecurityHeaders } from './common/security/http-security-headers.js';
+import {
+  warnIfInsecureBaseUrl,
+  warnOnUntrustedForwardedFor,
+} from './common/http/deployment-warnings.js';
 import { registerAdminApiV1Alias } from './common/http/admin-api-v1.js';
 import { RequestInputPipe } from './common/pipes/request-input.pipe.js';
 
@@ -175,9 +181,18 @@ function checkMetricsToken(): void {
 }
 
 async function bootstrap() {
+  await ConfigModule.envVariablesLoaded;
+  if (process.env['NODE_ENV'] === 'production' && !process.env['BASE_URL']) {
+    startupLogger().warn(
+      'BASE_URL is unset in production. Set it to the public server URL so discovery and redirects use the correct host.',
+      'Startup',
+    );
+  }
+  refreshReuseGraceSeconds();
   // How tracing started (tracing/preload.ts); a bad OTEL_* value stops here.
   reportTracingStartup(startupLogger());
   validateAdminApiKey();
+  warnIfInsecureBaseUrl(process.env['BASE_URL'], startupLogger());
   const mtlsConfig = checkMtlsConfig();
   checkUsageRetentionConfig();
   checkPwnedPasswordsConfig();
@@ -204,7 +219,12 @@ async function bootstrap() {
   // interceptor after it sees the same /admin path for both.
   registerAdminApiV1Alias(app);
 
-  // ── CORS — must be enabled before any other middleware so that OPTIONS
+  const trustedProxiesEnv = process.env['TRUSTED_PROXIES'];
+  if (process.env['NODE_ENV'] === 'production' && !trustedProxiesEnv?.trim()) {
+    app.use(warnOnUntrustedForwardedFor(startupLogger()));
+  }
+
+  // ── CORS — enabled before route middleware so that OPTIONS
   // preflight requests are handled immediately and never fall through to
   // route-matching (which would produce a 404).
   // The origin callback echoes the request Origin back on success so that
@@ -314,7 +334,6 @@ async function bootstrap() {
   //
   // Setting trust proxy here ensures that other Express-level code (e.g.
   // session middleware) that reads req.ip also behaves correctly.
-  const trustedProxiesEnv = process.env['TRUSTED_PROXIES'];
   if (trustedProxiesEnv && trustedProxiesEnv.trim() !== '') {
     if (trustedProxiesEnv.trim() === '*') {
       // One hop: the immediate peer is the proxy, so req.ip is the address it

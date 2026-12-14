@@ -11,7 +11,7 @@ describe('RedisHealthIndicator', () => {
   }
 
   it('reports up (and disabled) when Redis is not configured, so readiness still passes', async () => {
-    const indicator = build({ isAvailable: () => false });
+    const indicator = build({ isConfigured: () => false });
 
     await expect(indicator.isHealthy('redis')).resolves.toEqual({
       redis: { status: 'up', enabled: false },
@@ -20,23 +20,28 @@ describe('RedisHealthIndicator', () => {
 
   it('reports up when Redis answers the ping', async () => {
     const indicator = build({
-      isAvailable: () => true,
+      isConfigured: () => true,
       ping: jest.fn().mockResolvedValue(true),
     });
 
     await expect(indicator.isHealthy('redis')).resolves.toEqual({
-      redis: { status: 'up' },
+      redis: { status: 'up', enabled: true },
     });
   });
 
-  it('reports down when the ping fails', async () => {
+  it('reports degraded without failing readiness when configured Redis is unavailable', async () => {
     const indicator = build({
-      isAvailable: () => true,
+      isConfigured: () => true,
       ping: jest.fn().mockResolvedValue(false),
     });
 
     await expect(indicator.isHealthy('redis')).resolves.toEqual({
-      redis: { status: 'down', message: 'ping returned false' },
+      redis: {
+        status: 'up',
+        enabled: true,
+        degraded: true,
+        message: 'Redis unavailable',
+      },
     });
   });
 });

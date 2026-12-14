@@ -921,8 +921,11 @@ export const EXPORT_MODELS = {
         'id of an LDAP entry link; re-established by the next federation sync',
       federationExternalId:
         "the linked LDAP entry's UUID; goes with federationLink, stored again by the next sync",
+      federationDisabled:
+        'disablement ownership tied to the local LDAP link; the enabled status is exported separately',
       phoneNumber: 'enrolled SMS factor (encrypted); users enrol again',
       passwordChangedAt: 'credential state; goes with passwordHash',
+      passwordChangeRequired: 'credential state; goes with passwordHash',
       lockedUntil: 'brute-force runtime state',
       scimExternalId:
         "SCIM provisioning state: the IdP's id for the user, written again by its next sync",
@@ -1065,7 +1068,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     LOG,
   NhiAuditLog: LOG,
   SmsDeliveryLog: LOG,
-  WebhookDelivery: LOG,
+  WebhookDelivery: 'delivery attempts and their outbox event IDs; ' + LOG,
   WebhookEvent: 'webhook outbox queue; ' + RUNTIME,
   FederatedIdentity:
     'links of users to external accounts; re-created at their next federated sign-in',

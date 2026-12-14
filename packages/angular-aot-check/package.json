@@ -1,0 +1,25 @@
+{
+  "name": "angular-aot-check",
+  "version": "0.0.0",
+  "scripts": {
+    "build": "ng build --configuration production"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/router": "^22.3.0",
+    "jose": "^6.3.1",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.0",
+    "typescript": "~6.0.2"
+  },
+  "description": "Production (AOT) build check for the packed Idenplane Angular SDK. Not published."
+}

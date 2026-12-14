@@ -26,7 +26,6 @@ Once the services are healthy, open:
 | URL | Description |
 |-----|-------------|
 | http://localhost:3000/console | Admin Console |
-| http://localhost:3000/api | Swagger API Docs |
 | http://localhost:3000/health/live | Health Check |
 
 Prometheus metrics are served at `/admin/metrics` and need admin credentials, so a browser visit gets `401`:
@@ -103,8 +102,8 @@ npm run start:prod
 For local development with hot-reload:
 
 ```bash
-# Start PostgreSQL
-docker compose up db -d
+# Start PostgreSQL for development
+docker compose -f docker-compose.dev.yml up -d db
 
 # Backend (watch mode)
 npm run start:dev

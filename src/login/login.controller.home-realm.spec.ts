@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { UnauthorizedException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import type { Request, Response } from 'express';
@@ -77,6 +78,10 @@ describe('LoginController home-realm discovery', () => {
       identityProvider: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const csrfService = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       generateToken: () => 'csrf-token',
       cookieName: () => 'csrf',
       validate: () => true,
@@ -113,6 +118,7 @@ describe('LoginController home-realm discovery', () => {
       any, // sessions
       { isRequired: jest.fn(), isRequiredFor: jest.fn() } as any,
       homeRealm as any,
+      any, // registration
     );
   });
 

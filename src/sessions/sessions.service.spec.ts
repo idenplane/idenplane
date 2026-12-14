@@ -413,7 +413,7 @@ describe('SessionsService', () => {
       // sessions included; only the user's own, in this realm.
       expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
         where: { clientId: 'app', session: ofUser },
-        data: { revoked: true },
+        data: { revoked: true, rotatedAt: null },
       });
       expect(prisma.session.deleteMany).toHaveBeenCalledWith({
         where: { ...ofUser, id: { in: ['s1', 's2'] } },

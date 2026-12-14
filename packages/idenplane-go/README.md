@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Official server-side Go SDK for <a href="https://idenplane.com">Idenplane</a></strong><br />
-  <sub>Access-token verification and <code>net/http</code> middleware for Go APIs, OIDC discovery, and admin management (users, roles, groups) against the Idenplane realm-management API.</sub>
+  <sub>Access-token verification and <code>net/http</code> middleware for Go APIs, OIDC discovery, and admin management (users, roles, groups) against the Idenplane Admin API.</sub>
 </p>
 
 <p align="center">
@@ -16,19 +16,31 @@
 
 ---
 
+## Before you start
+
+[Create realm `my-realm` and a test user](https://docs.idenplane.com/guides/first-app). For the API example, [register an API client](https://docs.idenplane.com/guides/protecting-an-api) with resource identifier `http://localhost:8080` and assign `orders:read` to the client that requests tokens. Leave the API client's redirect URIs, web origins, and post-logout redirect URIs empty. The API listens on port 8080.
+
 ## Install
+
+In a new project directory, run `go mod init example.com/idenplane-demo` first.
 
 ```bash
 go get github.com/idenplane/idenplane/packages/idenplane-go@latest
 ```
 
-Versions follow the server releases: `@v0.15.0` is the SDK released with Idenplane 0.15.0.
+The admin examples use `AdminAPIKey` and the corrected password reset body. For these examples on releases through v1.1.0, install the SDK from `dev` with `go get github.com/idenplane/idenplane/packages/idenplane-go@dev`.
+
+After adding the SDK import in `main.go`, run `go mod tidy` to record the SDK as a direct dependency. Run the example with `go run .`.
+
+SDK versions follow the server releases.
 
 Requires Go 1.24 or newer. One dependency: [go-jose](https://github.com/go-jose/go-jose) v4 (no dependencies of its own), used by the token verifier.
 
 ---
 
 ## Quick start
+
+Save this as `main.go` and supply your admin API key in `ADMIN_API_KEY`.
 
 ```go
 package main
@@ -37,23 +49,24 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	idenplane "github.com/idenplane/idenplane/packages/idenplane-go"
 )
 
 func main() {
 	client := idenplane.NewClient(idenplane.Config{
-		ServerURL:  "https://auth.example.com",
+		ServerURL:  "http://localhost:3000",
 		Realm:      "my-realm",
 		ClientID:   "my-app",
-		AdminToken: "eyJ...", // service-account token with the realm-management role
+		AdminAPIKey: os.Getenv("ADMIN_API_KEY"),
 	})
 
 	ctx := context.Background()
 
 	user, err := client.Users.Create(ctx, idenplane.CreateUserRequest{
-		Username: "alice",
-		Email:    "alice@example.com",
+		Username: "sdk-demo",
+		Email:    "sdk-demo@example.com",
 		Enabled:  true,
 	})
 	if err != nil {
@@ -65,13 +78,15 @@ func main() {
 
 `NewClientWithDefaults(serverURL, realm, clientID)` is a shorthand for the common case where you don't need to override `Scopes`, `HTTPClient`, `DiscoveryTTL`, or `HTTPTimeout`.
 
-`ServerURL` must be `https://` unless the host is a loopback address (`localhost`, `127.0.0.1`, `::1`) or `Config.AllowInsecureHTTP` is explicitly set — plaintext HTTP would otherwise send `AdminToken` over the wire unencrypted.
+`ServerURL` must be `https://` unless the host is a loopback address (`localhost`, `127.0.0.1`, `::1`) or `Config.AllowInsecureHTTP` is explicitly set — plaintext HTTP would otherwise expose admin credentials.
 
 ---
 
 ## Protecting an API with access tokens
 
 `idenplane.NewVerifier` validates the access tokens an Idenplane realm issues, so a Go API can accept them on its routes. `Verifier.Middleware` is `net/http` middleware that puts the token's claims in the request context.
+
+Save this example as `main.go`. For `/admin`, [assign the `admin` realm role](https://docs.idenplane.com/guides/authorization#assigning-roles-to-users) to the test user and request the `roles` scope. The access token includes `realm_access` and `resource_access` when that scope is granted.
 
 ```go
 package main
@@ -89,8 +104,8 @@ func main() {
 	ctx := context.Background()
 
 	verifier, err := idenplane.NewVerifier(ctx,
-		idenplane.IssuerURL("https://auth.example.com", "my-realm"),
-		idenplane.WithAudience("my-spa"), // client ID(s) whose access tokens this API accepts
+		idenplane.IssuerURL("http://localhost:3000", "my-realm"),
+		idenplane.WithAudience("http://localhost:8080"),
 	)
 	if err != nil {
 		log.Fatal(err) // discovery or the realm's keys could not be fetched
@@ -116,7 +131,7 @@ A token is accepted when:
 - the `typ` claim is `Bearer`: ID tokens, logout tokens and admin tokens are signed with the same key and are refused;
 - a certificate-bound token (`cnf.x5t#S256`, RFC 8705) comes with the TLS client certificate it is bound to. `Middleware` uses the request's peer certificate; with `Verify`, pass `idenplane.WithClientCertificate(cert)`.
 
-An audience is required: `NewVerifier` fails without `WithAudience` unless you pass `WithoutAudienceCheck()`, because without the check any token the realm issued to any of its clients would be accepted. An Idenplane access token's `aud` is the `client_id` of the client that requested it, plus any resource indicators (RFC 8707) it asked for.
+An audience is required: `NewVerifier` fails without `WithAudience` unless you pass `WithoutAudienceCheck()`, because without the check any token the realm issued to any of its clients would be accepted. Use the API's resource identifier for tokens requested with `resource`. For tokens issued without `resource` or an audience mapper, use the calling client's ID. See [Protecting an API](https://docs.idenplane.com/guides/protecting-an-api).
 
 The realm's keys are cached for 10 minutes (`WithJWKSCacheTTL`). A token signed with a key the cache does not know (the realm rotated its keys) makes the verifier fetch the JWKS again, at most once every 30 seconds (`WithJWKSRefreshInterval`), so forged tokens cannot make it flood the server.
 
@@ -145,10 +160,8 @@ verifier, err := idenplane.NewVerifier(ctx, "https://auth.example.com/realms/my-
 	idenplane.WithDPoP(idenplane.DPoPConfig{}),
 )
 if err != nil {
-	return err
+	log.Fatal(err)
 }
-mux.Handle("GET /orders",
-	verifier.Middleware(idenplane.RequireScopes("orders:read")(ordersHandler)))
 ```
 
 Without the middleware, pass `WithDPoPProof(method, absoluteURL, proofs...)` to
@@ -172,12 +185,15 @@ Bound tokens require a verified proof and are refused by `Verify` without
 
 ### Verifying without the middleware
 
+With `ctx`, `verifier`, and the supplied access `token` in scope, use this inside your function. Import `errors` and `log`. The role helpers use the claims enabled by the `roles` scope.
+
 ```go
 claims, err := verifier.Verify(ctx, token)
 var e *idenplane.Error
 switch {
 case err == nil:
-	// claims.Subject, claims.Scopes(), claims.HasScope("orders:read"),
+	log.Println("subject:", claims.Subject)
+	// claims.Scopes(), claims.HasScope("orders:read"),
 	// claims.RealmRoles(), claims.HasRealmRole("admin"),
 	// claims.ClientRoles("billing"), claims.HasClientRole("billing", "viewer"),
 	// claims.Raw["custom_claim"]
@@ -215,36 +231,51 @@ default:
 
 ## Auth
 
-Every admin-API call (`Users`, `Roles`, `Groups`) is authenticated with `Config.AdminToken`, sent as `Authorization: Bearer <token>`. Typically this is obtained via the OAuth 2.0 client-credentials flow against a service account that holds the `realm-management` role. If `AdminToken` is empty, the `Authorization` header is simply omitted — useful for discovery-only usage.
+Use a scoped admin API key for `Users`, `Roles` and `Groups` calls. Set `Config.AdminAPIKey` to send it in `x-admin-api-key`. The server's `ADMIN_API_KEY` also works in that header. For an interactive admin session, set `Config.AdminToken` to the admin console session JWT. When the server requires [admin MFA](https://docs.idenplane.com/security/admin-mfa), the admin must enroll and complete the second factor to use the Admin API. The SDK sends it as a Bearer token when no API key is configured. Public OIDC discovery needs neither credential.
 
 ---
 
 ## User CRUD
 
+Paste this inside the admin quickstart's `main`, after it creates `user`.
+
 ```go
 // Get
-user, err := client.Users.Get(ctx, "user-id-123")
+account, err := client.Users.Get(ctx, user.ID)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(account.Username)
 
-// List with filters and pagination (page is 1-based, limit defaults to 20;
-// sent as the admin API's first/max)
+// List with filters and pagination (Page is 1-based, Limit defaults to 20).
 users, total, err := client.Users.List(ctx, idenplane.ListUsersParams{
-	Search: "alice",
+	Search: "sdk-demo",
 	Page:   1,
 	Limit:  25,
 })
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Printf("%d users on this page, %d matching users total\n", len(users), total)
 
-// Update (returns error only; fetch again with Get if you need the updated record)
+// Update
 newEmail := "new@example.com"
-err = client.Users.Update(ctx, "user-id-123", idenplane.UpdateUserRequest{
-	Email: &newEmail,
-})
+if err := client.Users.Update(ctx, user.ID, idenplane.UpdateUserRequest{Email: &newEmail}); err != nil {
+	log.Fatal(err)
+}
 
 // Reset password
-err = client.Users.ResetPassword(ctx, "user-id-123", "S3cret!", true /* temporary */)
+if err := client.Users.ResetPassword(ctx, user.ID, "S3cret!2026", false); err != nil {
+	log.Fatal(err)
+}
 
 // Delete
-err = client.Users.Delete(ctx, "user-id-123")
+if err := client.Users.Delete(ctx, user.ID); err != nil {
+	log.Fatal(err)
+}
 ```
+
+The SDK sends pagination as `first` and `max`. The server ignores the `temporary` argument to `ResetPassword`.
 
 `Create` follows the admin API's `201` + `Location` header response with a `GET` to populate the full record, unless the `POST` body already carried one.
 
@@ -254,22 +285,39 @@ err = client.Users.Delete(ctx, "user-id-123")
 
 Realm roles are addressed by **name**, not by ID:
 
+For role assignment, see the [realm role mapping request](https://docs.idenplane.com/guides/authorization#assigning-roles-to-users). Paste this CRUD example inside the admin quickstart's `main`.
+
 ```go
 role, err := client.Roles.Create(ctx, idenplane.CreateRoleRequest{
 	Name:        "billing-admin",
 	Description: "Can manage billing settings",
 })
+if err != nil {
+	log.Fatal(err)
+}
 
-role, err = client.Roles.Get(ctx, "billing-admin")
+role, err = client.Roles.Get(ctx, role.Name)
+if err != nil {
+	log.Fatal(err)
+}
 
 roles, err := client.Roles.List(ctx)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("realm roles:", len(roles))
 
 desc := "Updated description"
-role, err = client.Roles.Update(ctx, "billing-admin", idenplane.UpdateRoleRequest{
+role, err = client.Roles.Update(ctx, role.Name, idenplane.UpdateRoleRequest{
 	Description: &desc,
 })
+if err != nil {
+	log.Fatal(err)
+}
 
-err = client.Roles.Delete(ctx, "billing-admin")
+if err := client.Roles.Delete(ctx, role.Name); err != nil {
+	log.Fatal(err)
+}
 ```
 
 ---
@@ -278,39 +326,68 @@ err = client.Roles.Delete(ctx, "billing-admin")
 
 Groups are addressed by ID and support nesting via `ParentID`:
 
+Paste this inside the admin quickstart's `main`.
+
 ```go
 parent, err := client.Groups.Create(ctx, idenplane.CreateGroupRequest{Name: "engineering"})
+if err != nil {
+	log.Fatal(err)
+}
 
 child, err := client.Groups.Create(ctx, idenplane.CreateGroupRequest{
 	Name:     "platform-team",
 	ParentID: parent.ID,
 })
+if err != nil {
+	log.Fatal(err)
+}
 
 group, err := client.Groups.Get(ctx, child.ID)
+if err != nil {
+	log.Fatal(err)
+}
 
 groups, err := client.Groups.List(ctx)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("groups:", len(groups))
 
 newName := "platform-infra"
-group, err = client.Groups.Update(ctx, child.ID, idenplane.UpdateGroupRequest{Name: &newName})
+group, err = client.Groups.Update(ctx, group.ID, idenplane.UpdateGroupRequest{Name: &newName})
+if err != nil {
+	log.Fatal(err)
+}
 
-err = client.Groups.Delete(ctx, child.ID)
+if err := client.Groups.Delete(ctx, group.ID); err != nil {
+	log.Fatal(err)
+}
 ```
 
 ---
 
 ## Discovery
 
+Paste this inside the admin quickstart's `main`. Discovery is public.
+
 ```go
 discovery := idenplane.NewDiscoveryClient(idenplane.Config{
-	ServerURL: "https://auth.example.com",
+	ServerURL: "http://localhost:3000",
 	Realm:     "my-realm",
 	ClientID:  "my-app",
 })
 
 oidc, err := discovery.Get(ctx) // cached for Config.DiscoveryTTL (default 1 hour)
+if err != nil {
+	log.Fatal(err)
+}
 fmt.Println(oidc.TokenEndpoint)
 
 oidc, err = discovery.Refresh(ctx) // force a refetch, bypassing the cache
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(oidc.TokenEndpoint)
 ```
 
 ---
@@ -319,16 +396,25 @@ oidc, err = discovery.Refresh(ctx) // force a refetch, bypassing the cache
 
 All SDK errors are `*idenplane.Error`, carrying a stable `Code` (`idenplane.ErrCodeUserNotFound`, `ErrCodeRoleNotFound`, `ErrCodeGroupNotFound`, `ErrCodeServerError`, `ErrCodeNetworkError`, ...):
 
+Add `"errors"` to the admin quickstart's imports, then paste this inside `main`.
+
 ```go
-user, err := client.Users.Get(ctx, "missing-id")
+account, err := client.Users.Get(ctx, "missing-id")
+if err == nil {
+	fmt.Println(account.Username)
+	return
+}
 var idenplaneErr *idenplane.Error
 if errors.As(err, &idenplaneErr) && idenplaneErr.Code == idenplane.ErrCodeUserNotFound {
-	// handle not-found
+	log.Println("user not found")
+	return
 }
 
 if idenplane.IsRetryable(err) {
-	// network error or 5xx — safe to retry
+	log.Printf("retryable request: %v", err)
+	return
 }
+log.Fatal(err)
 ```
 
 `IsRetryable` returns `false` when the call failed because of your own context: `context.Canceled`, or the deadline of the `ctx` you passed. Retrying with that context would fail again. A timeout of the HTTP client itself (`http.Client.Timeout`) is still retryable.

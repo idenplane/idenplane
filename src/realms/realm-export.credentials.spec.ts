@@ -38,6 +38,7 @@ describe('RealmExportService credentials', () => {
       passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA',
       passwordAlgorithm: 'argon2',
       passwordChangedAt: new Date('2026-11-01T10:00:00.000Z'),
+      passwordChangeRequired: true,
       userRoles: [],
       userGroups: [],
       userCredentials: [
@@ -123,6 +124,7 @@ describe('RealmExportService credentials', () => {
             hash: '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA',
             algorithm: 'argon2',
             changedAt: '2026-11-01T10:00:00.000Z',
+            changeRequired: true,
           },
           totp: {
             secret: 'JBSWY3DPEHPK3PXP',

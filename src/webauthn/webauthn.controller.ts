@@ -1,3 +1,4 @@
+import { verificationRequiredUrl } from '../login/hosted-oauth.js';
 import {
   Controller,
   Get,
@@ -279,9 +280,13 @@ export class WebAuthnController {
           candidate.email &&
           !candidate.emailVerified
         ) {
-          throw new ForbiddenException(
-            'Please verify your email address before signing in.',
-          );
+          throw new ForbiddenException({
+            message: 'Please verify your email address before signing in.',
+            redirectUrl: verificationRequiredUrl(
+              realm.name,
+              body as unknown as Record<string, unknown>,
+            ),
+          });
         }
       },
     );
@@ -328,7 +333,7 @@ export class WebAuthnController {
     // factor, so amr is `['hwk']` (RFC 8176). ACR reflects the WebAuthn level.
     // Session, event, consent, the client's required ACR and the code: the
     // same completion as a password sign-in.
-    const redirectUrl = await this.loginFlow.finishLogin(
+    const result = await this.loginFlow.finishLogin(
       realm,
       user,
       oauthParams,
@@ -337,7 +342,11 @@ export class WebAuthnController {
       { acr: ACR_WEBAUTHN, amr: ['hwk'] },
       { rememberMe: !!body.rememberMe },
     );
-    return res.json({ redirectUrl });
+    return res.json(
+      typeof result === 'string'
+        ? { redirectUrl: result }
+        : { formPost: result },
+    );
   }
 
   // ─── Account — Credential Management ──────────────────────────

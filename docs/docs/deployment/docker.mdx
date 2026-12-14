@@ -7,6 +7,8 @@ description: Deploy Idenplane using Docker Compose for production and developmen
 
 # Docker Compose Deployment
 
+**Browser sign-in requires HTTPS outside localhost or loopback.** Terminate TLS at a reverse proxy and set `BASE_URL` to the public HTTPS URL. Browsers will not keep the secure sign-in cookies over plain HTTP on a public hostname.
+
 Idenplane provides production-ready Docker Compose configurations for easy deployment. This guide covers both production and development setups.
 
 ---
@@ -147,6 +149,8 @@ docker compose logs -f app
 | http://localhost:3000/api | Swagger API Docs |
 
 ---
+
+The shipped production Compose files mount a named volume at `/var/lib/idenplane/backups` and set `BACKUP_DIR` to that path. The image prepares both that path and the default `/app/backups` for the runtime user. If an existing volume was initialized with root ownership, fix its permissions for UID 1000 before using the upgrade API.
 
 ## Unattended setup
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idenplane"
-version = "0.6.0"
+version = "0.6.1"
 description = "Server-side Python SDK for Idenplane: access-token verification for APIs (FastAPI, Flask) and the admin API"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,7 +31,7 @@ classifiers = [
 dependencies = [
     "requests>=2.31",
     "PyJWT[crypto]>=2.10.1",
-    "typing-extensions>=4.7; python_version < '3.11'",
+    "typing-extensions>=4.7",
 ]
 
 [project.optional-dependencies]

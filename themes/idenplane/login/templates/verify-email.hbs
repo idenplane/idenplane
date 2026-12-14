@@ -1,15 +1,31 @@
-{{#if success}}
-<div class="auth-success">
-  {{msg "verifyEmailSuccess"}}
-</div>
-<p style="text-align: center; margin-top: 1rem;">
-  <a href="/realms/{{realmName}}/login" class="btn-primary" style="display: inline-block; text-decoration: none;">{{msg "verifyEmailSignIn"}}</a>
-</p>
-{{else}}
-<div class="auth-error">
-  {{#if error}}{{error}}{{else}}{{msg "verifyEmailInvalid"}}{{/if}}
-</div>
-<p style="text-align: center; margin-top: 1rem;">
-  <a href="/realms/{{realmName}}/login" style="color: #4f46e5; text-decoration: none;">{{msg "verifyEmailBackToSignIn"}}</a>
-</p>
+{{#if info}}
+<div class="auth-success">{{info}}</div>
 {{/if}}
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+{{#if success}}
+<div class="auth-success">{{msg "verifyEmailSuccess"}}</div>
+{{else if verified}}
+<div class="auth-success">{{msg "verifyEmailAlreadyVerified"}}</div>
+{{else if pending}}
+<form method="POST" action="{{confirmUrl}}" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <input type="hidden" name="token" value="{{token}}">
+  <button type="submit" class="btn-primary">{{msg "verifyEmailConfirm"}}</button>
+</form>
+{{else if resend}}
+<form method="POST" action="{{resendUrl}}" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <div class="form-group">
+    <label for="verification-email">{{msg "registerEmail"}}</label>
+    <input type="email" id="verification-email" name="email" autocomplete="email" required>
+  </div>
+  <button type="submit" class="btn-secondary">{{msg "verifyEmailResend"}}</button>
+</form>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1rem;">
+  <a href="{{loginUrl}}"{{#if success}} class="btn-primary" style="display: inline-block; text-decoration: none;"{{/if}}>{{msg "verifyEmailSignIn"}}</a>
+</p>

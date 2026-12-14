@@ -7,7 +7,7 @@ import chalk from 'chalk';
 // `client rotate-secret` are intentionally NOT redacted — the user ran the
 // command specifically to retrieve that value.
 const STORED_CREDENTIAL_KEYS = new Set(['apiKey', 'accessToken']);
-const REDACTED = '<redacted — see ~/.idenplane/config>';
+const REDACTED = '<redacted>';
 
 function redactCredentials<T>(data: T): T {
   if (Array.isArray(data)) {

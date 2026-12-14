@@ -72,6 +72,29 @@ class TestCreate:
         assert len(responses.calls) == 1
 
     @responses.activate
+    def test_admin_api_key_uses_its_header_in_preference_to_bearer(self) -> None:
+        responses.add(
+            responses.POST,
+            USERS_URL,
+            json={"id": "u-1", "username": "alice"},
+            status=201,
+            match=[matchers.header_matcher({"x-admin-api-key": "iak_example"})],
+        )
+
+        with Client(Config(base_url=BASE, realm=REALM, admin_token="admin-jwt", admin_api_key="iak_example")) as client:
+            client.users.create({"username": "alice"})
+
+        assert "Authorization" not in responses.calls[0].request.headers
+
+    @responses.activate
+    def test_does_not_forward_the_admin_api_key_on_redirect(self) -> None:
+        responses.add(responses.POST, USERS_URL, status=307, headers={"Location": "https://other.example/users"})
+        with Client(Config(base_url=BASE, realm=REALM, admin_api_key="iak_example")) as client:
+            with pytest.raises(IdenplaneError, match="HTTP 307"):
+                client.users.create({"username": "alice"})
+        assert len(responses.calls) == 1
+
+    @responses.activate
     def test_omits_authorization_when_no_token(self) -> None:
         responses.add(
             responses.POST,
@@ -103,6 +126,47 @@ class TestCreate:
         responses.add(responses.POST, USERS_URL, status=500, body="boom")
         with _client() as client, pytest.raises(ServerError):
             client.users.create({"username": "alice"})
+
+    @pytest.mark.parametrize(
+        ("status", "payload", "error_type", "detail"),
+        [
+            (403, {"message": "Set up a second factor"}, AuthError, "Set up a second factor"),
+            (
+                400,
+                {"message": ["Invalid email", "Username is too short"]},
+                IdenplaneError,
+                "Invalid email, Username is too short",
+            ),
+            (
+                403,
+                {"error": "access_denied", "error_description": ["Second factor required"]},
+                AuthError,
+                "access_denied, Second factor required",
+            ),
+        ],
+    )
+    @responses.activate
+    def test_http_error_includes_server_detail(
+        self, status: int, payload: dict[str, object], error_type: type[IdenplaneError], detail: str
+    ) -> None:
+        responses.add(responses.POST, USERS_URL, status=status, json=payload)
+
+        with _client() as client, pytest.raises(error_type) as exc_info:
+            client.users.create({"username": "alice"})
+
+        assert str(exc_info.value) == f"HTTP {status} from POST {USERS_URL}: {detail}"
+        assert exc_info.value.status_code == status
+
+    @responses.activate
+    def test_http_error_truncates_server_detail_and_keeps_body(self) -> None:
+        detail = "x" * 500
+        responses.add(responses.POST, USERS_URL, status=400, json={"message": detail})
+
+        with _client() as client, pytest.raises(IdenplaneError) as exc_info:
+            client.users.create({"username": "alice"})
+
+        assert str(exc_info.value) == f"HTTP 400 from POST {USERS_URL}: {detail[:297]}..."
+        assert exc_info.value.body is not None and detail in exc_info.value.body
 
 
 class TestGet:
@@ -416,14 +480,12 @@ class TestResetPassword:
             f"{USERS_URL}/u-1/reset-password",
             status=204,
             match=[
-                matchers.json_params_matcher(
-                    {"type": "password", "value": "S3cret!", "temporary": False}
-                )
+                matchers.json_params_matcher({"password": "example-password", "temporary": False})
             ],
         )
 
         with _client() as client:
-            client.users.reset_password("u-1", "S3cret!")
+            client.users.reset_password("u-1", "example-password")
         assert len(responses.calls) == 1
 
     @responses.activate
@@ -433,11 +495,11 @@ class TestResetPassword:
             f"{USERS_URL}/u-1/reset-password",
             status=204,
             match=[
-                matchers.json_params_matcher({"type": "password", "value": "x", "temporary": True})
+                matchers.json_params_matcher({"password": "example-password", "temporary": True})
             ],
         )
         with _client() as client:
-            client.users.reset_password("u-1", "x", temporary=True)
+            client.users.reset_password("u-1", "example-password", temporary=True)
 
     def test_empty_password_raises(self) -> None:
         with _client() as client, pytest.raises(ValueError, match="password"):

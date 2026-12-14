@@ -7,10 +7,14 @@ export class UpdateServiceAccountDto {
   @IsString()
   name?: string;
 
-  @ApiPropertyOptional({ example: 'Updated description' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Updated description',
+  })
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

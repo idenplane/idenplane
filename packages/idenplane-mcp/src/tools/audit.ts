@@ -4,25 +4,32 @@ import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const LoginEventSchema = z.object({
-  id: z.string().optional(),
-  type: z.string().optional(),
-  realmId: z.string().optional(),
-  clientId: z.string().optional(),
-  userId: z.string().optional(),
-  ipAddress: z.string().optional(),
-  time: z.number().optional(),
-  details: z.record(z.string(), z.string()).optional(),
+  id: z.string(),
+  type: z.string(),
+  realmId: z.string(),
+  clientId: z.string().nullable(),
+  userId: z.string().nullable(),
+  sessionId: z.string().nullable(),
+  ipAddress: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string(),
+  details: z.unknown(),
 });
 
 const AdminEventSchema = z.object({
-  id: z.string().optional(),
-  time: z.number().optional(),
-  realmId: z.string().optional(),
-  operationType: z.string().optional(),
-  resourceType: z.string().optional(),
-  resourcePath: z.string().optional(),
-  representation: z.string().optional(),
-  error: z.string().optional(),
+  id: z.string(),
+  createdAt: z.string(),
+  realmId: z.string(),
+  adminUserId: z.string(),
+  actorName: z.string().nullable().optional(),
+  operationType: z.string(),
+  resourceType: z.string(),
+  resourcePath: z.string(),
+  representation: z.unknown(),
+  ipAddress: z.string().nullable(),
+  seq: z.number().nullable(),
+  prevHash: z.string().nullable(),
+  hash: z.string().nullable(),
 });
 
 /** A user-facing login/auth event, inferred from {@link LoginEventSchema}. */
@@ -42,6 +49,7 @@ export function registerAuditTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('events:read').registerTool(
     'query_audit_events',
     {
+      annotations: { title: 'Query audit events', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Query audit/event logs for a realm. Supports filtering by user, event type, and time window. Returns both user-facing login events and admin operation events.',
       inputSchema: {
@@ -70,9 +78,10 @@ export function registerAuditTools(gate: ToolGate, client: IdenplaneClient): voi
           .number()
           .int()
           .positive()
+          .max(1000)
           .optional()
           .default(50)
-          .describe('Max events to return per category (default: 50)'),
+          .describe('Max events to return per category (default: 50, up to 1000)'),
       },
     },
     async ({ realmName, kind, userId, type, dateFrom, dateTo, limit }) => {

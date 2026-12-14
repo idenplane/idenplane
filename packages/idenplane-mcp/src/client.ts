@@ -1,4 +1,9 @@
+import { setTimeout } from 'node:timers/promises';
 import { buildUrlWithQuery, extractErrorMessage, rawRequest } from '@idenplane/http-internal';
+
+const MAX_RATE_LIMIT_RETRIES = 3;
+const RATE_LIMIT_WAIT_BUDGET_MS = 30_000;
+const DEFAULT_RETRY_AFTER_MS = 2_000;
 
 /** Configuration required to talk to an Idenplane admin API. */
 export interface ClientConfig {
@@ -92,6 +97,11 @@ export class IdenplaneClient {
     return this.request<T>('PUT', buildUrlWithQuery(this.baseUrl, path), body);
   }
 
+  /** Issues a `PATCH` request with a JSON-serialized body. */
+  async patch<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>('PATCH', buildUrlWithQuery(this.baseUrl, path), body);
+  }
+
   /**
    * Issues a `DELETE` request. Some admin endpoints (e.g. bulk role-mapping
    * removal) accept a JSON body on `DELETE`, so one can still be passed.
@@ -106,15 +116,26 @@ export class IdenplaneClient {
   }
 
   private async request<T>(method: string, url: string, body?: unknown): Promise<T> {
-    const response = await rawRequest({ method, url, headers: this.headers, body });
+    let waitedMs = 0;
+    for (let retries = 0; ; retries++) {
+      const response = await rawRequest({ method, url, headers: this.headers, body });
 
-    if (response.status === 204) return undefined as T;
+      if (response.status === 204) return undefined as T;
+      if (response.ok) return response.json as T;
+      if (response.status !== 429) {
+        throw new ApiError(response.status, extractErrorMessage(response));
+      }
 
-    if (!response.ok) {
-      throw new ApiError(response.status, extractErrorMessage(response));
+      const retryAfter = response.headers.get('retry-after');
+      const delayMs = retryAfter !== null && /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : DEFAULT_RETRY_AFTER_MS;
+      if (retries >= MAX_RATE_LIMIT_RETRIES || waitedMs + delayMs > RATE_LIMIT_WAIT_BUDGET_MS) {
+        throw new ApiError(429, "The admin key's rate limit was reached. Slow down and try again later.");
+      }
+      await setTimeout(delayMs);
+      waitedMs += delayMs;
     }
-
-    return response.json as T;
   }
 }
 

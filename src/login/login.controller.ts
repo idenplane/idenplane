@@ -1,3 +1,8 @@
+import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
+import {
+  authorizationResponse,
+  sendAuthorizationResponse,
+} from '../oauth/authorization-response.js';
 import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Controller,
@@ -10,10 +15,12 @@ import {
   Req,
   Res,
   BadRequestException,
-  ForbiddenException,
+  ConflictException,
   HttpException,
   Optional,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { isEmail, isUUID } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -23,6 +30,7 @@ import { amrForFactor } from '../authn-core/auth-context.js';
 import {
   MFA_CHALLENGE_COOKIE,
   MFA_ENROLLMENT_COOKIE,
+  SESSION_COOKIE,
 } from '../authn-core/cookies.js';
 import {
   pickOAuthParams,
@@ -43,7 +51,11 @@ import { LoginService } from './login.service.js';
 import { LoginFlowService } from './login-flow.service.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { ConsentService } from '../consent/consent.service.js';
-import { VerificationService } from '../verification/verification.service.js';
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+  PASSWORD_RESET_TTL_SECONDS,
+  VerificationService,
+} from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -69,13 +81,19 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
-import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
+import {
+  CustomAttributesService,
+  registrationAttributeValue,
+} from '../custom-attributes/custom-attributes.service.js';
 import {
   PrimaryAuthGatesService,
   type PasswordChangeResume,
 } from './primary-auth-gates.service.js';
 import { SecondFactorVerifier } from './second-factor-verifier.service.js';
-import { CsrfService } from '../common/csrf/csrf.service.js';
+import {
+  CsrfService,
+  HostedCsrfException,
+} from '../common/csrf/csrf.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { CaptchaService } from '../captcha/captcha.service.js';
@@ -121,9 +139,15 @@ import {
   LDAP_ENTRY_ALREADY_EXISTS,
   LdapOperationError,
 } from '../user-federation/ldap.client.js';
+import { RegistrationService } from '../registration/registration.service.js';
+import { findUserByEmail } from './login-identifier.js';
+import { mfaRestartParams } from './hosted-oauth.js';
 import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
 /** The second-factor page's forms, in the order one is picked by default. */
+const MAIL_RESUME_COOKIE = 'IDENPLANE_MAIL_RESUME';
+const MAIL_RESUME_MAX_LENGTH = 3800;
+
 const SECOND_FACTOR_FORMS = ['totp', 'webauthn', 'sms', 'email'] as const;
 
 @ApiExcludeController()
@@ -159,6 +183,7 @@ export class LoginController {
     private readonly sessions: SessionsService,
     private readonly loginCaptcha: LoginCaptchaService,
     private readonly homeRealm: OrganizationHomeRealmService,
+    private readonly registration: RegistrationService,
     @Optional() private readonly i18n?: I18nService,
     @Optional() private readonly ldapWrite?: LdapWriteService,
     @Optional() private readonly emailOtp?: EmailOtpService,
@@ -182,30 +207,79 @@ export class LoginController {
     }
   }
 
-  // ─── CSRF HELPERS ──────────────────────────────────────
-
-  /** Set a fresh CSRF cookie and return the token value for embedding in forms. */
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
+  private oauthParams(fields: Record<string, unknown>) {
+    return pickOAuthParams(fields ?? {}, loginFormParamKeys());
   }
 
-  /** Throw `ForbiddenException` when the double-submit CSRF token is invalid. */
-  private validateCsrf(realm: Realm, body: object, req: Request): void {
-    const bodyToken = (body as Record<string, unknown>)['_csrf'] as
-      string | undefined;
-    const cookieToken = (req.cookies as Record<string, string | undefined>)?.[
-      this.csrfService.cookieName(realm.name)
-    ];
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
+  private hostedUrl(
+    realm: Realm,
+    page: string,
+    fields: Record<string, string> = {},
+  ): string {
+    const query = new URLSearchParams(fields).toString();
+    return `/realms/${realm.name}/${page}${query ? `?${query}` : ''}`;
+  }
+
+  /**
+   * The mail URL carries an opaque reference. The OAuth request stays in
+   * the browser that asked for the email, including its PKCE parameters.
+   */
+  private rememberEmailOAuth(
+    realm: Realm,
+    fields: Record<string, unknown>,
+    res: Response,
+    ttlSeconds: number,
+  ): string {
+    const oauth = this.oauthParams(fields);
+    if (!oauth.client_id) return '';
+    const resume = randomUUID();
+    const query = new URLSearchParams(oauth);
+    const value = this.crypto.encrypt(
+      `mail-resume:${realm.id}:${resume}:${query.toString()}`,
+    );
+    if (encodeURIComponent(value).length > MAIL_RESUME_MAX_LENGTH) return '';
+    res.cookie(MAIL_RESUME_COOKIE, value, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: `/realms/${realm.name}`,
+      maxAge: ttlSeconds * 1000,
+    });
+    return `&resume=${encodeURIComponent(resume)}`;
+  }
+
+  private emailResume(req: Request): Record<string, string> {
+    const resume = req.query?.['resume'];
+    return typeof resume === 'string' && isUUID(resume, '4') ? { resume } : {};
+  }
+
+  private emailOAuth(
+    realm: Realm,
+    req: Request,
+    res?: Response,
+  ): Record<string, string> {
+    const { resume } = this.emailResume(req);
+    const cookie: unknown = req.cookies?.[MAIL_RESUME_COOKIE];
+    if (
+      !resume ||
+      typeof cookie !== 'string' ||
+      cookie.length > MAIL_RESUME_MAX_LENGTH
+    ) {
+      return {};
     }
+    const prefix = `mail-resume:${realm.id}:${resume}:`;
+    const opened = this.crypto.open(cookie);
+    if (!opened?.plaintext.startsWith(prefix)) return {};
+    if (res) {
+      res.clearCookie(MAIL_RESUME_COOKIE, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: `/realms/${realm.name}`,
+      });
+    }
+    const query = new URLSearchParams(opened.plaintext.slice(prefix.length));
+    return this.oauthParams(Object.fromEntries(query));
   }
 
   // ─── LOGIN ──────────────────────────────────────────────
@@ -217,6 +291,9 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    if (query['signedOut'] === '1') {
+      query = { ...query, info: serverText('msgSignedOut') };
+    }
     // A login bound to a custom flow renders that flow's current step.
     if (await this.flowRuntime.showLoginPage(realm, query, req, res)) return;
 
@@ -239,7 +316,7 @@ export class LoginController {
       if (brokerUrl) return res.redirect(302, brokerUrl);
     }
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     // Build a properly percent-encoded register link so the hosted page does
     // not emit a URL with literal spaces (scope) or an unencoded redirect_uri,
     // and so empty params are dropped rather than rendered as `nonce=`.
@@ -311,6 +388,7 @@ export class LoginController {
         client_id: query['client_id'] ?? '',
         redirect_uri: query['redirect_uri'] ?? '',
         response_type: query['response_type'] ?? '',
+        response_mode: query['response_mode'] ?? '',
         scope: query['scope'] ?? '',
         state: query['state'] ?? '',
         nonce: query['nonce'] ?? '',
@@ -327,6 +405,11 @@ export class LoginController {
         info: query['info'] ?? '',
         login_hint: query['login_hint'] ?? '',
         registerUrl,
+        forgotPasswordUrl: this.hostedUrl(
+          realm,
+          'forgot-password',
+          this.oauthParams(query),
+        ),
         identityProviders,
         organizationSso,
         passwordlessLink,
@@ -394,7 +477,13 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/login',
+      this.oauthParams(body as unknown as Record<string, unknown>),
+    );
     const b = body as unknown as Record<string, string | undefined>;
     // A bound login runs this as its password/ldap step (or refuses it).
     if (
@@ -455,6 +544,7 @@ export class LoginController {
         userAgent: req.headers['user-agent'] ?? null,
         deviceFingerprint: body.device_fingerprint ?? null,
         form: b,
+        username: body.username,
       });
       if (gates.kind === 'block') {
         return res.redirect(gates.redirectUrl);
@@ -498,6 +588,7 @@ export class LoginController {
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
         type: LoginEventType.LOGIN_ERROR,
+        username: body.username,
         clientId: body.client_id,
         ipAddress: resolveClientIp(req),
         error: errMessage,
@@ -569,7 +660,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/login');
     if (await this.flowRuntime.sendEmailOtp(realm, req, res)) return;
     this.noSignInInProgress(realm, req, res);
   }
@@ -584,7 +675,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/login');
     if (
       await this.flowRuntime.dispatch(
         realm,
@@ -608,7 +699,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/login');
     // Only string values; the plugin's declaration picks the names.
     const fields: Record<string, string> = Object.create(null) as Record<
       string,
@@ -640,7 +731,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/login');
     if (
       await this.flowRuntime.sendMagicLink(
         realm,
@@ -696,47 +787,34 @@ export class LoginController {
     ) {
       return;
     }
-    const challengeToken = (
-      req.cookies as Record<string, string | undefined>
-    )?.[MFA_CHALLENGE_COOKIE];
-    const challenge = challengeToken
-      ? await this.mfaService.getMfaChallenge(challengeToken)
-      : null;
+    const current = await this.currentMfaChallenge(realm, req);
+    if (!current) return this.restartMfa(realm, req, res);
+    const { challenge } = current;
 
     // Offer the factors this user actually has. SMS needs a provider to be
     // deliverable, email codes a verified address and email delivery;
     // without them, a user with only that factor falls back to recovery
     // codes.
-    let hasTotp = true;
-    let hasSms = false;
-    let maskedPhone = '';
-    let hasEmail = false;
+    const factors = await this.mfaService.getEnrolledFactors(challenge.userId);
+    const hasTotp = factors.includes('totp');
+    const phone =
+      factors.includes('sms') && SmsOtpService.canDeliver(realm)
+        ? await this.smsOtp.getEnrolledPhone(challenge.userId)
+        : null;
+    const maskedPhone = phone ? SmsOtpService.maskPhone(phone) : '';
     let maskedEmail = '';
-    let hasWebAuthn = false;
-    if (challenge && challenge.realmId === realm.id) {
-      const factors = await this.mfaService.getEnrolledFactors(
-        challenge.userId,
-      );
-      hasTotp = factors.includes('totp');
-      if (factors.includes('sms') && SmsOtpService.canDeliver(realm)) {
-        const phone = await this.smsOtp.getEnrolledPhone(challenge.userId);
-        if (phone) {
-          hasSms = true;
-          maskedPhone = SmsOtpService.maskPhone(phone);
-        }
+    if (factors.includes('email') && this.emailOtp) {
+      const user = await this.loginService.findUserById(challenge.userId);
+      if (user?.email && (await this.emailOtp.canDeliver(realm, user))) {
+        maskedEmail = EmailOtpService.maskEmail(user.email);
       }
-      if (factors.includes('email') && this.emailOtp) {
-        const user = await this.loginService.findUserById(challenge.userId);
-        if (user?.email && (await this.emailOtp.canDeliver(realm, user))) {
-          hasEmail = true;
-          maskedEmail = EmailOtpService.maskEmail(user.email);
-        }
-      }
-      hasWebAuthn =
-        factors.includes('webauthn') &&
-        !!this.webAuthn &&
-        webAuthnCountsAsSecondFactor(realm);
     }
+    const hasSms = !!maskedPhone;
+    const hasEmail = !!maskedEmail;
+    const hasWebAuthn =
+      factors.includes('webauthn') &&
+      !!this.webAuthn &&
+      webAuthnCountsAsSecondFactor(realm);
     // The form shown first: the one asked for, else the authenticator app,
     // a security key, a texted code, an emailed code.
     const available = {
@@ -751,7 +829,7 @@ export class LoginController {
     const mode =
       preferred ?? SECOND_FACTOR_FORMS.find((m) => available[m]) ?? 'recovery';
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -776,6 +854,26 @@ export class LoginController {
       },
       req,
     );
+  }
+
+  private restartMfa(
+    realm: Realm,
+    req: Request,
+    res: Response,
+    error = serverText('msgMfaSessionExpired'),
+  ) {
+    res.clearCookie(MFA_CHALLENGE_COOKIE, { path: `/realms/${realm.name}` });
+    return res.redirect(
+      this.hostedUrl(realm, 'login', { ...mfaRestartParams(req), error }),
+    );
+  }
+
+  private retryMfa(
+    realm: Realm,
+    res: Response,
+    notice: Record<string, string>,
+  ) {
+    return res.redirect(this.hostedUrl(realm, 'totp', notice));
   }
 
   /** The live second-factor challenge of this browser, or null. */
@@ -807,12 +905,12 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/totp', {
+      method: 'email',
+    });
     const current = await this.currentMfaChallenge(realm, req);
     if (!current) {
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
-      );
+      return this.restartMfa(realm, req, res);
     }
     const { challengeToken, challenge } = current;
     const user = await this.loginService.findUserById(challenge.userId);
@@ -821,9 +919,9 @@ export class LoginController {
       !this.emailOtp ||
       !(await this.mfaService.isEmailEnabled(user.id))
     ) {
-      return res.redirect(
-        `/realms/${realm.name}/totp?error=${encodeURIComponent(serverText('msgEmailCodeUnavailable'))}`,
-      );
+      return this.retryMfa(realm, res, {
+        error: serverText('msgEmailCodeUnavailable'),
+      });
     }
     try {
       const sent = await this.emailOtp.send({
@@ -838,14 +936,16 @@ export class LoginController {
         ipAddress: resolveClientIp(req),
         details: { method: 'email' },
       });
-      return res.redirect(
-        `/realms/${realm.name}/totp?method=email&info=${encodeURIComponent(serverText('msgCodeSentTo', sent.maskedEmail))}`,
-      );
+      return this.retryMfa(realm, res, {
+        method: 'email',
+        info: serverText('msgCodeSentTo', sent.maskedEmail),
+      });
     } catch (err) {
       if (err instanceof EmailOtpError) {
-        return res.redirect(
-          `/realms/${realm.name}/totp?method=email&error=${encodeURIComponent(err.message)}`,
-        );
+        return this.retryMfa(realm, res, {
+          method: 'email',
+          error: err.message,
+        });
       }
       throw err;
     }
@@ -865,7 +965,7 @@ export class LoginController {
     @Body() body: Record<string, string>,
     @Req() req: Request,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req);
     const current = await this.currentMfaChallenge(realm, req);
     if (!current) {
       throw new BadRequestException(serverText('msgMfaSessionExpired'));
@@ -906,7 +1006,9 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/totp', {
+      method: 'sms',
+    });
     if (await this.flowRuntime.sendSmsCode(realm, req, res)) return;
     const challengeToken = (
       req.cookies as Record<string, string | undefined>
@@ -915,9 +1017,7 @@ export class LoginController {
       ? await this.mfaService.getMfaChallenge(challengeToken)
       : null;
     if (!challengeToken || !challenge || challenge.realmId !== realm.id) {
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
-      );
+      return this.restartMfa(realm, req, res);
     }
 
     try {
@@ -934,14 +1034,13 @@ export class LoginController {
         userId: challenge.userId,
         ipAddress: resolveClientIp(req),
       });
-      return res.redirect(
-        `/realms/${realm.name}/totp?method=sms&info=${encodeURIComponent(serverText('msgCodeSentTo', sent.maskedPhone))}`,
-      );
+      return this.retryMfa(realm, res, {
+        method: 'sms',
+        info: serverText('msgCodeSentTo', sent.maskedPhone),
+      });
     } catch (err) {
       if (err instanceof SmsOtpError) {
-        return res.redirect(
-          `/realms/${realm.name}/totp?method=sms&error=${encodeURIComponent(err.message)}`,
-        );
+        return this.retryMfa(realm, res, { method: 'sms', error: err.message });
       }
       throw err;
     }
@@ -956,7 +1055,20 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    const method = body.smsCode
+      ? 'sms'
+      : body.emailCode
+        ? 'email'
+        : body.webauthnResponse
+          ? 'webauthn'
+          : '';
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/totp',
+      method ? { method } : {},
+    );
     // A bound login runs this as its totp step (authenticator, texted or
     // recovery code).
     if (
@@ -978,9 +1090,7 @@ export class LoginController {
       req.cookies as Record<string, string | undefined>
     )?.[MFA_CHALLENGE_COOKIE];
     if (!challengeToken) {
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
-      );
+      return this.restartMfa(realm, req, res);
     }
 
     // Validate challenge and track attempt count (does not consume the challenge)
@@ -989,11 +1099,11 @@ export class LoginController {
         challengeToken,
       );
     if (!challenge) {
-      res.clearCookie(MFA_CHALLENGE_COOKIE, {
-        path: `/realms/${realm.name}`,
-      });
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpiredOrAttempts'))}`,
+      return this.restartMfa(
+        realm,
+        req,
+        res,
+        serverText('msgMfaSessionExpiredOrAttempts'),
       );
     }
 
@@ -1002,12 +1112,7 @@ export class LoginController {
       this.logger.warn(
         `MFA cross-realm token use attempt: challenge realm ${challenge.realmId} used against realm ${realm.id}`,
       );
-      res.clearCookie(MFA_CHALLENGE_COOKIE, {
-        path: `/realms/${realm.name}`,
-      });
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
-      );
+      return this.restartMfa(realm, req, res);
     }
 
     // Rate limit, the factor itself, and the failure record and event.
@@ -1027,26 +1132,17 @@ export class LoginController {
       challengeToken,
       resolveClientIp(req),
     );
-    // Keep the user on the form they answered with.
-    const retryMethod = body.smsCode
-      ? '&method=sms'
-      : body.emailCode
-        ? '&method=email'
-        : body.webauthnResponse
-          ? '&method=webauthn'
-          : '';
     if (!result.ok && result.reason === 'rate_limited') {
-      return res.redirect(
-        `/realms/${realm.name}/totp?error=${encodeURIComponent(serverText('msgTooManyFailedAttemptsLater'))}${retryMethod}`,
-      );
+      return this.retryMfa(realm, res, {
+        error: serverText('msgTooManyFailedAttemptsLater'),
+        method,
+      });
     }
     if (!result.ok) {
       const errorMsg = result.tooManyAttempts
         ? serverText('msgTooManyFailedAttemptsLater')
         : serverText('msgInvalidCodeTryAgain');
-      return res.redirect(
-        `/realms/${realm.name}/totp?error=${encodeURIComponent(errorMsg)}${retryMethod}`,
-      );
+      return this.retryMfa(realm, res, { error: errorMsg, method });
     }
 
     // MFA verified — claim the challenge and clear the cookie. Losing the
@@ -1056,9 +1152,7 @@ export class LoginController {
       path: `/realms/${realm.name}`,
     });
     if (!claimed) {
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
-      );
+      return this.restartMfa(realm, req, res);
     }
 
     // Reset TOTP failure tracking on successful verification
@@ -1106,7 +1200,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/account/totp-setup');
     const loginAgain = (message: string) => {
       res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
       return res.redirect(
@@ -1176,7 +1270,7 @@ export class LoginController {
     if (realm.passwordRequireSpecialChars)
       policyHints.push(serverText('policyHintSpecial'));
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -1204,13 +1298,17 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/change-password', {
+      token: body.token ?? '',
+    });
     const token = body.token;
     const currentPassword = body.currentPassword;
     const newPassword = body.newPassword;
     const confirmPassword = body.confirmPassword;
 
-    const redirectBase = `/realms/${realm.name}/change-password?token=${token ?? ''}`;
+    const redirectBase = this.hostedUrl(realm, 'change-password', {
+      token: token ?? '',
+    });
 
     if (!token || !currentPassword || !newPassword) {
       return res.redirect(
@@ -1234,28 +1332,42 @@ export class LoginController {
       record.type !== 'change_password' ||
       record.expiresAt < new Date()
     ) {
+      const oauth = await this.primaryAuthGates.passwordChangeRestartParams(
+        token,
+        realm.id,
+      );
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgChangePasswordSessionExpired'))}`,
+        this.hostedUrl(realm, 'login', {
+          ...oauth,
+          error: serverText('msgChangePasswordSessionExpired'),
+        }),
       );
     }
 
     const user = await this.prisma.user.findUnique({
       where: { id: record.userId },
     });
-    if (!user || !user.passwordHash) {
+    if (
+      !user?.enabled ||
+      !user.passwordHash ||
+      (user.passwordChangeRequired && user.federationLink)
+    ) {
       return res.redirect(
         `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgUserNotFound'))}`,
       );
     }
 
     // Verify current password
-    const valid = await this.passwords.verifyUserPassword(
-      user,
-      currentPassword,
-    );
+    const { valid } = await this.passwords.check(user, currentPassword);
     if (!valid) {
       return res.redirect(
         `${redirectBase}&error=${encodeURIComponent(serverText('msgCurrentPasswordIncorrect'))}`,
+      );
+    }
+
+    if (user.passwordChangeRequired && newPassword === currentPassword) {
+      return res.redirect(
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
       );
     }
 
@@ -1285,12 +1397,33 @@ export class LoginController {
       }
     }
 
-    // Update password
     const passwordHash = await this.crypto.hashPassword(newPassword);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash, passwordChangedAt: new Date() },
+    const passwordChangedAt = new Date();
+    const changed = await this.prisma.$transaction(async (tx) => {
+      // A concurrent reset or submission must not replace a newer password.
+      const { count } = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          enabled: true,
+          passwordHash: user.passwordHash,
+          passwordChangedAt: user.passwordChangedAt,
+          passwordChangeRequired: user.passwordChangeRequired,
+        },
+        data: {
+          passwordHash,
+          passwordChangedAt,
+          passwordChangeRequired: null,
+        },
+      });
+      if (!count) return false;
+      await tx.verificationToken.deleteMany({ where: { id: record.id } });
+      return true;
     });
+    if (!changed) {
+      return res.redirect(
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgChangePasswordSessionExpired'))}`,
+      );
+    }
 
     // Record history, with the replaced hash if it was not in it yet.
     await this.passwordPolicyService.recordHistory(
@@ -1300,9 +1433,6 @@ export class LoginController {
       realm.passwordHistoryCount,
       user,
     );
-
-    // Consume the token
-    await this.prisma.verificationToken.delete({ where: { id: record.id } });
 
     // Every password change ends the sessions opened with the old password.
     // The user is between the first factor and a session here, so there is
@@ -1318,7 +1448,12 @@ export class LoginController {
     const updated = resume
       ? await this.loginService.findUserById(user.id)
       : null;
-    if (!resume || !updated?.enabled) {
+    if (
+      !resume ||
+      !updated?.enabled ||
+      updated.passwordChangeRequired ||
+      updated.passwordChangedAt?.getTime() !== passwordChangedAt.getTime()
+    ) {
       return res.redirect(`/realms/${realm.name}/login?info=${info}`);
     }
     return this.resumeAfterPasswordChange(realm, updated, resume, req, res);
@@ -1379,22 +1514,22 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    if (!reqId) {
-      throw new BadRequestException('Missing consent request ID');
-    }
-
-    const consentReq = await this.consentService.getConsentRequest(reqId);
-    if (!consentReq) {
-      throw new BadRequestException('Consent request expired or invalid');
-    }
-
-    const newReqId = await this.consentService.storeConsentRequest(consentReq);
+    const user = await this.consentUser(realm, req);
+    const consentReq =
+      user && typeof reqId === 'string'
+        ? await this.consentService.getConsentRequest(
+            reqId,
+            realm.name,
+            user.id,
+          )
+        : null;
+    if (!consentReq) return this.consentExpired(realm, req, res);
 
     const scopeDescriptions = consentReq.scopes.map(
       (s) => SCOPE_DESCRIPTIONS[s] ?? s,
     );
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -1404,7 +1539,8 @@ export class LoginController {
         pageTitle: serverText('pageTitleGrantAccess'),
         clientName: consentReq.clientName,
         scopes: scopeDescriptions,
-        authReqId: newReqId,
+        authReqId: reqId,
+        error: req.query?.['error'] ?? '',
         csrfToken,
       },
       req,
@@ -1418,28 +1554,49 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/consent',
+      typeof body['auth_req_id'] === 'string'
+        ? { req: body['auth_req_id'] }
+        : {},
+    );
     const reqId = body['auth_req_id'];
-    if (!reqId) {
-      throw new BadRequestException('Missing consent request ID');
+    const action = body['action'];
+    if (
+      typeof reqId !== 'string' ||
+      (action !== 'grant' && action !== 'deny')
+    ) {
+      return this.consentExpired(realm, req, res);
     }
-
-    const consentReq = await this.consentService.getConsentRequest(reqId);
-    if (!consentReq) {
-      throw new BadRequestException('Consent request expired or invalid');
-    }
+    const user = await this.consentUser(realm, req);
+    if (!user) return this.consentExpired(realm, req, res);
+    const consentReq = await this.consentService.getConsentRequest(
+      reqId,
+      realm.name,
+      user.id,
+      true,
+    );
+    if (!consentReq) return this.consentExpired(realm, req, res);
 
     if (body['action'] === 'deny') {
-      const redirectUri = new URL(consentReq.oauthParams['redirect_uri']);
-      redirectUri.searchParams.set('error', 'access_denied');
-      redirectUri.searchParams.set(
-        'error_description',
-        'User denied the consent request',
+      const params = consentReq.oauthParams;
+      return sendAuthorizationResponse(
+        res,
+        realm,
+        this.themeRender,
+        authorizationResponse(
+          params['redirect_uri'],
+          params['response_mode'],
+          {
+            error: 'access_denied',
+            error_description: 'User denied the consent request',
+          },
+          params['state'],
+        ),
       );
-      if (consentReq.oauthParams['state']) {
-        redirectUri.searchParams.set('state', consentReq.oauthParams['state']);
-      }
-      return res.redirect(302, redirectUri.toString());
     }
 
     await this.consentService.grantConsent(
@@ -1448,11 +1605,6 @@ export class LoginController {
       consentReq.clientId,
       consentReq.scopes,
     );
-
-    const user = await this.loginService.findUserById(consentReq.userId);
-    if (!user) {
-      throw new BadRequestException('User not found');
-    }
 
     const result = await this.oauthService.authorizeWithUser(
       realm,
@@ -1469,7 +1621,30 @@ export class LoginController {
       },
     );
 
-    res.redirect(302, result.redirectUrl);
+    sendAuthorizationResponse(res, realm, this.themeRender, result);
+  }
+
+  private consentUser(realm: Realm, req: Request) {
+    const token: unknown = req.cookies?.[SESSION_COOKIE];
+    return typeof token === 'string' && token
+      ? this.loginService.validateLoginSession(realm, token)
+      : null;
+  }
+
+  private consentExpired(realm: Realm, req: Request, res: Response): void {
+    res.status(400);
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'error',
+      {
+        pageTitle: serverText('pageTitleGrantAccess'),
+        errorTitle: serverText('pageTitleGrantAccess'),
+        errorMessage: serverText('msgConsentExpired'),
+      },
+      req,
+    );
   }
 
   // ─── REGISTRATION ──────────────────────────────────────
@@ -1487,6 +1662,21 @@ export class LoginController {
       );
     }
 
+    return this.renderRegistration(realm, query, req, res);
+  }
+
+  private async renderRegistration(
+    realm: Realm,
+    query: Record<string, string>,
+    req: Request,
+    res: Response,
+    fields: Record<string, unknown> = {},
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    const textField = (name: string) => {
+      const value = fields[name];
+      return typeof value === 'string' ? value : '';
+    };
     // "Must contain a, b, c", put together in the page's language.
     const hints: ThemeMessage[] = [];
     if (realm.passwordMinLength > 1)
@@ -1505,7 +1695,7 @@ export class LoginController {
     const customAttributes =
       await this.customAttributesService.getRegistrationAttributes(realm.id);
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     // With CAPTCHA on, the page renders the realm provider's widget and its
     // CSP admits exactly that provider's origins (this page only).
     const captcha = captchaWidget(realm);
@@ -1521,15 +1711,16 @@ export class LoginController {
         passwordHint: hints.length
           ? themeMessage('registerHintMustContain', hints)
           : '',
-        username: query['username'] ?? '',
-        email: query['email'] ?? '',
-        firstName: query['firstName'] ?? '',
-        lastName: query['lastName'] ?? '',
+        username: textField('username'),
+        email: textField('email'),
+        firstName: textField('firstName'),
+        lastName: textField('lastName'),
         error: query['error'] ?? '',
         info: query['info'] ?? '',
         client_id: query['client_id'] ?? '',
         redirect_uri: query['redirect_uri'] ?? '',
         response_type: query['response_type'] ?? '',
+        response_mode: query['response_mode'] ?? '',
         scope: query['scope'] ?? '',
         state: query['state'] ?? '',
         nonce: query['nonce'] ?? '',
@@ -1544,14 +1735,34 @@ export class LoginController {
         claims: isEnforceAcrOnFreshLoginEnabled()
           ? (query['claims'] ?? '')
           : '',
-        customAttributes: customAttributes.map((a) => ({
-          name: a.name,
-          displayName: a.displayName,
-          type: a.type,
-          required: a.required,
-          options: a.options ?? [],
-          value: query[`attr_${a.name}`] ?? '',
-        })),
+        formUrl: this.hostedUrl(realm, 'register', this.oauthParams(query)),
+        termsAccepted: !!textField('terms_accepted'),
+        customAttributes: customAttributes.map((a) => {
+          const raw = fields[`attr_${a.name}`];
+          const value = typeof raw === 'string' ? raw : '';
+          // A multi-select's options have their own selected state.
+          const selected = Array.isArray(raw)
+            ? raw
+            : value.split(',').map((item) => item.trim());
+          const options = Array.isArray(a.options)
+            ? a.options.filter((option) => typeof option === 'string')
+            : [];
+          return {
+            name: a.name,
+            displayName: a.displayName,
+            type: a.type,
+            required: a.required,
+            options,
+            multiOptions:
+              a.type === 'multi-select'
+                ? options.map((option) => ({
+                    value: option,
+                    selected: selected.includes(option),
+                  }))
+                : [],
+            value,
+          };
+        }),
         termsOfServiceUrl: realm.termsOfServiceUrl ?? null,
         registrationApprovalRequired:
           realm.registrationApprovalRequired ?? false,
@@ -1567,37 +1778,49 @@ export class LoginController {
   @RateLimitByIp()
   async handleRegistration(
     @CurrentRealm() realm: Realm,
-    @Body() body: Record<string, string>,
+    @Body() body: Record<string, unknown>,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
     if (!realm.registrationAllowed) {
       return res.redirect(
         `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgRegistrationNotAllowed'))}`,
       );
     }
 
-    const username = (body['username'] ?? '').trim();
-    const email = (body['email'] ?? '').trim();
-    const firstName = (body['firstName'] ?? '').trim();
-    const lastName = (body['lastName'] ?? '').trim();
-    const password = body['password'] ?? '';
-    const confirmPassword = body['confirmPassword'] ?? '';
-
-    // Preserve OAuth params through registration redirects
-    const oauthParams = loginFormParamKeys()
-      .filter((p) => body[p])
-      .map((p) => `${p}=${encodeURIComponent(body[p])}`)
-      .join('&');
-    const oauthSuffix = oauthParams ? `&${oauthParams}` : '';
-
-    const preserveFields = oauthSuffix;
+    const fields = (name: string) => {
+      const value = body?.[name];
+      return typeof value === 'string' ? value : '';
+    };
+    const username = fields('username').trim();
+    const email = fields('email').trim();
+    const firstName = fields('firstName').trim();
+    const lastName = fields('lastName').trim();
+    const password = fields('password');
+    const confirmPassword = fields('confirmPassword');
+    const oauth = this.oauthParams(body ?? {});
+    const reject = (error: string, status = 400) => {
+      res.status(status);
+      return this.renderRegistration(
+        realm,
+        { ...oauth, error },
+        req,
+        res,
+        body ?? {},
+      );
+    };
+    try {
+      this.csrfService.assertValid(realm.name, body, req, '/register', oauth);
+    } catch (err) {
+      if (!(err instanceof HostedCsrfException)) throw err;
+      // This response contains the fields the user typed. Rotate the token
+      // without putting those fields in a redirect URL.
+      this.csrfService.refreshFormToken(realm.name, req, res);
+      return reject(serverText('msgFormExpired'), 403);
+    }
 
     if (!username || username.length < 2) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgUsernameTooShort'))}${preserveFields}`,
-      );
+      return reject(serverText('msgUsernameTooShort'));
     }
 
     const htmlPattern = /[<>]/;
@@ -1606,16 +1829,14 @@ export class LoginController {
       htmlPattern.test(firstName) ||
       htmlPattern.test(lastName)
     ) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgNoHtmlInFields'))}${preserveFields}`,
-      );
+      return reject(serverText('msgNoHtmlInFields'));
     }
 
     if (!email) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgEmailRequired'))}${preserveFields}`,
-      );
+      return reject(serverText('msgEmailRequired'));
     }
+
+    if (!isEmail(email)) return reject(serverText('msgEmailChangeInvalid'));
 
     // Check allowed email domains
     if (realm.allowedEmailDomains.length > 0) {
@@ -1624,29 +1845,23 @@ export class LoginController {
         d.toLowerCase(),
       );
       if (!allowed.includes(domain)) {
-        return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgEmailDomainNotAllowed', allowed.join(', ')))}${preserveFields}`,
+        return reject(
+          serverText('msgEmailDomainNotAllowed', allowed.join(', ')),
         );
       }
     }
 
     // Terms of service acceptance
-    if (realm.termsOfServiceUrl && !body['terms_accepted']) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAcceptTerms'))}${preserveFields}`,
-      );
+    if (realm.termsOfServiceUrl && !fields('terms_accepted')) {
+      return reject(serverText('msgAcceptTerms'));
     }
 
     if (!password) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgPasswordRequired'))}${preserveFields}`,
-      );
+      return reject(serverText('msgPasswordRequired'));
     }
 
     if (password !== confirmPassword) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgPasswordsMismatch'))}${preserveFields}`,
-      );
+      return reject(serverText('msgPasswordsMismatch'));
     }
 
     // Validate against password policy
@@ -1655,20 +1870,19 @@ export class LoginController {
       password,
     );
     if (!validation.valid) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(validation.errors.join('. '))}${preserveFields}`,
-      );
+      return reject(validation.errors.join('. '));
     }
 
     // Validate required custom attributes before creating the user
     const registrationAttributes =
       await this.customAttributesService.getRegistrationAttributes(realm.id);
     for (const attr of registrationAttributes) {
-      const value = (body[`attr_${attr.name}`] ?? '').trim();
+      const value = registrationAttributeValue(
+        attr.type,
+        body[`attr_${attr.name}`],
+      );
       if (attr.required && !value) {
-        return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgFieldRequired', attr.displayName))}${preserveFields}`,
-        );
+        return reject(serverText('msgFieldRequired', attr.displayName));
       }
     }
 
@@ -1678,7 +1892,7 @@ export class LoginController {
       const tokenField = isCaptchaProvider(realm.captchaProvider)
         ? CAPTCHA_TOKEN_FIELD[realm.captchaProvider]
         : undefined;
-      const token = tokenField ? body[tokenField] : undefined;
+      const token = tokenField ? fields(tokenField) : undefined;
       try {
         await this.captcha.verifyForRealm(realm, token, {
           action: 'register',
@@ -1687,9 +1901,7 @@ export class LoginController {
         });
       } catch (err) {
         if (!(err instanceof HttpException)) throw err;
-        return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(err.message)}${preserveFields}`,
-        );
+        return reject(err.message, err.getStatus());
       }
     }
 
@@ -1697,13 +1909,14 @@ export class LoginController {
     const existingByUsername = await this.prisma.user.findUnique({
       where: { realmId_username: { realmId: realm.id, username } },
     });
-    const existingByEmail = await this.prisma.user.findUnique({
-      where: { realmId_email: { realmId: realm.id, email } },
+    const existingByEmail = await this.prisma.user.findFirst({
+      where: {
+        realmId: realm.id,
+        email: emailEquals(email),
+      },
     });
     if (existingByUsername || existingByEmail) {
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAccountExists'))}${preserveFields}`,
-      );
+      return reject(serverText('msgAccountExists'));
     }
 
     // If approval is required, create user as disabled
@@ -1728,9 +1941,7 @@ export class LoginController {
           err.code === LDAP_ENTRY_ALREADY_EXISTS
             ? serverText('msgAccountExists')
             : serverText('msgDirectoryUpdateFailed');
-        return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(message)}${preserveFields}`,
-        );
+        return reject(message);
       }
     }
 
@@ -1740,35 +1951,41 @@ export class LoginController {
       : await this.crypto.hashPassword(password);
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username,
-          email,
-          firstName: firstName || undefined,
-          lastName: lastName || undefined,
-          enabled: !requiresApproval,
-          passwordHash,
-          passwordChangedAt: passwordHash ? new Date() : null,
-          // The language picked on these pages, if any (as Keycloak does).
-          locale: this.i18n?.chosenLocale(req, realm) ?? undefined,
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        email,
+        () => new ConflictException(serverText('msgAccountExists')),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username,
+              email,
+              firstName: firstName || undefined,
+              lastName: lastName || undefined,
+              enabled: !requiresApproval,
+              passwordHash,
+              passwordChangedAt: passwordHash ? new Date() : null,
+              // The language picked on these pages, if any (as Keycloak does).
+              locale: this.i18n?.chosenLocale(req, realm) ?? undefined,
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+          }),
+      );
     } catch (error) {
       await entry?.undo();
       if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
+        error instanceof ConflictException ||
+        (error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002')
       ) {
-        return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAccountExists'))}${preserveFields}`,
-        );
+        return reject(serverText('msgAccountExists'));
       }
       throw error;
     }
@@ -1791,14 +2008,12 @@ export class LoginController {
         body,
       );
     } catch {
-      // If attribute saving fails, clean up the user and redirect with error
+      // If attribute saving fails, clean up the user before showing the form again.
       await this.prisma.user
         .delete({ where: { id: user.id } })
         .catch(() => undefined);
       await entry?.undo();
-      return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgSaveAttributesFailed'))}${preserveFields}`,
-      );
+      return reject(serverText('msgSaveAttributesFailed'));
     }
 
     void this.eventsService.recordLoginEvent({
@@ -1807,112 +2022,65 @@ export class LoginController {
       userId: user.id,
     });
 
-    // Send verification email
-    if (email) {
-      try {
-        const configured = await this.emailService.isConfigured(realm.name);
-        if (configured) {
-          const rawToken = await this.verificationService.createToken(
-            user.id,
-            'email_verification',
-            86400,
-          );
-          const baseUrl = this.config.get<string>(
-            'BASE_URL',
-            'http://localhost:3000',
-          );
-          const verifyUrl = `${baseUrl}/realms/${realm.name}/verify-email?token=${rawToken}`;
-
-          const fullRealm = await this.prisma.realm.findUnique({
-            where: { name: realm.name },
-          });
-          if (fullRealm) {
-            const locale = await this.themeEmail.localeFor(fullRealm, {
-              locale: user.locale ?? null,
-            });
-            const subject = this.themeEmail.getSubject(
-              fullRealm,
-              'verifyEmailSubject',
-              locale,
-            );
-            const html = this.themeEmail.renderEmail(
-              fullRealm,
-              'verify-email',
-              { verifyUrl },
-              locale,
-            );
-            await this.emailService.sendEmail(realm.name, email, subject, html);
-          }
-        }
-      } catch {
-        // Don't block registration if email fails
-      }
+    let emailSent = false;
+    try {
+      const linkSuffix = this.rememberEmailOAuth(
+        realm,
+        oauth,
+        res,
+        EMAIL_VERIFICATION_TTL_SECONDS,
+      );
+      emailSent = await this.registration.sendVerificationEmail(
+        realm,
+        user.id,
+        email,
+        { linkSuffix },
+      );
+    } catch {
+      // Registration succeeds even when email delivery fails.
     }
 
     let message: string;
     if (requiresApproval) {
       message = serverText('msgAccountCreatedPendingApproval');
     } else if (realm.requireEmailVerification) {
-      message = serverText('msgAccountCreatedVerifyEmail');
+      message = serverText(
+        emailSent
+          ? 'msgAccountCreatedVerifyEmail'
+          : 'msgAccountCreatedAwaitingVerification',
+      );
     } else {
       message = serverText('msgAccountCreated');
     }
-    const info = encodeURIComponent(message);
-    res.redirect(`/realms/${realm.name}/login?info=${info}${oauthSuffix}`);
+    res.redirect(this.hostedUrl(realm, 'login', { info: message, ...oauth }));
   }
 
   // ─── EMAIL VERIFICATION ─────────────────────────────────
 
   @Get('verify-email')
-  async verifyEmail(
+  async showVerifyEmail(
     @CurrentRealm() realm: Realm,
-    @Query('token') token: string,
+    @Query() query: Record<string, string>,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    if (!token) {
-      return this.themeRender.render(
-        res,
-        realm,
-        'login',
-        'verify-email',
-        {
-          pageTitle: serverText('pageTitleEmailVerification'),
-          success: false,
-          error: serverText('msgMissingVerificationToken'),
-        },
-        req,
-      );
-    }
-
-    const result = await this.verificationService.validateToken(
-      token,
-      'email_verification',
-      realm.id,
-    );
-    if (!result) {
-      return this.themeRender.render(
-        res,
-        realm,
-        'login',
-        'verify-email',
-        {
-          pageTitle: serverText('pageTitleEmailVerification'),
-          success: false,
-          error: serverText('msgVerificationLinkInvalid'),
-        },
-        req,
-      );
-    }
-
-    const verified = await this.prisma.user.update({
-      where: { id: result.userId },
-      data: { emailVerified: true },
-    });
-    // A proven address in an organization's verified domain makes the user
-    // a member, where the organization auto-assigns members.
-    await this.homeRealm.autoAssignUserByEmailDomain(realm.id, verified);
-
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    const token = typeof query['token'] === 'string' ? query['token'] : '';
+    const status = token
+      ? await this.verificationService.emailVerificationStatus(token, realm.id)
+      : 'invalid';
+    const verificationRequired = query['required'] === '1';
+    const oauth = token ? this.emailOAuth(realm, req) : this.oauthParams(query);
+    const success =
+      query['success'] === '1' &&
+      req.cookies?.['IDENPLANE_EMAIL_CONFIRMED'] === '1';
+    const pending = status === 'pending';
+    const verified = status === 'verified';
+    const resend = !success && !pending && !verified;
+    const emailConfigured =
+      !verificationRequired ||
+      (await this.emailService.isConfigured(realm.name));
     this.themeRender.render(
       res,
       realm,
@@ -1920,9 +2088,97 @@ export class LoginController {
       'verify-email',
       {
         pageTitle: serverText('pageTitleEmailVerification'),
-        success: true,
+        success,
+        verified,
+        pending,
+        resend,
+        token,
+        info: query['sent'] === '1' ? serverText('msgVerificationResent') : '',
+        error:
+          query['error'] ||
+          (resend && query['sent'] !== '1'
+            ? serverText(
+                verificationRequired
+                  ? emailConfigured
+                    ? 'msgVerifyEmailFirst'
+                    : 'msgEmailAwaitsAdministrator'
+                  : 'msgVerificationLinkInvalid',
+              )
+            : ''),
+        csrfToken:
+          pending || resend
+            ? this.csrfService.formToken(realm.name, req, res)
+            : '',
+        loginUrl: this.hostedUrl(realm, 'login', oauth),
+        confirmUrl: this.hostedUrl(
+          realm,
+          'verify-email',
+          this.emailResume(req),
+        ),
+        resendUrl: this.hostedUrl(realm, 'resend-verification', oauth),
       },
       req,
+    );
+  }
+
+  @Post('verify-email')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async confirmVerifyEmail(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const token = typeof body?.['token'] === 'string' ? body['token'] : '';
+    const link = { token, ...this.emailResume(req) };
+    this.csrfService.assertValid(realm.name, body, req, '/verify-email', link);
+    const result = token
+      ? await this.registration.verifyEmail(realm, token)
+      : null;
+    if (!result?.success) {
+      return res.redirect(303, this.hostedUrl(realm, 'verify-email', link));
+    }
+    res.cookie('IDENPLANE_EMAIL_CONFIRMED', '1', {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      path: `/realms/${realm.name}/verify-email`,
+      maxAge: 5 * 60_000,
+    });
+    return res.redirect(
+      303,
+      this.hostedUrl(realm, 'verify-email', {
+        success: '1',
+        ...this.emailOAuth(realm, req, res),
+      }),
+    );
+  }
+
+  @Post('resend-verification')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async resendVerification(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const oauth = this.oauthParams(req.query);
+    this.csrfService.assertValid(realm.name, body, req, '/verify-email', oauth);
+    const email =
+      typeof body?.['email'] === 'string' ? body['email'].trim() : '';
+    const linkSuffix = this.rememberEmailOAuth(
+      realm,
+      oauth,
+      res,
+      EMAIL_VERIFICATION_TTL_SECONDS,
+    );
+    if (isEmail(email))
+      await this.registration.resendVerificationEmail(realm, email, linkSuffix);
+    return res.redirect(
+      303,
+      this.hostedUrl(realm, 'verify-email', { ...oauth, sent: '1' }),
     );
   }
 
@@ -1935,7 +2191,7 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     // With captchaOnResetPassword the page always shows the widget.
     const captcha = realm.captchaOnResetPassword
       ? captchaProviderWidget(realm)
@@ -1951,6 +2207,12 @@ export class LoginController {
         info: query['info'] ?? '',
         error: query['error'] ?? '',
         csrfToken,
+        loginUrl: this.hostedUrl(realm, 'login', this.oauthParams(query)),
+        formUrl: this.hostedUrl(
+          realm,
+          'forgot-password',
+          this.oauthParams(query),
+        ),
       },
       req,
       captcha ? { cspSources: captchaCspSources(captcha.provider) } : undefined,
@@ -1966,11 +2228,22 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
-    const email = body.email;
-    const successMessage = encodeURIComponent(
-      serverText('msgPasswordResetSent'),
+    const oauth = {
+      ...this.oauthParams(req.query),
+      ...this.oauthParams(body as unknown as Record<string, unknown>),
+    };
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/forgot-password',
+      oauth,
     );
+    const email = body.email;
+    const sent = this.hostedUrl(realm, 'forgot-password', {
+      ...oauth,
+      info: serverText('msgPasswordResetSent'),
+    });
 
     // CAPTCHA (captchaOnResetPassword), before any account lookup. Its
     // answer never depends on the address, so it reveals nothing.
@@ -1985,38 +2258,44 @@ export class LoginController {
       } catch (err) {
         if (!(err instanceof HttpException)) throw err;
         return res.redirect(
-          `/realms/${realm.name}/forgot-password?error=${encodeURIComponent(err.message)}`,
+          this.hostedUrl(realm, 'forgot-password', {
+            ...oauth,
+            error: err.message,
+          }),
         );
       }
     }
 
+    const linkSuffix = this.rememberEmailOAuth(
+      realm,
+      oauth,
+      res,
+      PASSWORD_RESET_TTL_SECONDS,
+    );
     if (email) {
-      const user = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email } },
-      });
+      const user = await findUserByEmail(this.prisma, realm.id, email);
 
-      if (user) {
+      if (user?.email) {
         try {
           const configured = await this.emailService.isConfigured(realm.name);
           if (configured) {
             // At most one reset email a minute per user: the response is
             // the same either way, so this reveals nothing.
-            const rawToken =
-              await this.verificationService.createTokenUnlessRecent(
-                user.id,
-                'password_reset',
-                3600,
-              );
+            const rawToken = await this.verificationService.createEmailToken(
+              user.id,
+              user.email,
+              'password_reset',
+              PASSWORD_RESET_TTL_SECONDS,
+              60,
+            );
             if (rawToken === null) {
-              return res.redirect(
-                `/realms/${realm.name}/forgot-password?info=${successMessage}`,
-              );
+              return res.redirect(sent);
             }
             const baseUrl = this.config.get<string>(
               'BASE_URL',
               'http://localhost:3000',
             );
-            const resetUrl = `${baseUrl}/realms/${realm.name}/reset-password?token=${rawToken}`;
+            const resetUrl = `${baseUrl}/realms/${realm.name}/reset-password?token=${rawToken}${linkSuffix}`;
 
             const fullRealm = await this.prisma.realm.findUnique({
               where: { name: realm.name },
@@ -2038,7 +2317,7 @@ export class LoginController {
               );
               await this.emailService.sendEmail(
                 realm.name,
-                email,
+                user.email,
                 subject,
                 html,
               );
@@ -2050,9 +2329,7 @@ export class LoginController {
       }
     }
 
-    res.redirect(
-      `/realms/${realm.name}/forgot-password?info=${successMessage}`,
-    );
+    res.redirect(sent);
   }
 
   @Get('reset-password')
@@ -2063,7 +2340,15 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    if (!token) {
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    const oauth = this.emailOAuth(realm, req);
+    const links = {
+      loginUrl: this.hostedUrl(realm, 'login', oauth),
+      forgotPasswordUrl: this.hostedUrl(realm, 'forgot-password', oauth),
+      formUrl: this.hostedUrl(realm, 'reset-password', this.emailResume(req)),
+    };
+    if (typeof token !== 'string' || !token) {
       return this.themeRender.render(
         res,
         realm,
@@ -2071,22 +2356,20 @@ export class LoginController {
         'reset-password',
         {
           pageTitle: serverText('pageTitleResetPassword'),
-          error: serverText('msgMissingResetToken'),
+          error: error || serverText('msgMissingResetToken'),
+          ...links,
           token: '',
         },
         req,
       );
     }
 
-    const tokenHash = this.crypto.sha256(token);
-    const record = await this.prisma.verificationToken.findUnique({
-      where: { tokenHash, user: { realmId: realm.id } },
-    });
-
     if (
-      !record ||
-      record.type !== 'password_reset' ||
-      record.expiresAt < new Date()
+      !(await this.verificationService.peekToken(
+        token,
+        'password_reset',
+        realm.id,
+      ))
     ) {
       return this.themeRender.render(
         res,
@@ -2096,13 +2379,14 @@ export class LoginController {
         {
           pageTitle: serverText('pageTitleResetPassword'),
           error: serverText('msgResetLinkInvalid'),
+          ...links,
           token: '',
         },
         req,
       );
     }
 
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -2112,6 +2396,7 @@ export class LoginController {
         pageTitle: serverText('pageTitleResetPassword'),
         token,
         error: error ?? '',
+        ...links,
         passwordMinLength: passwordInputMinLength(realm),
         csrfToken,
       },
@@ -2128,21 +2413,36 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/reset-password', {
+      ...this.emailResume(req),
+      token: body.token,
+    });
     const token = body.token;
+    const oauth = this.emailOAuth(realm, req);
+    const retry = (error: string) =>
+      res.redirect(
+        this.hostedUrl(realm, 'reset-password', {
+          ...this.emailResume(req),
+          token: token ?? '',
+          error,
+        }),
+      );
+    const finish = () =>
+      res.redirect(
+        this.hostedUrl(realm, 'login', {
+          ...this.emailOAuth(realm, req, res),
+          info: serverText('msgPasswordResetDone'),
+        }),
+      );
     const password = body.password;
     const confirmPassword = body.confirmPassword;
 
     if (!token || !password) {
-      return res.redirect(
-        `/realms/${realm.name}/reset-password?token=${token ?? ''}&error=${encodeURIComponent(serverText('msgMissingRequiredFields'))}`,
-      );
+      return retry(serverText('msgMissingRequiredFields'));
     }
 
     if (password !== confirmPassword) {
-      return res.redirect(
-        `/realms/${realm.name}/reset-password?token=${token}&error=${encodeURIComponent(serverText('msgPasswordsMismatch'))}`,
-      );
+      return retry(serverText('msgPasswordsMismatch'));
     }
 
     // Validate against password policy
@@ -2151,9 +2451,7 @@ export class LoginController {
       password,
     );
     if (!validation.valid) {
-      return res.redirect(
-        `/realms/${realm.name}/reset-password?token=${token}&error=${encodeURIComponent(validation.errors.join('. '))}`,
-      );
+      return retry(validation.errors.join('. '));
     }
 
     // Password history applies to a reset as to any other change. Checked
@@ -2174,26 +2472,30 @@ export class LoginController {
           realm.passwordHistoryCount,
         ))
       ) {
-        return res.redirect(
-          `/realms/${realm.name}/reset-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
-        );
+        return retry(serverText('msgPasswordUsedRecently'));
       }
     }
 
+    const invalidLink = () =>
+      res.redirect(
+        this.hostedUrl(realm, 'reset-password', {
+          ...this.emailResume(req),
+          error: serverText('msgResetLinkInvalid'),
+        }),
+      );
     const result = await this.verificationService.validateToken(
       token,
       'password_reset',
       realm.id,
     );
-    if (!result) {
-      return res.redirect(
-        `/realms/${realm.name}/reset-password?error=${encodeURIComponent(serverText('msgResetLinkInvalid'))}`,
-      );
-    }
+    if (!result?.email) return invalidLink();
 
+    // The address could change after the token was claimed. Only the
+    // address in that claim can be marked verified.
+    const where = { id: result.userId, email: result.email };
     // The hash being replaced, for the password history.
     const previous = await this.prisma.user.findUnique({
-      where: { id: result.userId },
+      where,
       select: {
         id: true,
         username: true,
@@ -2204,11 +2506,13 @@ export class LoginController {
       },
     });
 
+    if (!previous) return invalidLink();
+
     // A user of a WRITABLE LDAP provider: the new password is set in LDAP,
     // never stored here. If LDAP refuses it, nothing changes (the link is
     // used up: the user asks for another).
     if (
-      previous?.federationLink &&
+      previous.federationLink &&
       !previous.passwordHash &&
       this.ldapWrite &&
       (await this.ldapWrite.writableProvider(previous))
@@ -2220,41 +2524,54 @@ export class LoginController {
           `Password reset of user ${previous.id} not written to LDAP: ${(err as Error).message}`,
         );
         return res.redirect(
-          `/realms/${realm.name}/forgot-password?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
+          this.hostedUrl(realm, 'forgot-password', {
+            ...oauth,
+            error: serverText('msgDirectoryUpdateFailed'),
+          }),
         );
       }
+      const [verified] = await this.prisma.user.updateManyAndReturn({
+        where,
+        data: { emailVerified: true, passwordChangeRequired: null },
+      });
       await this.sessions.revokeAllUserSessions(realm, previous.id);
+      if (!verified) return invalidLink();
+      await this.homeRealm.autoAssignUserByEmailDomain(realm.id, verified);
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
         type: LoginEventType.PASSWORD_RESET,
         userId: previous.id,
       });
-      const done = encodeURIComponent(serverText('msgPasswordResetDone'));
-      return res.redirect(`/realms/${realm.name}/login?info=${done}`);
+      return finish();
     }
 
     const passwordHash = await this.crypto.hashPassword(password);
-    await this.prisma.user.update({
-      where: { id: result.userId },
-      data: { passwordHash, passwordChangedAt: new Date() },
+    const [verified] = await this.prisma.user.updateManyAndReturn({
+      where,
+      data: {
+        passwordHash,
+        passwordChangedAt: new Date(),
+        passwordChangeRequired: null,
+        emailVerified: true,
+      },
     });
+    if (!verified) return invalidLink();
 
     // A reset means the old password may be known to someone else: end every
     // session that was opened with it (ASVS 5.0 V7.4.3). The person resetting
     // is not signed in, so there is no session of theirs to keep.
     await this.sessions.revokeAllUserSessions(realm, result.userId);
+    await this.homeRealm.autoAssignUserByEmailDomain(realm.id, verified);
 
     // Record password history, with the replaced hash if it was not in it
     // yet (an imported password, say).
-    if (previous) {
-      await this.passwordPolicyService.recordHistory(
-        result.userId,
-        realm.id,
-        passwordHash,
-        realm.passwordHistoryCount,
-        previous,
-      );
-    }
+    await this.passwordPolicyService.recordHistory(
+      result.userId,
+      realm.id,
+      passwordHash,
+      realm.passwordHistoryCount,
+      previous,
+    );
 
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
@@ -2262,7 +2579,6 @@ export class LoginController {
       userId: result.userId,
     });
 
-    const info = encodeURIComponent(serverText('msgPasswordResetDone'));
-    res.redirect(`/realms/${realm.name}/login?info=${info}`);
+    return finish();
   }
 }

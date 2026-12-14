@@ -5,18 +5,21 @@ slug: /intro
 description: Idenplane is an open-source identity and access management server with OAuth 2.0, OpenID Connect, SAML 2.0, WebAuthn, and more.
 ---
 
+import useBaseUrl from '@docusaurus/useBaseUrl';
+import ThemedImage from '@theme/ThemedImage';
+
 # Idenplane
 
-<p align="center">
-  <img src="https://idenplane.com/logo.svg" alt="Idenplane" width="80" />
-</p>
+<ThemedImage
+  className="intro-logo"
+  alt=""
+  width={52}
+  height={52}
+  sources={{ light: useBaseUrl('/img/logo.svg'), dark: useBaseUrl('/img/logo-dark.svg') }}
+/>
 
-<p align="center">
-  <strong>Open-Source Identity & Access Management</strong><br />
-  <sub>Self-hosted authentication server with OAuth 2.0, OpenID Connect, SAML 2.0, WebAuthn, and more.</sub>
-</p>
-
----
+**Open-source identity and access management**<br />
+Self-hosted authentication with OAuth 2.0, OpenID Connect, SAML 2.0, and WebAuthn.
 
 ## What is Idenplane?
 

@@ -181,6 +181,7 @@ export const ADMIN_ROUTE_RESOURCES: ReadonlyArray<
   ['/realms/:realmName/registration/reject/**', 'users'],
 
   ['/admin/realms/:realmName/groups/**', 'groups'],
+  // Includes listing users who hold a realm role.
   ['/admin/realms/:realmName/roles/**', 'roles'],
   ['/admin/realms/:realmName/clients/:clientId/roles/**', 'roles'],
 

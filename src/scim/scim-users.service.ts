@@ -3,6 +3,7 @@
  * Implements RFC 7644 Section 3.2 - User Operations
  */
 
+import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
 import {
   Injectable,
   NotFoundException,
@@ -196,31 +197,38 @@ export class ScimUsersService {
 
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username: next.username,
-          email: next.email,
-          firstName: next.firstName,
-          lastName: next.lastName,
-          enabled: next.enabled,
-          scimExternalId: next.externalId ?? null,
-          scimProfile: profileColumn(next.profile),
-          ...(mapped.locale ? { locale: mapped.locale } : {}),
-          ...(localPassword
-            ? {
-                passwordHash: localPassword.hash,
-                passwordChangedAt: new Date(),
-              }
-            : {}),
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        next.email,
+        () => scimConflict(`Email '${next.email}' is already in use`),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username: next.username,
+              email: next.email,
+              firstName: next.firstName,
+              lastName: next.lastName,
+              enabled: next.enabled,
+              scimExternalId: next.externalId ?? null,
+              scimProfile: profileColumn(next.profile),
+              ...(mapped.locale ? { locale: mapped.locale } : {}),
+              ...(localPassword
+                ? {
+                    passwordHash: localPassword.hash,
+                    passwordChangedAt: new Date(),
+                  }
+                : {}),
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+          }),
+      );
     } catch (err) {
       await entry?.undo();
       throw err;
@@ -454,7 +462,7 @@ export class ScimUsersService {
     // This follows SCIM deprovisioning semantics
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { enabled: false },
+      data: { enabled: false, federationDisabled: null },
     });
     await this.endSessions(realm, user.id);
 
@@ -506,6 +514,7 @@ export class ScimUsersService {
       federationLink?: string | null;
       federationExternalId?: string | null;
       locale?: string | null;
+      federationDisabled?: boolean | null;
     },
     next: ScimUserState,
     verb: 'put' | 'patch',
@@ -522,6 +531,9 @@ export class ScimUsersService {
     if (next.firstName !== current.firstName) data.firstName = next.firstName;
     if (next.lastName !== current.lastName) data.lastName = next.lastName;
     if (next.enabled !== current.enabled) data.enabled = next.enabled;
+    if (next.activeSpecified && existing.federationDisabled) {
+      data.federationDisabled = null;
+    }
     if ((next.externalId ?? null) !== (current.externalId ?? null)) {
       data.scimExternalId = next.externalId ?? null;
     }
@@ -600,7 +612,14 @@ export class ScimUsersService {
 
     if (Object.keys(data).length > 0) {
       try {
-        await this.prisma.user.update({ where: { id: existing.id }, data });
+        await writeWithUniqueEmail(
+          this.prisma,
+          realm.id,
+          data.email !== undefined ? next.email : undefined,
+          () => scimConflict(`Email '${next.email}' is already in use`),
+          (db) => db.user.update({ where: { id: existing.id }, data }),
+          existing.id,
+        );
       } catch (err) {
         await renamed?.undo();
         throw err;
@@ -1025,7 +1044,7 @@ export class ScimUsersService {
       const taken = await this.prisma.user.findFirst({
         where: {
           realmId,
-          email: { equals: next.email, mode: 'insensitive' },
+          email: emailEquals(next.email),
           ...notSelf,
         },
         select: { id: true },

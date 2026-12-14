@@ -117,8 +117,8 @@ describe('UsersController', () => {
   });
 
   describe('resetPassword', () => {
-    it('should call usersService.setPassword with realm, userId, and password', () => {
-      const dto = { password: 'newP@ss123' };
+    it('passes the temporary password setting to the service', () => {
+      const dto = { password: 'newP@ss123', temporary: true };
       usersService.setPassword.mockReturnValue(undefined);
 
       const result = controller.resetPassword(realm, 'u1', dto);
@@ -127,6 +127,7 @@ describe('UsersController', () => {
         realm,
         'u1',
         'newP@ss123',
+        true,
       );
       expect(result).toBeUndefined();
     });

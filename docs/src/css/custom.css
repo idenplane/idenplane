@@ -1,62 +1,348 @@
-/* Idenplane marketing palette */
-:root {
-  --ifm-color-primary: #0e7490;
-  --ifm-color-primary-dark: #0d6a83;
-  --ifm-color-primary-darker: #155e75;
-  --ifm-color-primary-darkest: #164e63;
-  --ifm-color-primary-light: #0891b2;
-  --ifm-color-primary-lighter: #06b6d4;
-  --ifm-color-primary-lightest: #22d3ee;
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 
+:root {
+  /* Generate the primary ramp with 10%, 15%, and 30% HSL lightness adjustments. */
+  --ifm-color-primary: #0e7490;
+  --ifm-color-primary-dark: #0d6882;
+  --ifm-color-primary-darker: #0c637a;
+  --ifm-color-primary-darkest: #0a5165;
+  --ifm-color-primary-light: #0f809e;
+  --ifm-color-primary-lighter: #1085a6;
+  --ifm-color-primary-lightest: #1297bb;
+  --ifm-color-secondary: #6d28d9;
   --ifm-background-color: #f8fafc;
   --ifm-background-surface-color: #ffffff;
   --ifm-color-content: #1e293b;
-  --ifm-color-content-secondary: #3d4f63;
+  --ifm-color-content-secondary: #475569;
   --ifm-heading-color: #0f172a;
-  --ifm-link-hover-color: var(--ifm-color-primary-darker);
+  --ifm-link-hover-color: #155e75;
   --idenplane-on-primary: #ffffff;
-  --idenplane-border: rgba(0, 0, 0, 0.08);
+  --idenplane-border: #d9e2ed;
+  --idenplane-control-border: #7b8696;
+  --idenplane-active-background: #e5f4f8;
+  --idenplane-hover-background: #edf2f7;
+  --idenplane-inline-code: #54209c;
+  --idenplane-tip: #047857;
+  --idenplane-warning: #92400e;
+  --idenplane-danger: #b91c36;
+
+  --ifm-font-family-base: 'Inter Variable', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ifm-font-family-monospace: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --ifm-font-size-base: 100%;
+  --ifm-line-height-base: 1.65;
+  --ifm-heading-line-height: 1.22;
+  --ifm-h1-font-size: clamp(2.25rem, 4vw, 3.25rem);
+  --ifm-h2-font-size: clamp(1.5rem, 2.5vw, 1.875rem);
+  --ifm-h3-font-size: 1.3125rem;
+  --ifm-h4-font-size: 1.125rem;
+  --ifm-h5-font-size: 1rem;
+  --ifm-h6-font-size: 0.9375rem;
+  --ifm-global-radius: 0.625rem;
+  --ifm-container-width-xl: 84rem;
+  --idenplane-content-width: 48rem;
 
   --ifm-link-color: var(--ifm-color-primary);
+  --idenplane-focus: var(--ifm-color-secondary);
+  --ifm-navbar-height: 4rem;
   --ifm-navbar-background-color: var(--ifm-background-surface-color);
   --ifm-navbar-link-color: var(--ifm-heading-color);
   --ifm-navbar-link-hover-color: var(--ifm-link-hover-color);
-  --ifm-footer-background-color: var(--ifm-background-surface-color);
-  --ifm-footer-color: var(--ifm-color-content-secondary);
-  --ifm-footer-title-color: var(--ifm-heading-color);
-  --ifm-footer-link-color: var(--ifm-link-color);
-  --ifm-footer-link-hover-color: var(--ifm-link-hover-color);
+  --ifm-navbar-shadow: none;
+  --ifm-menu-color: var(--ifm-color-content-secondary);
+  --ifm-menu-color-active: var(--ifm-color-primary);
+  --ifm-menu-color-background-active: var(--idenplane-active-background);
+  --ifm-menu-color-background-hover: var(--idenplane-hover-background);
+  --ifm-menu-link-padding-vertical: 0.5rem;
+  --ifm-menu-link-padding-horizontal: 0.75rem;
+  --ifm-toc-link-color: var(--ifm-color-content-secondary);
+  --ifm-breadcrumb-color-active: var(--ifm-color-primary);
+  --ifm-breadcrumb-item-background-active: var(--idenplane-active-background);
 
-  --ifm-code-background: rgba(0, 0, 0, 0.04);
+  --ifm-code-background: #f0eafa;
+  --ifm-code-font-size: 87.5%;
   --ifm-pre-background: #0c0a1a;
   --ifm-pre-color: #e2e8f0;
-
-  /* TODO: Self-host these fonts when the docs package has Fontsource dependencies. */
-  --ifm-font-family-base: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --ifm-font-family-monospace: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --ifm-pre-line-height: 1.65;
+  --ifm-pre-padding: 1rem;
+  --docusaurus-highlighted-code-line-bg: #242139;
+  --ifm-table-border-color: var(--idenplane-border);
+  --ifm-table-head-background: var(--idenplane-hover-background);
+  --ifm-table-head-color: var(--ifm-heading-color);
+  --ifm-alert-shadow: none;
+  --ifm-alert-border-left-width: 3px;
 }
 
-[data-theme='dark'] {
-  --ifm-color-primary: #06b6d4;
-  --ifm-color-primary-dark: #0891b2;
-  --ifm-color-primary-darker: #0e7490;
-  --ifm-color-primary-darkest: #155e75;
-  --ifm-color-primary-light: #22d3ee;
-  --ifm-color-primary-lighter: #67e8f9;
-  --ifm-color-primary-lightest: #a5f3fc;
-
+html[data-theme='dark'] {
+  --ifm-color-primary: #22d3ee;
+  --ifm-color-primary-dark: #11c8e3;
+  --ifm-color-primary-darker: #11bcd7;
+  --ifm-color-primary-darkest: #0e9bb1;
+  --ifm-color-primary-light: #3bd8f0;
+  --ifm-color-primary-lighter: #48dbf1;
+  --ifm-color-primary-lightest: #6ee2f4;
+  --ifm-color-secondary: #a78bfa;
   --ifm-background-color: #050311;
   --ifm-background-surface-color: #0c0a1a;
   --ifm-color-content: #e2e8f0;
-  --ifm-color-content-secondary: #a0aec0;
-  --ifm-heading-color: #ffffff;
-  --ifm-link-hover-color: var(--ifm-color-primary-light);
-  --ifm-code-background: rgba(255, 255, 255, 0.06);
+  --ifm-color-content-secondary: #aebad0;
+  --ifm-heading-color: #f8fafc;
+  --ifm-link-hover-color: #67e8f9;
   --idenplane-on-primary: #050311;
-  --idenplane-border: rgba(255, 255, 255, 0.06);
+  --idenplane-border: #2e2a43;
+  --idenplane-control-border: #716b87;
+  --idenplane-active-background: #112939;
+  --idenplane-hover-background: #1a182b;
+  --idenplane-inline-code: #dacbff;
+  --idenplane-tip: #6ee7b7;
+  --idenplane-warning: #fcd34d;
+  --idenplane-danger: #fda4af;
+  --ifm-code-background: #231a3a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--idenplane-focus);
+  outline-offset: 3px;
 }
 
 .markdown a:not(.hash-link) {
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.18em;
+}
+
+.markdown a:hover:not(.hash-link) {
+  text-decoration-thickness: 2px;
+}
+
+.navbar {
+  border-bottom: 1px solid var(--idenplane-border);
+  background: transparent;
+}
+
+/* Keep the blur off the navbar itself so the mobile drawer can stay fixed. */
+.navbar::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--ifm-navbar-background-color);
+  content: '';
+}
+
+@supports (backdrop-filter: blur(12px)) {
+  .navbar::before {
+    background: color-mix(in srgb, var(--ifm-navbar-background-color) 86%, transparent);
+    backdrop-filter: blur(12px);
+  }
+}
+
+.navbar__title {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.navbar__link {
+  border-radius: var(--ifm-global-radius);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.navbar__link--active {
+  background: var(--idenplane-active-background);
+}
+
+.theme-doc-sidebar-container,
+.table-of-contents {
+  --ifm-toc-border-color: var(--idenplane-border);
+}
+
+.theme-doc-sidebar-container {
+  background: var(--ifm-background-surface-color);
+}
+
+.theme-doc-sidebar-menu {
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.theme-doc-sidebar-menu > .theme-doc-sidebar-item-category {
+  margin-top: 0.625rem;
+}
+
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link:not(.menu__link--active) {
+  color: var(--ifm-heading-color);
+  font-weight: 650;
+}
+
+.menu__link[aria-current='page'] {
+  box-shadow: inset 2px 0 var(--ifm-color-primary);
+  color: var(--ifm-menu-color-active);
+  font-weight: 650;
+}
+
+.theme-doc-sidebar-item-category .menu__link--active {
+  font-weight: 650;
+}
+
+.table-of-contents {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.table-of-contents li {
+  margin-block: 0.5rem;
+}
+
+.table-of-contents__link--active {
+  font-weight: 650;
+}
+
+.theme-doc-breadcrumbs,
+.theme-doc-markdown,
+.pagination-nav {
+  max-inline-size: var(--idenplane-content-width);
+}
+
+.breadcrumbs__link {
+  color: var(--ifm-color-content-secondary);
+  font-weight: 500;
+}
+
+.breadcrumbs__item--active .breadcrumbs__link {
+  color: var(--ifm-breadcrumb-color-active);
+}
+
+.theme-doc-markdown {
+  overflow-wrap: break-word;
+}
+
+.theme-doc-markdown h1 {
+  font-size: var(--ifm-h1-font-size);
+  letter-spacing: -0.045em;
+}
+
+.theme-doc-markdown h2 {
+  font-size: var(--ifm-h2-font-size);
+  letter-spacing: -0.025em;
+}
+
+.theme-doc-markdown h3 {
+  font-size: var(--ifm-h3-font-size);
+  letter-spacing: -0.015em;
+}
+
+.intro-logo {
+  float: inline-start;
+  margin-inline-end: 0.875rem;
+}
+
+.intro-logo + p {
+  color: var(--ifm-color-content-secondary);
+}
+
+.intro-logo + p strong {
+  color: var(--ifm-heading-color);
+}
+
+.markdown pre,
+.theme-code-block {
+  --idenplane-focus: #67e8f9;
+  background: var(--ifm-pre-background);
+  color: var(--ifm-pre-color);
+}
+
+.markdown pre,
+.markdown .theme-code-block {
+  border: 1px solid #3a354e;
+  border-radius: 0.75rem;
+  box-shadow: none;
+}
+
+.markdown .theme-code-block pre {
+  border: 0;
+  border-radius: inherit;
+}
+
+/* The default code block supplies its own scrolling, wrap and copy controls. */
+.markdown :not(pre) > code {
+  border: 1px solid var(--idenplane-border);
+  color: var(--idenplane-inline-code);
+  overflow-wrap: anywhere;
+}
+
+.markdown a > code {
+  color: inherit;
+}
+
+.markdown table {
+  --ifm-table-stripe-background: transparent;
+  display: block;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  background: var(--ifm-background-surface-color);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.markdown table th,
+.markdown table td {
+  padding: 0.625rem 0.875rem;
+}
+
+.markdown table th {
+  background: var(--ifm-table-head-background);
+  font-weight: 650;
+  text-align: start;
+}
+
+.theme-admonition {
+  --admonition-accent: var(--ifm-color-secondary);
+  --ifm-alert-background-color: var(--ifm-background-surface-color);
+  --ifm-alert-background-color: color-mix(in srgb, var(--admonition-accent) 8%, var(--ifm-background-surface-color));
+  --ifm-alert-background-color-highlight: var(--idenplane-hover-background);
+  --ifm-alert-foreground-color: var(--ifm-color-content);
+  --ifm-alert-border-color: var(--admonition-accent);
+}
+
+.theme-admonition.alert--info {
+  --admonition-accent: var(--ifm-color-primary);
+}
+
+.theme-admonition.alert--success {
+  --admonition-accent: var(--idenplane-tip);
+}
+
+.theme-admonition.alert--warning {
+  --admonition-accent: var(--idenplane-warning);
+}
+
+.theme-admonition.alert--danger {
+  --admonition-accent: var(--idenplane-danger);
+}
+
+.footer.footer--dark {
+  --idenplane-focus: #a78bfa;
+  --ifm-footer-background-color: #0c0a1a;
+  --ifm-footer-color: #aebad0;
+  --ifm-footer-title-color: #f8fafc;
+  --ifm-footer-link-color: #cbd5e1;
+  --ifm-footer-link-hover-color: #67e8f9;
+  border-top: 1px solid #2e2a43;
+  padding-block: 2rem 1.25rem;
+  font-size: 0.875rem;
+}
+
+.footer__title {
+  margin-bottom: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.footer__links {
+  margin-bottom: 1rem;
+}
+
+.footer__copyright {
+  border-top: 1px solid #2e2a43;
+  padding-top: 1rem;
+  font-size: 0.8125rem;
 }

@@ -32,6 +32,8 @@ import {
 import type { CreateIdentityProviderDto } from './dto/create-identity-provider.dto.js';
 import type { UpdateIdentityProviderDto } from './dto/update-identity-provider.dto.js';
 
+const DEFAULT_IDP_SCOPES = 'openid email profile';
+
 const OAUTH_REQUIRED = [
   'clientId',
   'clientSecret',
@@ -122,7 +124,7 @@ export class IdentityProvidersService {
         userinfoUrl: dto.userinfoUrl,
         jwksUrl: dto.jwksUrl,
         issuer: dto.issuer,
-        defaultScopes: dto.defaultScopes ?? 'openid email profile',
+        defaultScopes: dto.defaultScopes ?? DEFAULT_IDP_SCOPES,
         trustEmail: dto.trustEmail ?? false,
         linkOnly: dto.linkOnly ?? false,
         syncUserProfile: dto.syncUserProfile ?? true,
@@ -168,7 +170,7 @@ export class IdentityProvidersService {
       dto.providerType !== undefined
         ? (supportedIdpProviderType(dto.providerType) ?? 'oidc')
         : current.providerType;
-    const { samlConfig: samlInput, ...rest } = dto;
+    const { samlConfig: samlInput, defaultScopes, ...rest } = dto;
 
     if (providerType === 'saml') {
       // A provider switched to SAML must bring a full config; one already
@@ -231,9 +233,13 @@ export class IdentityProvidersService {
         ...rest,
         ...(dto.providerType !== undefined ? { providerType } : {}),
         ...(current.providerType === 'saml'
+          ? { samlConfig: null as unknown as Prisma.InputJsonValue }
+          : {}),
+        ...(defaultScopes !== undefined || current.providerType === 'saml'
           ? {
-              samlConfig: null as unknown as Prisma.InputJsonValue,
-              defaultScopes: rest.defaultScopes ?? 'openid email profile',
+              defaultScopes: defaultScopes?.trim()
+                ? defaultScopes
+                : DEFAULT_IDP_SCOPES,
             }
           : {}),
         clientSecret: idpSecrets.forUpdate(this.crypto, rest.clientSecret),

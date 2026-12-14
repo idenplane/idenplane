@@ -68,6 +68,9 @@ ingress:
 env:
   NODE_ENV: "production"
   BASE_URL: "https://auth.example.com"
+  # Private IPv4 and IPv6 ranges for an in-cluster ingress. Narrow this to the
+  # ingress controller's source addresses or pod CIDRs in your cluster.
+  TRUSTED_PROXIES: "uniquelocal"
   THROTTLE_TTL: "60000"
   THROTTLE_LIMIT: "100"
 

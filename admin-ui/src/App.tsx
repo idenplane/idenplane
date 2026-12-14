@@ -5,6 +5,8 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import { hasCredentials, refreshSession } from './api/client';
+import { loginPath } from './auth/returnTo';
+import { useAdminSessionRefresh } from './hooks/useAdminSessionRefresh';
 import { useAuthContext } from './context/AuthContext';
 import PageFallback from './components/PageFallback';
 import StepUpPrompt from './components/StepUpPrompt';
@@ -193,9 +195,8 @@ function ProtectedRoute() {
     // (for example to /console/setup).
     return (
       <Navigate
-        to="/console/login"
+        to={loginPath(location.pathname + location.search + location.hash)}
         replace
-        state={{ from: location.pathname }}
       />
     );
   }
@@ -204,6 +205,7 @@ function ProtectedRoute() {
 
 function SessionBootstrap() {
   const { setBootstrapped, setToken } = useAuthContext();
+  useAdminSessionRefresh();
 
   useEffect(() => {
     let cancelled = false;

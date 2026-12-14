@@ -8,6 +8,12 @@ description: Complete guide to OAuth 2.0 and OpenID Connect authentication flows
 
 Idenplane implements OAuth 2.0 and OpenID Connect (OIDC) for secure authentication and authorization. This guide covers all supported flows, security considerations, and implementation patterns.
 
+Hosted forms in the same realm share a CSRF cookie, including when the user arrives through a top-level link from an application or an email. If the browser omits the cookie, the server issues a new token. A tab holding the older token returns to its form with a message and a fresh token on submission.
+
+A consent prompt can be refreshed or opened in another language until it expires. The account that started the request must still be signed in to view the prompt or submit a decision. Only the first decision is accepted.
+
+Users who open **Forgot password?** during application sign-in can return to the application from the reset flow. The same return is available after email verification. The browser keeps the most recent request for an email link per realm, for up to the lifetime of that link. Older links and links opened in another browser still take the user to realm sign-in.
+
 ## Supported Flows
 
 Idenplane supports the following OAuth 2.0 flows:
@@ -273,13 +279,15 @@ The Client Credentials grant is used for machine-to-machine communication where 
 
 ### Request
 
+Include the `roles` scope to get the service account’s `realm_access` and `resource_access` claims.
+
 ```bash
 curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials" \
   -d "client_id=my-service" \
   -d "client_secret=${CLIENT_SECRET}" \
-  -d "scope=read write"
+  -d "scope=read write roles"
 ```
 
 **Response:**
@@ -289,7 +297,7 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
   "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "expires_in": 300,
   "token_type": "Bearer",
-  "scope": "read write"
+  "scope": "read write roles"
 }
 ```
 
@@ -314,7 +322,7 @@ async function getServiceToken(): Promise<string> {
         grant_type: 'client_credentials',
         client_id: process.env.IDENPLANE_CLIENT_ID,
         client_secret: process.env.IDENPLANE_CLIENT_SECRET,
-        scope: 'read write',
+        scope: 'read write roles',
       }),
     }
   );
@@ -490,7 +498,7 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
 
 ### Token Rotation
 
-Idenplane uses refresh token rotation by default. Each refresh token can only be used once, and a new refresh token is issued with each refresh. This provides enhanced security by detecting token theft through reuse attempts.
+Each refresh issues a new token pair for the same session. For 10 seconds after rotation by default, the same client can retry the old refresh token. A token bound to DPoP or mTLS also requires the same key. Both responses remain valid and a retry leaves the original grace deadline in place. Explicit refresh-token revocation closes all retry windows for the session. Reusing a rotated token after its window closes ends the OAuth session and triggers back-channel logout. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to an integer from 0 to 60 to configure the window. Zero restores immediate reuse detection. See [Environment variables](../configuration/environment-variables.md).
 
 ```typescript
 class TokenManager {
@@ -717,7 +725,7 @@ With "remember me" the session and its cookie last for the realm's `ssoSessionMa
 
 ### Logout
 
-RP-initiated logout is a browser redirect. It ends the SSO session in the `IDENPLANE_SESSION` cookie:
+Send the browser to the RP-initiated logout endpoint with a GET or an `application/x-www-form-urlencoded` POST. The parameters are the same for both methods.
 
 ```text
 https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
@@ -726,7 +734,11 @@ https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
   &state=<optional>
 ```
 
-`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token.
+`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token. The endpoint returns `state` to the registered redirect URI when supplied.
+
+- **With a verified `id_token_hint`**, Idenplane ends the OAuth session named by the hint and invalidates the browser's SSO session when the browser sends its `IDENPLANE_SESSION` cookie. The session's refresh tokens are revoked, and Idenplane endpoints that check the session refuse its access tokens. APIs that verify a JWT locally can still accept it until expiry. An expired ID token works as a hint while its signing key is still published. This includes ID tokens issued with a double slash before `realms` by older installations whose `BASE_URL` ended in a slash. Send the ID token hint when signing out should revoke the application's token session.
+- **With only `client_id`**, Idenplane clears the browser's `IDENPLANE_SESSION` cookie and invalidates the browser session if the cookie was sent. The application's OAuth session and tokens remain valid. This sends no OIDC back-channel logout.
+- **With `refresh_token` in a POST**, Idenplane ends the OAuth session identified by that token and returns 204.
 
 ```typescript
 async function logout(accessToken: string, refreshToken: string) {
@@ -747,19 +759,19 @@ async function logout(accessToken: string, refreshToken: string) {
 
 ### Back-Channel Logout
 
-A client that registers a `backchannelLogoutUri` ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)) is told when a session it holds ends, by a server-to-server `POST` of a signed logout token to that URI. Idenplane sends one whenever an OAuth session ends:
+A client that registers a `backchannelLogoutUri` ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)) is told when a session it holds ends, by a server-to-server `POST` of a signed logout token to that URI. Idenplane sends one when an OAuth session ends in these cases:
 
 | How the session ended | Since |
 |---|---|
-| The user signs out (`/protocol/openid-connect/logout`) | earlier |
+| The user signs out of an OAuth session with an ID token hint or a refresh token (`/protocol/openid-connect/logout`) | earlier |
 | An admin ends one session (`DELETE /admin/realms/{realm}/sessions/{id}`) or continuous verification ends a risky one | 0.13.0 |
 | The user is signed out everywhere: admin "sign out all sessions" (`DELETE /admin/realms/{realm}/users/{id}/sessions`), disabling or deleting the user, SCIM deactivation, and every credential change (a password set, reset or changed, second factors removed) | 0.13.0 |
 | The SSO idle timeout (`ssoSessionIdleTimeout`): a session whose refresh token went unused for longer ends at the next hourly clean-up | 0.13.0 |
 | A new sign-in evicts the user's oldest session at `maxSessionsPerUser` | 0.13.0 |
-| A refresh token is reused (a sign of theft, RFC 9700 §4.14), which ends its whole session | 0.13.0 |
+| A refresh token is reused outside the retry window (a sign of theft, RFC 9700 §4.14), which ends its whole session | 0.13.0 |
 | An authorization code is replayed by its client, which ends the session issued from it (RFC 6749 §4.1.2) | 0.13.0 |
 
-Only the clients the session was used with are told, not every client of the realm: the clients its refresh tokens were issued to. A session whose refresh tokens record no client (tokens issued before refresh tokens recorded one) falls back to the client of the authorization code it was created from. When neither records a client (access tokens are not stored, so they cannot say), every client of the realm with a `backchannelLogoutUri` is told, as every logout did before 0.13.0; each token names the session, so a client that never saw it ignores it. A session with no refresh token at all, such as an impersonation session, was never given to a client and is not announced.
+An RP-initiated logout naming a session sends a notification to the client associated with that session when it registers `backchannelLogoutUri`. Other applications' OAuth sessions continue independently. The server identifies the client from the session's refresh tokens. A session whose refresh tokens record no client (tokens issued before refresh tokens recorded one) falls back to the client of the authorization code it was created from. When neither records a client (access tokens are not stored, so they cannot say), every client of the realm with a `backchannelLogoutUri` is told, as every logout did before 0.13.0; each token names the session, so a client that never saw it ignores it. A session with no refresh token at all, such as an impersonation session, was never given to a client and is not announced.
 
 The request is `Content-Type: application/x-www-form-urlencoded` with one parameter, `logout_token`, a JWT signed with the realm's active key (`RS256`, verifiable with the realm's JWKS) and typed `logout+jwt`:
 
@@ -983,6 +995,7 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/identity-providers   -H
 
 ### How the sign-in at the provider is protected
 
+- **A browser cookie** binds the hosted sign-in to the browser that started it. OpenID Connect and OAuth providers return to the broker's HTTPS callback with a top-level GET so the `SameSite=Lax` cookie is sent. The broker checks it before exchanging the code. Starting another sign-in for the same provider refreshes the cookie for ten minutes, so pending sign-ins can finish in either order. Each callback exchanges its own authorization code, which the provider must accept only once.
 - **PKCE (S256)** on every `oidc` and `oauth2` provider. The code verifier never leaves the server unencrypted: it travels in the signed state, encrypted with the server's key, so a code taken from the callback URL cannot be redeemed. A provider that does not support PKCE ignores the parameters.
 - **A nonce** on every `oidc` provider.
 - **The ID token is verified** when an `oidc` provider has a `jwksUrl` and an `issuer`. The checks are:
@@ -996,17 +1009,25 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/identity-providers   -H
 
 A provider without `jwksUrl` or `issuer` still signs in from its userinfo answer, as before. Set both for every OIDC provider: without them its ID token is not checked.
 
+When userinfo omits an email address, preferred username, or name, the broker can fill in that field from the verified ID token. An email verification claim applies only to the address it describes. For example, a Microsoft Entra token can supply an email address, but that address counts as verified only if Entra explicitly confirms it and the provider is trusted for email.
+
 ### Options that change behaviour
 
 | Field | Effect |
 |---|---|
-| `trustEmail` | Accept the provider's email as verified, skipping your own verification step |
+| `trustEmail` | Accept the provider's confirmation that it verified an email address |
 | `linkOnly` | Allow linking to existing accounts but do not create new ones from this provider |
 | `syncUserProfile` | Refresh name and email from the provider on each login |
 
 :::warning
 `trustEmail` makes the provider authoritative for email addresses. Only enable it for a provider that verifies them — otherwise someone can claim an address they do not own and, if an account already exists for it, be linked to that account.
 :::
+
+On first sign-in, the broker compares email addresses without regard to letter case. It links an existing account only when exactly one account matches and the provider's verification is trusted. The local address must already be verified, or the account must have no password, passkey, verified TOTP credential, linked identity, or LDAP federation link. For an account without those credentials, linking also marks the email address verified. If an address is already in use and the broker cannot link it, the user can sign in to their existing account and link the provider from the [account console](./account-console.mdx).
+
+If only the username is in use, the broker tries numeric suffixes. After 20 attempts including the original name, it tries a username made from the provider alias and subject. If that name is also in use, the sign-in fails.
+
+When a provider returns an error without an authorization code, the hosted error page lets the user return to sign-in with the same authorization request and choose another method.
 
 ---
 

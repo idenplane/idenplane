@@ -295,8 +295,7 @@ class UserService:
     ) -> None:
         """Set a new password for the user.
 
-        When ``temporary`` is true the user is required to change the
-        password on next login.
+        The server ignores ``temporary``.
         """
         if not user_id:
             raise ValueError("user_id is required")
@@ -304,8 +303,7 @@ class UserService:
             raise ValueError("password is required")
         url = f"{self._user_url(user_id)}/reset-password"
         body = {
-            "type": "password",
-            "value": password,
+            "password": password,
             "temporary": temporary,
         }
         self._do_request("PUT", url, json=body)

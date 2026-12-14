@@ -327,6 +327,34 @@ describe('Admin API pagination (e2e)', () => {
     });
   });
 
+  it('pages login and admin events using the console lookahead', async () => {
+    const realmId = seeded.realm.id;
+    const loginData = Array.from({ length: 101 }, () => ({
+      realmId,
+      type: 'LOGIN_ERROR',
+    }));
+    const adminData = Array.from({ length: 101 }, (_, i) => ({
+      realmId,
+      adminUserId: 'console-pager',
+      operationType: 'UPDATE',
+      resourceType: 'USER',
+      resourcePath: `users/console-pager-${i}`,
+    }));
+    try {
+      await ctx.prisma.loginEvent.createMany({ data: loginData });
+      await ctx.prisma.adminEvent.createMany({ data: adminData });
+      for (const path of ['events?type=LOGIN_ERROR', 'admin-events?operationType=UPDATE&resourceType=USER']) {
+        const first = (await get(`${base}/${path}&first=0&max=101`).expect(200)).body;
+        const next = (await get(`${base}/${path}&first=100&max=101`).expect(200)).body;
+        expect(first).toHaveLength(101);
+        expect(next).toEqual(first.slice(100));
+      }
+    } finally {
+      await ctx.prisma.loginEvent.deleteMany({ where: { realmId, type: 'LOGIN_ERROR' } });
+      await ctx.prisma.adminEvent.deleteMany({ where: { realmId, adminUserId: 'console-pager' } });
+    }
+  });
+
   // ─── Event exports ──────────────────────────────────────────
 
   describe('GET /events/login/export', () => {

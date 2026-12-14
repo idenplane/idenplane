@@ -35,6 +35,8 @@ export interface AuthnTxnState {
   /** Requested ACRs: `acr_values` (first) and `claims` acr. */
   requestedAcr: string[];
   loginHint: string | null;
+  /** The username or email submitted for this sign-in, for events. */
+  username?: string;
   /** The request's OIDC `claims` parameter, kept for a restart. */
   claims: string | null;
   /** Null until an identifying step passes, then fixed for good. */

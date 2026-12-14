@@ -374,7 +374,7 @@ POST  /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock # lift a block 
 | `loginEventRetentionDays` | integer | `30` | Days sign-in events are kept |
 | `adminEventRetentionDays` | integer | `90` | Days admin events are kept. Retention deletes the oldest part of the [hash chain](../guides/audit-trail.mdx) and keeps its last hash, so the rest still verifies |
 
-Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `REFRESH_TOKEN`, `CODE_TO_TOKEN`, `CLIENT_LOGIN` and the MFA events. Each can also go to a [webhook](../guides/webhooks.mdx).
+Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `REFRESH_TOKEN`, `CODE_TO_TOKEN`, `CLIENT_LOGIN` and the MFA events. Each can also go to a [webhook](../guides/webhooks.mdx). Failed sign-ins record the submitted username or email in `details.username`, trimmed to 255 characters, and set `userId` when the identifier resolves in the realm.
 
 ### API Endpoints
 
@@ -386,7 +386,7 @@ GET /admin/realms/{realm}/admin-events/verify
 GET /admin/realms/{realm}/events/admin/export
 ```
 
-Admin events are tamper-evident since 0.23.0: each is chained to the one before it by a SHA-256 hash, and `GET .../admin-events/verify` reports the first event that was changed, deleted or reordered. See [Audit trail](../guides/audit-trail.mdx).
+Admin event lists and exports include `actorName` alongside `adminUserId`. Admin events are tamper-evident since 0.23.0: each is chained to the one before it by a SHA-256 hash, and `GET .../admin-events/verify` reports the first event that was changed, deleted or reordered. See [Audit trail](../guides/audit-trail.mdx).
 
 ---
 
@@ -561,6 +561,10 @@ Client roles have the same `composites` endpoints under `/admin/realms/{realm}/c
 
 Every linked user keeps the UUID of their entry (`uuidLdapAttr`). A sync and a sign-in find the user by that UUID first, then by username, so an entry whose DN or username changed in LDAP keeps its user: the local username follows the directory's (unless another user already has it; the sync log says so). A user of the same username linked to a *different* entry (the name was given to someone new) is never taken over: the new entry is skipped, and a full sync with `removeMissing: disable` disables the old user. Users linked before 0.25.0 get their UUID stored at the next sync or sign-in.
 
+### Active Directory account status
+
+During sync and sign-in, Idenplane reads Active Directory's `ACCOUNTDISABLE` flag. When Active Directory disables a linked account, Idenplane disables it locally and revokes its browser sessions, OAuth sessions and refresh tokens. It restores accounts it disabled when Active Directory enables them. An explicit local deactivation takes precedence over that restoration. A temporary Active Directory lockout is handled by the directory's password bind and leaves local sessions in place.
+
 ### Writable LDAP providers
 
 With `editMode: WRITABLE`, changes to a linked user are written to LDAP **first**, as the provider's bind DN, and made in Idenplane only when LDAP accepted them. When LDAP refuses or cannot be reached, nothing changes: the admin API answers `502` with the LDAP error, the account and password-reset pages say the change could not be saved.
@@ -580,7 +584,7 @@ Not written back: a username change confirmed by email (the username of a federa
 
 `syncRegistrations: true` (off by default, and only with `WRITABLE`) is Keycloak's "Sync Registrations": the provider also creates, deletes and renames entries.
 
-- **Create**: a user created through the admin API, self-registration (the sign-up page and `POST /realms/{realm}/registration/register`), SCIM, or a first sign-in through an identity provider (the brokered user Idenplane creates) first gets an entry `{rdnLdapAttr}={username},{usersDn}`, with `objectClass` (`userObjectClass` and its superclasses, plus the classes `searchFilter` names), the username, the mapped attributes, `cn` (the full name, else the username) and `sn` (the last name, else a single space, which reads back as no last name), and the password. The user is linked to it by its UUID and keeps no password in Idenplane. A name the directory already has is refused (`409`, or a message on the sign-up page and the identity provider's sign-in error page); if LDAP refuses, the user is not created. On Active Directory the account is created disabled (`userAccountControl` 546) and enabled (512) once the password is set. A brokered user's entry gets no password (they sign in through their provider), so on Active Directory it stays disabled. With several such providers, the first by `priority` gets new users.
+- **Create**: a user created through the admin API, self-registration (the sign-up page and `POST /realms/{realm}/registration/register`), SCIM, or a first sign-in through an identity provider (the brokered user Idenplane creates) first gets an entry `{rdnLdapAttr}={username},{usersDn}`, with `objectClass` (`userObjectClass` and its superclasses, plus the classes `searchFilter` names), the username, the mapped attributes, `cn` (the full name, else the username) and `sn` (the last name, else a single space, which reads back as no last name), and the password. The user is linked to it by its UUID and keeps no password in Idenplane. A name the directory already has is refused (`409`, or a message on the sign-up page and the identity provider's sign-in error page); if LDAP refuses, the user is not created. On Active Directory the account is created disabled (`userAccountControl` 546) and enabled (512) once the password is set. A brokered user's entry is created without a password. On Active Directory, the account must be enabled in the directory before it can sign in. With several such providers, the first by `priority` gets new users.
 - **Delete**: deleting a linked user (admin API, a rejected registration, a scheduled account deletion) deletes the entry first; when LDAP refuses, the user is kept (a scheduled deletion is retried).
 - **Rename**: a SCIM `userName` change renames the entry first: a modify DN when the username attribute is the RDN, else a change of that attribute.
 
@@ -600,6 +604,8 @@ Mappers (`/admin/realms/{realm}/user-federation/{id}/mappers`) say what a sync a
 | `group-ldap-mapper` | `ldapAttribute` (the membership attribute), `config` | Syncs the groups under `config.groupsDn` into realm groups of the same name (an existing group of that name is used), and the provider's users' memberships in them. `config`: `groupsDn` (required), `groupObjectClass` (`groupOfNames`), `groupNameLdapAttr` (`cn`), `groupsFilter`, `retrieveStrategy` (`member`: from the groups' `member`, `uniqueMember` or `memberUid`; `memberOf`: from the users' `memberOf`), `membershipAttrType` (`DN`, or `UID` for `memberUid`), `nestedGroups` (`false`; see below) |
 
 With `nestedGroups: true`, a member of a group that is itself a member of another group is made a member of both (Keycloak's recursive strategy). On Active Directory (detected from the root DSE) the members of each group are read with `LDAP_MATCHING_RULE_IN_CHAIN` (`memberOf:1.2.840.113556.1.4.1941:=`), so intermediate groups anywhere in the directory count. On other servers the nesting is followed among the groups the mapper reads (under `groupsDn`): with `member`, a member DN that is one of those groups; with `memberOf`, a group's own `memberOf`. At most 20 levels are followed and a cycle is ignored. `nestedGroups` needs DN membership (not `memberUid`).
+
+For Active Directory with `retrieveStrategy: member`, Idenplane reads all membership ranges for groups that exceed the directory's per-response limit. If a range is incomplete or the search fails, the sync logs the error and keeps the memberships covered by that search.
 
 Groups are synced as a flat list, and a group deleted in LDAP is left in the realm with its members. Memberships in groups the directory does not have are not touched.
 

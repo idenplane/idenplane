@@ -1,9 +1,9 @@
 import { Command } from 'commander';
-import { HttpClient, HttpError } from '../http.js';
-import { listRealmGroups, resolveGroup, userGroupPath } from '../group-membership.js';
+import { HttpClient } from '../http.js';
+import { listRealmGroups, resolveRealmGroup, userGroupPath } from '../group-membership.js';
 import { printResult, success } from '../output.js';
-import { confirm } from '../prompt.js';
-import type { UserListResponse, UserResponse } from '../types.js';
+import { confirmDelete } from '../prompt.js';
+import { resolveUser } from '../user-reference.js';
 
 /**
  * Registers group CRUD and membership commands within a realm.
@@ -29,57 +29,60 @@ export function registerGroupCommands(program: Command): void {
     .command('create <name>')
     .description('Create a group')
     .requiredOption('--realm <realm>', 'Realm name')
-    .option('--parent <parentId>', 'Parent group ID (for nested groups)')
+    .option('--parent <group>', 'Parent group name, path, or ID (for nested groups)')
     .option('--json', 'Output as JSON')
     .action(async (name: string, opts) => {
       const client = new HttpClient();
       const body: Record<string, unknown> = { name };
-      if (opts.parent) body.parentId = opts.parent;
-      const result = await client.post(`/admin/realms/${opts.realm}/groups`, body);
+      if (opts.parent) body.parentId = (await resolveRealmGroup(client, opts.realm, opts.parent)).id;
+      const result = await client.post(`/admin/realms/${encodeURIComponent(opts.realm)}/groups`, body);
       printResult(result, opts);
     });
 
   group
-    .command('get <id>')
-    .description('Get group details')
+    .command('get <group>')
+    .description('Get group details by name, path, or ID')
     .requiredOption('--realm <realm>', 'Realm name')
     .option('--json', 'Output as JSON')
-    .action(async (id: string, opts) => {
+    .action(async (reference: string, opts) => {
       const client = new HttpClient();
-      const result = await client.get(`/admin/realms/${opts.realm}/groups/${id}`);
+      const { id } = await resolveRealmGroup(client, opts.realm, reference);
+      const result = await client.get(`/admin/realms/${encodeURIComponent(opts.realm)}/groups/${encodeURIComponent(id)}`);
       printResult(result, opts);
     });
 
   group
-    .command('update <id>')
-    .description('Update a group')
+    .command('update <group>')
+    .description('Update a group by name, path, or ID')
     .requiredOption('--realm <realm>', 'Realm name')
     .option('--name <name>', 'New group name')
     .option('--json', 'Output as JSON')
-    .action(async (id: string, opts) => {
+    .action(async (reference: string, opts) => {
       const client = new HttpClient();
+      const { id } = await resolveRealmGroup(client, opts.realm, reference);
       const body: Record<string, unknown> = {};
       if (opts.name) body.name = opts.name;
-      const result = await client.put(`/admin/realms/${opts.realm}/groups/${id}`, body);
+      const result = await client.put(`/admin/realms/${encodeURIComponent(opts.realm)}/groups/${encodeURIComponent(id)}`, body);
       printResult(result, opts);
     });
 
   group
-    .command('delete <id>')
-    .description('Delete a group')
+    .command('delete <group>')
+    .description('Delete a group by name, path, or ID')
     .requiredOption('--realm <realm>', 'Realm name')
     .option('--yes', 'Skip confirmation prompt')
-    .action(async (id: string, opts) => {
+    .action(async (reference: string, opts) => {
       if (!opts.yes) {
-        const ok = await confirm(`Delete group "${id}"?`);
+        const ok = await confirmDelete(`Delete group "${reference}"?`);
         if (!ok) {
           console.log('Aborted.');
           return;
         }
       }
       const client = new HttpClient();
-      await client.delete(`/admin/realms/${opts.realm}/groups/${id}`);
-      success(`Group "${id}" deleted.`);
+      const { id } = await resolveRealmGroup(client, opts.realm, reference);
+      await client.delete(`/admin/realms/${encodeURIComponent(opts.realm)}/groups/${encodeURIComponent(id)}`);
+      success(`Group "${reference}" deleted.`);
     });
 
   group
@@ -88,9 +91,9 @@ export function registerGroupCommands(program: Command): void {
     .requiredOption('--realm <realm>', 'Realm name')
     .action(async (reference: string, user: string, opts) => {
       const client = new HttpClient();
-      const target = resolveGroup(await listRealmGroups(client, opts.realm), reference);
-      const userId = await resolveUserId(client, opts.realm, user);
-      await client.put(userGroupPath(opts.realm, userId, target.id));
+      const target = await resolveRealmGroup(client, opts.realm, reference);
+      const { id } = await resolveUser(client, opts.realm, user);
+      await client.put(userGroupPath(opts.realm, id, target.id));
       success(`User "${user}" added to group "${reference}".`);
     });
 
@@ -100,9 +103,9 @@ export function registerGroupCommands(program: Command): void {
     .requiredOption('--realm <realm>', 'Realm name')
     .action(async (reference: string, user: string, opts) => {
       const client = new HttpClient();
-      const target = resolveGroup(await listRealmGroups(client, opts.realm), reference);
-      const userId = await resolveUserId(client, opts.realm, user);
-      await client.delete(userGroupPath(opts.realm, userId, target.id));
+      const target = await resolveRealmGroup(client, opts.realm, reference);
+      const { id } = await resolveUser(client, opts.realm, user);
+      await client.delete(userGroupPath(opts.realm, id, target.id));
       success(`User "${user}" removed from group "${reference}".`);
     });
 
@@ -113,39 +116,9 @@ export function registerGroupCommands(program: Command): void {
     .option('--json', 'Output as JSON')
     .action(async (reference: string, opts) => {
       const client = new HttpClient();
-      const target = resolveGroup(await listRealmGroups(client, opts.realm), reference);
+      const target = await resolveRealmGroup(client, opts.realm, reference);
       const realm = encodeURIComponent(opts.realm);
       const result = await client.get(`/admin/realms/${realm}/groups/${encodeURIComponent(target.id)}/members`);
       printResult(result, opts);
     });
-}
-
-async function resolveUserId(client: HttpClient, realm: string, reference: string): Promise<string> {
-  if (!reference) throw new Error('Provide a username or user ID.');
-  const usersPath = `/admin/realms/${encodeURIComponent(realm)}/users`;
-  // A URL normalizes dot segments. These references can still be usernames.
-  if (reference !== '.' && reference !== '..') {
-    try {
-      const user = await client.get<UserResponse>(`${usersPath}/${encodeURIComponent(reference)}`);
-      return user.id;
-    } catch (error) {
-      if (!(error instanceof HttpError) || error.status !== 404) throw error;
-    }
-  }
-
-  let first = 0;
-  while (true) {
-    // The server's exact filter ignores case, but usernames can differ by case.
-    const { users, total } = await client.get<UserListResponse>(usersPath, {
-      username: reference,
-      exact: 'true',
-      first: String(first),
-      max: '50',
-    });
-    const found = users.find((user) => user.username === reference);
-    if (found) return found.id;
-    first += users.length;
-    if (users.length === 0 || first >= total) break;
-  }
-  throw new Error(`User "${reference}" not found.`);
 }

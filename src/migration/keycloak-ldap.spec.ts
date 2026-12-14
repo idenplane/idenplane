@@ -308,7 +308,7 @@ describe('KeycloakImporterService: LDAP federation', () => {
       },
       user: {
         findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ id: 'user-1' }),
+        createManyAndReturn: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
       },
       userRole: { create: jest.fn() },
       identityProvider: { findFirst: jest.fn(), create: jest.fn() },
@@ -361,10 +361,12 @@ describe('KeycloakImporterService: LDAP federation', () => {
       uuidLdapAttr: 'objectGUID',
       bindCredential: expect.stringContaining('svc-test-pw'),
     });
-    expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
-      username: 'alice',
-      federationLink: 'fed-1',
-      federationExternalId: '01020304-0506-0708-090a-0b0c0d0e0f10',
-    });
+    expect(prisma.user.createManyAndReturn.mock.calls[0][0].data).toMatchObject(
+      {
+        username: 'alice',
+        federationLink: 'fed-1',
+        federationExternalId: '01020304-0506-0708-090a-0b0c0d0e0f10',
+      },
+    );
   });
 });

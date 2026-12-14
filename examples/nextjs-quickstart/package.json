@@ -9,16 +9,16 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "idenplane-nextjs": "^2.0.1",
-    "idenplane-sdk": "^2.0.1",
-    "jose": "^6.2.18",
+    "idenplane-nextjs": "^2.1.0",
+    "idenplane-sdk": "^2.2.0",
+    "jose": "^6.3.1",
     "next": "^16.5.1",
     "pg": "8.23.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

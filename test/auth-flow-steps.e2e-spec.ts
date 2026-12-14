@@ -623,6 +623,62 @@ describe('Auth-flow email, link and social steps (e2e)', () => {
 
   // ─── Account gates in a bound flow ─────────────────────────────────────
 
+  it('requires a password change for a user created with a temporary password', async () => {
+    await bind('temporary-password', [
+      { id: 'pw', type: 'password', required: true, order: 1 },
+    ]);
+    const username = `steps-temporary-${++userSeq}`;
+    const created = await request(app.getHttpServer())
+      .post(`/admin/realms/${REALM}/users`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ username, password: PASSWORD, temporary: true })
+      .expect(201);
+    const detail = () =>
+      request(app.getHttpServer())
+        .get(`/admin/realms/${REALM}/users/${created.body.id}`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .expect(200);
+    expect((await detail()).body.passwordChangeRequired).toBe(true);
+
+    const browser = new Browser(app);
+    const login = await start(browser, { state: 'temporary' });
+    const pw = await postPassword(browser, csrfFrom(login.text), username);
+    const location = pw.headers.location as string;
+    const change = new URL(location, 'http://x');
+    expect(change.pathname).toBe(`/realms/${REALM}/change-password`);
+    expect(change.searchParams.get('code')).toBeNull();
+    expect(
+      await ctx.prisma.authorizationCode.count({
+        where: { userId: created.body.id as string },
+      }),
+    ).toBe(0);
+
+    const page = await browser.get(location);
+    const newPassword = 'NewPassword456!';
+    const changed = await browser.post(change.pathname, {
+      token: change.searchParams.get('token') as string,
+      currentPassword: PASSWORD,
+      newPassword,
+      confirmPassword: newPassword,
+      _csrf: csrfFrom(page.text),
+    });
+    const restart = changed.headers.location as string;
+    expect(new URL(restart, 'http://x').searchParams.get('state')).toBe(
+      'temporary',
+    );
+    const auth = await browser.get(restart);
+    const loginAgain = await browser.get(auth.headers.location as string);
+    const finished = await browser.post(`/realms/${REALM}/login`, {
+      username,
+      password: newPassword,
+      _csrf: csrfFrom(loginAgain.text),
+    });
+    const callback = new URL(finished.headers.location as string);
+    expect(callback.searchParams.get('code')).toBeTruthy();
+    expect(callback.searchParams.get('state')).toBe('temporary');
+    expect((await detail()).body.passwordChangeRequired).toBe(false);
+  });
+
   it('a bound flow applies password expiry before a risk step-up, then starts again after the change', async () => {
     await bind('pw-gates', [
       { id: 'pw', type: 'password', required: true, order: 1 },

@@ -15,6 +15,7 @@ import {
 } from '../mtls/client-certificate.source.js';
 import { assertCertificateBinding } from '../mtls/certificate-binding.js';
 import { timingSafeEqual } from 'node:crypto';
+import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
@@ -27,7 +28,10 @@ import {
 } from '../admin-mfa/admin-mfa.service.js';
 import { ACR_PASSWORD } from '../authn-core/acr.js';
 import type { AuthenticatedAdmin } from '../admin-rbac/admin-principal.service.js';
-import { ADMIN_TOKEN_TTL_SECONDS } from './admin-token-ttl.js';
+import {
+  ADMIN_SESSION_MAX_AGE_SECONDS,
+  ADMIN_TOKEN_TTL_SECONDS,
+} from './admin-token-ttl.js';
 import {
   ADMIN_TOKEN_ISSUED_MS_CLAIM,
   adminUserRevocationKey,
@@ -36,6 +40,8 @@ import {
 import { findUserByLoginName } from '../login/login-identifier.js';
 
 export { ADMIN_TOKEN_TTL_SECONDS };
+
+const API_KEY_SESSION_PURPOSE = 'admin-console-api-key';
 
 /** A signed admin token, as the sign-in routes return it. */
 export interface AdminTokenResponse {
@@ -75,6 +81,7 @@ export class AdminAuthService implements OnModuleDestroy {
     private readonly rateLimitService: RateLimitService,
     private readonly bruteForceService: BruteForceService,
     private readonly adminMfa: AdminMfaService,
+    private readonly crypto: CryptoService,
     @Optional() private readonly certificates?: ClientCertificateSource,
   ) {
     this.cleanupInterval = setInterval(() => {
@@ -202,6 +209,12 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (user.passwordChangeRequired) {
+      throw new UnauthorizedException(
+        'Change your temporary password on the realm sign-in page before signing in to the admin console',
+      );
+    }
+
     // Get admin roles
     const userRoles = await this.prisma.userRole.findMany({
       where: { userId: user.id },
@@ -321,6 +334,8 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('This sign-in was already completed');
     }
     const { user, roles, realmId } = await this.adminAccount(userId);
+    if (user.passwordChangeRequired)
+      throw new UnauthorizedException(CHALLENGE_GONE);
     await this.bruteForceService.resetFailures(realmId, user.id);
     return this.issueAdminToken(user, roles, proof);
   }
@@ -341,7 +356,12 @@ export class AdminAuthService implements OnModuleDestroy {
     }
     const proof = await proofOf(admin.userId);
     if (!proof) throw new BadRequestException('Invalid code');
-    return this.reissue(admin.userId, currentToken, proof);
+    return this.reissue(
+      admin.userId,
+      currentToken,
+      proof,
+      admin.sessionStartedAt,
+    );
   }
 
   /**
@@ -352,9 +372,15 @@ export class AdminAuthService implements OnModuleDestroy {
     userId: string,
     currentToken: string | undefined,
     proof: Pick<AdminMfaProof, 'amr' | 'acr'>,
+    sessionStartedAt?: number,
   ): Promise<AdminTokenResponse> {
     const { user, roles } = await this.adminAccount(userId);
-    const issued = await this.issueAdminToken(user, roles, proof);
+    const issued = await this.issueAdminToken(
+      user,
+      roles,
+      proof,
+      sessionStartedAt,
+    );
     if (currentToken) await this.revokeToken(currentToken);
     return issued;
   }
@@ -395,6 +421,28 @@ export class AdminAuthService implements OnModuleDestroy {
     user: { id: string; username: string },
     roles: string[],
     proof: Pick<AdminMfaProof, 'amr' | 'acr'>,
+    sessionStartedAt = Date.now(),
+  ): Promise<AdminTokenResponse> {
+    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    return this.signAdminSession(
+      {
+        iss: `${baseUrl}/realms/master`,
+        sub: user.id,
+        typ: 'admin',
+        realm_access: { roles },
+        preferred_username: user.username,
+        amr: proof.amr,
+        acr: proof.acr,
+        auth_time: Math.floor(Date.now() / 1000),
+      },
+      sessionStartedAt,
+    );
+  }
+
+  private async signAdminSession(
+    claims: Record<string, unknown>,
+    sessionStartedAt: number,
+    jwtId?: string,
   ): Promise<AdminTokenResponse> {
     const masterRealm = await this.prisma.realm.findUnique({
       where: { name: 'master' },
@@ -407,36 +455,100 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new Error('No signing key found for master realm');
     }
 
-    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    const now = Math.floor(Date.now() / 1000);
+    const expiresAt = Math.min(
+      now + ADMIN_TOKEN_TTL_SECONDS,
+      Math.floor(sessionStartedAt / 1000) + ADMIN_SESSION_MAX_AGE_SECONDS,
+    );
+    const expiresIn = expiresAt - now;
+    if (expiresIn <= 0) throw new UnauthorizedException('Session expired');
+
     const token = await this.jwkService.signJwt(
-      {
-        iss: `${baseUrl}/realms/master`,
-        sub: user.id,
-        typ: 'admin',
-        realm_access: { roles },
-        preferred_username: user.username,
-        amr: proof.amr,
-        acr: proof.acr,
-        auth_time: Math.floor(Date.now() / 1000),
-        // Lets a revocation of all this admin's tokens tell a token issued
-        // in the same second, just after it, from the ones it ends.
-        [ADMIN_TOKEN_ISSUED_MS_CLAIM]: Date.now(),
-      },
+      { ...claims, [ADMIN_TOKEN_ISSUED_MS_CLAIM]: sessionStartedAt },
       signingKey.privateKey,
       signingKey.kid,
-      ADMIN_TOKEN_TTL_SECONDS,
+      expiresIn,
       undefined,
       signingKey.algorithm,
+      { jwtId, expiresAt },
     );
 
-    return {
-      access_token: token,
-      token_type: 'Bearer',
-      expires_in: ADMIN_TOKEN_TTL_SECONDS,
-    };
+    return { access_token: token, token_type: 'Bearer', expires_in: expiresIn };
   }
 
-  async revokeToken(token: string, expiresInSeconds = 3600): Promise<void> {
+  async refreshAdminSession(token: string, request?: CertificateRequest) {
+    const claims = await this.validateAdminTokenClaims(token, request, true);
+    const { iat, exp, jti, sub } = claims;
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      typeof iat !== 'number' ||
+      typeof exp !== 'number' ||
+      exp <= now ||
+      typeof jti !== 'string' ||
+      typeof sub !== 'string'
+    ) {
+      throw new UnauthorizedException('Invalid admin session');
+    }
+
+    const originalIssueTime = claims[ADMIN_TOKEN_ISSUED_MS_CLAIM];
+    const sessionStartedAt =
+      typeof originalIssueTime === 'number' ? originalIssueTime : iat * 1000;
+    const sessionEnd =
+      Math.floor(sessionStartedAt / 1000) + ADMIN_SESSION_MAX_AGE_SECONDS;
+    if (sessionEnd <= now) throw new UnauthorizedException('Session expired');
+
+    if (sub === 'api-key:admin') {
+      const apiKey = process.env['ADMIN_API_KEY'];
+      if (!apiKey) {
+        throw new UnauthorizedException(
+          'API key authentication not configured',
+        );
+      }
+
+      const keyMac = claims['api_key_mac'];
+      // Existing sessions can rehydrate until their current bearer expires.
+      if (keyMac === undefined) {
+        return {
+          access_token: token,
+          token_type: 'Bearer',
+          expires_in: exp - now,
+        };
+      }
+      const expected = Buffer.from(
+        this.crypto.hmac(API_KEY_SESSION_PURPOSE, apiKey),
+      );
+      const received = typeof keyMac === 'string' ? Buffer.from(keyMac) : null;
+      if (
+        !received ||
+        received.length !== expected.length ||
+        !timingSafeEqual(received, expected)
+      ) {
+        throw new UnauthorizedException('Admin API key has changed');
+      }
+    } else {
+      const { user, roles } = await this.adminAccount(sub);
+      claims.preferred_username = user.username;
+      claims.realm_access = { roles };
+    }
+
+    if (now - iat <= ADMIN_TOKEN_TTL_SECONDS / 2 || exp >= sessionEnd) {
+      return {
+        access_token: token,
+        token_type: 'Bearer',
+        expires_in: exp - now,
+      };
+    }
+
+    // Keep the initial sign-in timestamp for account-wide revocation. Every
+    // renewal shares the JWT ID, so logout and step-up revoke them together.
+    // The MFA claims, including auth_time, carry over untouched.
+    return this.signAdminSession(claims, sessionStartedAt, jti);
+  }
+
+  async revokeToken(
+    token: string,
+    expiresInSeconds = ADMIN_SESSION_MAX_AGE_SECONDS,
+  ): Promise<void> {
     const jti = this.extractJti(token);
     if (!jti) return;
 
@@ -485,37 +597,18 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Invalid API key');
     }
 
-    const masterRealm = await this.prisma.realm.findUnique({
-      where: { name: 'master' },
-    });
-
-    if (!masterRealm) {
-      throw new UnauthorizedException('Admin system not initialized');
-    }
-
-    const signingKey = await this.lookups.tokenSigningKey(masterRealm);
-
-    if (!signingKey) {
-      throw new Error('No signing key found for master realm');
-    }
-
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
-    const token = await this.jwkService.signJwt(
+    return this.signAdminSession(
       {
         iss: `${baseUrl}/realms/master`,
         sub: 'api-key:admin',
         typ: 'admin',
         realm_access: { roles: ['super-admin'] },
         preferred_username: 'api-key',
+        api_key_mac: this.crypto.hmac(API_KEY_SESSION_PURPOSE, expectedKey),
       },
-      signingKey.privateKey,
-      signingKey.kid,
-      3600,
-      undefined,
-      signingKey.algorithm,
+      Date.now(),
     );
-
-    return { access_token: token, token_type: 'Bearer', expires_in: 3600 };
   }
 
   private extractJti(token: string): string | null {
@@ -542,6 +635,37 @@ export class AdminAuthService implements OnModuleDestroy {
     token: string,
     request?: CertificateRequest,
   ): Promise<AuthenticatedAdmin> {
+    const payload = await this.validateAdminTokenClaims(token, request);
+    const realmAccess = payload['realm_access'] as
+      { roles?: string[] } | undefined;
+    const acr = typeof payload['acr'] === 'string' ? payload['acr'] : undefined;
+    const amr = Array.isArray(payload['amr'])
+      ? payload['amr'].filter((m): m is string => typeof m === 'string')
+      : undefined;
+    const authTime = payload['auth_time'];
+    const issuedMs = payload[ADMIN_TOKEN_ISSUED_MS_CLAIM];
+    const sessionStartedAt =
+      typeof issuedMs === 'number'
+        ? issuedMs
+        : typeof payload['iat'] === 'number'
+          ? payload['iat'] * 1000
+          : undefined;
+
+    return {
+      userId: payload.sub as string,
+      roles: realmAccess?.roles ?? [],
+      ...(acr ? { acr } : {}),
+      ...(amr ? { amr } : {}),
+      ...(typeof authTime === 'number' ? { authTime } : {}),
+      ...(sessionStartedAt !== undefined ? { sessionStartedAt } : {}),
+    };
+  }
+
+  private async validateAdminTokenClaims(
+    token: string,
+    request?: CertificateRequest,
+    renewing = false,
+  ) {
     const masterRealm = await this.prisma.realm.findUnique({
       where: { name: 'master' },
     });
@@ -627,35 +751,14 @@ export class AdminAuthService implements OnModuleDestroy {
           }
         }
       } catch (err) {
-        if (err instanceof UnauthorizedException) throw err;
+        if (err instanceof UnauthorizedException || renewing) throw err;
         this.logger.warn(
           `Failed to check DB for revoked admin token: ${(err as Error).message}`,
         );
       }
     }
 
-    const realmAccess = payload['realm_access'] as
-      { roles?: string[] } | undefined;
-    const roles = realmAccess?.roles ?? [];
-
-    // How the admin authenticated. Missing claims (a token from before
-    // 0.11.0, or an API-key session) count as no second factor.
-    const acr = typeof payload['acr'] === 'string' ? payload['acr'] : undefined;
-    const amr = Array.isArray(payload['amr'])
-      ? payload['amr'].filter((m): m is string => typeof m === 'string')
-      : undefined;
-    const authTime =
-      typeof payload['auth_time'] === 'number'
-        ? payload['auth_time']
-        : undefined;
-
-    return {
-      userId: payload.sub as string,
-      roles,
-      ...(acr ? { acr } : {}),
-      ...(amr ? { amr } : {}),
-      ...(authTime !== undefined ? { authTime } : {}),
-    };
+    return payload;
   }
 
   hasRole(roles: string[], required: string): boolean {

@@ -123,6 +123,80 @@ describe('Keycloak OTP and federated identity migration (e2e)', () => {
     await ctx.cleanup();
   });
 
+  it('skips duplicate users without rolling back the import and previews the same counts', async () => {
+    const users = [
+      ...Array.from({ length: 18 }, (_, i) => ({
+        username: `batch-${i}`,
+        email: `batch-${i}@example.test`,
+      })),
+      { username: 'batch-duplicate-email', email: 'BATCH-2@example.test' },
+      { username: 'batch-4', email: 'different@example.test' },
+      { username: 'batch-existing', email: 'OTP-USER@EXAMPLE.COM' },
+    ];
+    const run = (dryRun: boolean) =>
+      request(app.getHttpServer())
+        .post('/admin/migration/keycloak')
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ targetRealm: REALM, dryRun, data: { realm: REALM, users } })
+        .expect(200);
+
+    const dry = await run(true);
+    const real = await run(false);
+    expect(real.body.errors).toEqual([]);
+    expect(real.body.summary).toEqual(dry.body.summary);
+    expect(real.body.warnings).toEqual(dry.body.warnings);
+    expect(real.body.summary.users).toEqual({
+      created: 18,
+      skipped: 3,
+      failed: 0,
+    });
+    expect(
+      await ctx.prisma.user.count({
+        where: { realmId: seeded.realm.id, username: { startsWith: 'batch-' } },
+      }),
+    ).toBe(18);
+  });
+
+  it('reports rollback in preview and import when a user cannot be read', async () => {
+    const users = [
+      { username: 'rollback-first' },
+      { username: 'rollback-broken', credentials: [null] },
+      { username: 'rollback-later' },
+    ];
+    const run = (dryRun: boolean) =>
+      request(app.getHttpServer())
+        .post('/admin/migration/keycloak')
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ targetRealm: REALM, dryRun, data: { realm: REALM, users } })
+        .expect(200);
+    const dry = await run(true);
+    const real = await run(false);
+    expect(dry.body.summary).toEqual(real.body.summary);
+    expect(dry.body.summary.users).toEqual({
+      created: 0,
+      skipped: 0,
+      failed: 1,
+    });
+    expect(dry.body.errors).toEqual(real.body.errors);
+    expect(dry.body.errors[0]).toMatchObject({
+      entity: 'user',
+      name: 'rollback-broken',
+    });
+    expect(dry.body.warnings).toContainEqual({
+      entity: 'user',
+      message:
+        "Import would stop at user 'rollback-broken' and roll back all changes.",
+    });
+    expect(
+      await ctx.prisma.user.count({
+        where: {
+          realmId: seeded.realm.id,
+          username: { startsWith: 'rollback-' },
+        },
+      }),
+    ).toBe(0);
+  });
+
   it('reports the authenticators and the link it imported', () => {
     expect(report.errors).toEqual([]);
     expect(report.summary['otpCredentials'].created).toBe(2);

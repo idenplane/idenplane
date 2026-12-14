@@ -189,7 +189,7 @@ Lines to look for:
 | `… refusing to start …` | the stored secrets and the configured keys do not match (a wrong key, or a restore without its key) |
 | access-log lines with status `401`/`403` in bursts | probing; group them by `req.url` and the client address your proxy logs |
 
-Sign-in failures are in `login_events` too (`LOGIN_ERROR`, with the IP address), which is often the faster place to search than the logs.
+Sign-in failures are in `login_events` too (`LOGIN_ERROR`, with the IP address and the submitted username or email in `details.username`). When the identifier resolves in the realm, the event also carries the account ID in `userId`.
 
 ## 7. Afterwards
 

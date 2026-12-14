@@ -219,6 +219,29 @@ describe.each([
     expect(seen[1].headers.get('Authorization')).toBe('Bearer placeholder-refreshed-token');
   });
 
+  it('returns the original 401 when refresh fails', async () => {
+    const auth = fakeAuth();
+    auth.client.refreshTokens.mockRejectedValue(new Error('invalid_grant'));
+    const error = new HttpErrorResponse({ status: 401, error: { message: 'Expired' } });
+    const next = vi.fn(() => throwError(() => error));
+    await expect(firstValueFrom(run(auth, new HttpRequest('GET', `${API}/orders`), next)))
+      .rejects.toBe(error);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('retries with the current token if another request already refreshed it', async () => {
+    const auth = fakeAuth();
+    const req = new HttpRequest('GET', `${API}/orders`);
+    const next = vi.fn().mockImplementationOnce(() => {
+      auth.getToken.mockReturnValue('new-token');
+      return throwError(() => new HttpErrorResponse({ status: 401 }));
+    }).mockReturnValueOnce(of(new HttpResponse({ status: 200 })));
+
+    await firstValueFrom(run(auth, req, next));
+    expect(auth.client.refreshTokens).not.toHaveBeenCalled();
+    expect(next.mock.calls[1][0].headers.get('Authorization')).toBe('Bearer new-token');
+  });
+
   it('neither refreshes nor retries when an untrusted origin answers 401', async () => {
     const auth = fakeAuth();
     const { seen, next } = recordingNext([401]);

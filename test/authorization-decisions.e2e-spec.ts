@@ -209,7 +209,13 @@ describe('Authorization decisions (e2e)', () => {
     });
 
     it('refuses a request with neither or both of action and requests', async () => {
-      await decide({}).expect(400);
+      const response = await decide({}).expect(400);
+      expect(response.body).toMatchObject({
+        statusCode: 400,
+        timestamp: expect.any(String),
+        error: 'invalid_request',
+        error_description: 'Send either action or requests',
+      });
       await decide({ action: 'read', requests: [{ action: 'read' }] }).expect(
         400,
       );

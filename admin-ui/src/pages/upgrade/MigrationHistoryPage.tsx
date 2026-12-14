@@ -1,3 +1,4 @@
+import PaginationControls from '../../components/PaginationControls';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -36,45 +37,6 @@ function StatusBadge({ status }: { status: string }) {
       <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
       {statusLabel(status)}
     </span>
-  );
-}
-
-// ─── Pagination Controls ──────────────────────────────────────────────────────
-
-function PaginationControls({
-  page,
-  totalPages,
-  onPageChange,
-  hasNext,
-  hasPrev,
-}: {
-  page: number;
-  totalPages: number;
-  onPageChange: (newPage: number) => void;
-  hasNext: boolean;
-  hasPrev: boolean;
-}) {
-  const { t } = useT('upgrade');
-  return (
-    <div className="flex items-center justify-between">
-      <button
-        onClick={() => onPageChange(page - 1)}
-        disabled={!hasPrev}
-        className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50 disabled:hover:bg-surface"
-      >
-        {t('common:actions.previous')}
-      </button>
-      <span className="text-sm text-subtle">
-        {t('history.page', { page: page + 1, pages: totalPages })}
-      </span>
-      <button
-        onClick={() => onPageChange(page + 1)}
-        disabled={!hasNext}
-        className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50 disabled:hover:bg-surface"
-      >
-        {t('common:actions.next')}
-      </button>
-    </div>
   );
 }
 

@@ -1,3 +1,4 @@
+import { emailEquals, writeWithUniqueEmail } from './user-email.js';
 import {
   Injectable,
   ConflictException,
@@ -10,7 +11,10 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { VerificationService } from '../verification/verification.service.js';
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+  VerificationService,
+} from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
@@ -21,6 +25,7 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import type { Realm } from '@prisma/client';
 import { SessionsService } from '../sessions/sessions.service.js';
+import { revokeRefreshToken } from '../sessions/revoke-refresh-token.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import { compositeAncestorIds } from '../roles/effective-roles.js';
 import { parseAttributeQuery } from './user-search.js';
@@ -119,8 +124,11 @@ export class UsersService {
     }
 
     if (dto.email) {
-      const emailTaken = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email: dto.email } },
+      const emailTaken = await this.prisma.user.findFirst({
+        where: {
+          realmId: realm.id,
+          email: emailEquals(dto.email),
+        },
       });
       if (emailTaken) {
         throw new ConflictException(`Email '${dto.email}' is already in use`);
@@ -156,6 +164,7 @@ export class UsersService {
             lastName: dto.lastName,
           },
           dto.password,
+          dto.temporary,
         )) ?? null;
     } catch (err) {
       throw ldapWriteFailed(err);
@@ -164,27 +173,36 @@ export class UsersService {
 
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username: dto.username,
-          email: dto.email,
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          enabled: dto.enabled,
-          emailVerified: dto.emailVerified,
-          locale: dto.locale || undefined,
-          passwordHash,
-          passwordChangedAt: passwordHash ? new Date() : undefined,
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-        select: USER_SELECT,
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        dto.email,
+        () => new ConflictException(`Email '${dto.email}' is already in use`),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username: dto.username,
+              email: dto.email,
+              firstName: dto.firstName,
+              lastName: dto.lastName,
+              enabled: dto.enabled,
+              emailVerified: dto.email === null ? false : dto.emailVerified,
+              locale: dto.locale || undefined,
+              passwordHash,
+              passwordChangedAt: passwordHash ? new Date() : undefined,
+              passwordChangeRequired:
+                dto.password && dto.temporary ? true : undefined,
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+            select: USER_SELECT,
+          }),
+      );
     } catch (error) {
       await entry?.undo();
       if (
@@ -231,11 +249,13 @@ export class UsersService {
     const configured = await this.emailService.isConfigured(realm.name);
     if (!configured) return;
 
-    const rawToken = await this.verificationService.createToken(
+    const rawToken = await this.verificationService.createEmailToken(
       userId,
+      email,
       'email_verification',
-      86400,
+      EMAIL_VERIFICATION_TTL_SECONDS,
     );
+    if (!rawToken) return;
     const baseUrl = this.config.get<string>(
       'BASE_URL',
       'http://localhost:3000',
@@ -332,6 +352,32 @@ export class UsersService {
       ...(searchFilter ?? {}),
     };
 
+    return this.listUsers(where, skip, take);
+  }
+
+  async findRoleUsers(
+    realm: Realm,
+    roleName: string,
+    skip: number,
+    take: number,
+    effective: boolean,
+  ) {
+    const holders = await this.roleHolderFilter(
+      realm,
+      roleName,
+      undefined,
+      effective,
+    );
+    if (!holders)
+      throw new NotFoundException(`Realm role '${roleName}' not found`);
+    return this.listUsers({ realmId: realm.id, ...holders }, skip, take);
+  }
+
+  private async listUsers(
+    where: Prisma.UserWhereInput,
+    skip: number,
+    take: number,
+  ) {
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
@@ -355,6 +401,7 @@ export class UsersService {
     realm: Realm,
     roleName: string,
     roleClient: string | undefined,
+    effective = true,
   ): Promise<Prisma.UserWhereInput | null> {
     let clientDbId: string | null = null;
     if (roleClient) {
@@ -375,6 +422,7 @@ export class UsersService {
       select: { id: true },
     });
     if (!role) return null;
+    if (!effective) return { userRoles: { some: { roleId: role.id } } };
 
     // Every role that grants it, then every group that has one of those
     // roles, and those groups' descendants (members inherit them).
@@ -410,12 +458,15 @@ export class UsersService {
   async findById(realm: Realm, userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, realmId: realm.id },
-      select: USER_SELECT,
+      select: { ...USER_SELECT, passwordChangeRequired: true },
     });
     if (!user) {
       throw new NotFoundException(`User not found`);
     }
-    return user;
+    return {
+      ...user,
+      passwordChangeRequired: user.passwordChangeRequired === true,
+    };
   }
 
   async update(realm: Realm, userId: string, dto: UpdateUserDto) {
@@ -427,8 +478,12 @@ export class UsersService {
     }
 
     if (dto.email && dto.email !== user.email) {
-      const emailTaken = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email: dto.email } },
+      const emailTaken = await this.prisma.user.findFirst({
+        where: {
+          realmId: realm.id,
+          id: { not: user.id },
+          email: emailEquals(dto.email),
+        },
       });
       if (emailTaken) {
         throw new ConflictException(`Email '${dto.email}' is already in use`);
@@ -454,19 +509,28 @@ export class UsersService {
       }
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        email: dto.email,
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        enabled: dto.enabled,
-        emailVerified: dto.emailVerified,
-        // '' clears the saved language.
-        locale: dto.locale === '' ? null : dto.locale,
-      },
-      select: USER_SELECT,
-    });
+    const updated = await writeWithUniqueEmail(
+      this.prisma,
+      realm.id,
+      dto.email !== user.email ? dto.email : undefined,
+      () => new ConflictException(`Email '${dto.email}' is already in use`),
+      (db) =>
+        db.user.update({
+          where: { id: userId },
+          data: {
+            email: dto.email,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            enabled: dto.enabled,
+            ...(dto.enabled === undefined ? {} : { federationDisabled: null }),
+            emailVerified: dto.email === null ? false : dto.emailVerified,
+            // '' clears the saved language.
+            locale: dto.locale === '' ? null : dto.locale,
+          },
+          select: USER_SELECT,
+        }),
+      userId,
+    );
 
     // Disabling a user signs them out everywhere, as SCIM deactivation does:
     // every session ends and its refresh tokens (offline ones included) are
@@ -507,8 +571,13 @@ export class UsersService {
     await this.prisma.user.delete({ where: { id: userId } });
   }
 
-  async setPassword(realm: Realm, userId: string, password: string) {
-    await this.findById(realm, userId);
+  async setPassword(
+    realm: Realm,
+    userId: string,
+    password: string,
+    temporary = false,
+  ) {
+    const user = await this.findById(realm, userId);
     // The hash being replaced, for the password history.
     const previous = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -528,11 +597,22 @@ export class UsersService {
     // only place it is checked), never stored here. If LDAP refuses it,
     // nothing changes.
     const ref = this.ldapWrite ? await this.federationRef(userId) : null;
+    if (ref && temporary) {
+      throw new BadRequestException(
+        'Temporary passwords are available only for local accounts',
+      );
+    }
     if (ref && (await this.ldapWrite!.writableProvider(ref))) {
       try {
         await this.ldapWrite!.writePassword(ref, password);
       } catch (err) {
         throw ldapWriteFailed(err);
+      }
+      if (user.passwordChangeRequired) {
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: { passwordChangeRequired: null },
+        });
       }
       await this.sessions.revokeAllUserSessions(realm, userId);
       await this.bruteForceService.resetFailures(realm.id, userId);
@@ -557,7 +637,11 @@ export class UsersService {
     const passwordHash = await this.crypto.hashPassword(password);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash, passwordChangedAt: new Date() },
+      data: {
+        passwordHash,
+        passwordChangedAt: new Date(),
+        passwordChangeRequired: temporary || null,
+      },
     });
 
     // An admin setting the password is a credential reset: whoever signed in
@@ -607,10 +691,7 @@ export class UsersService {
     if (!token) {
       throw new NotFoundException('Offline session not found');
     }
-    await this.prisma.refreshToken.update({
-      where: { id: tokenId },
-      data: { revoked: true },
-    });
+    await revokeRefreshToken(this.prisma, token);
   }
 
   /**

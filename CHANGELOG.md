@@ -9,6 +9,200 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+A minor release:
+- **Admin API and MCP:**
+  - Temporary passwords: an administrator can set a password that the user must change at their next password sign-in.
+  - List the users who hold a realm role, directly or through groups and composite roles.
+  - Admin events name the admin account or API key that made the change, and failed sign-in events name the submitted username.
+  - `idenplane-mcp` 0.2.0, tested with a real Claude agent, adds the user, client and membership tools an agent was missing. It needs this release.
+- **Sign-in and federation:**
+  - Hosted pages survive a refresh, a second tab, retries and recovery steps.
+  - Provider sign-in is bound to the browser that started it, and first sign-in links accounts only on trusted email verification.
+  - Interoperability fixes for real relying parties, SAML service providers, Active Directory and the Keycloak importer, now covered by interop tests.
+- **Operations and SDKs:** Helm `extraEnv`, Redis reconnects and Sentinel, safer upgrade backups and rollback, refresh races fixed in every SDK, and Angular AOT support.
+
+Database migrations run at startup: read _Before you upgrade_.
+
+### Added
+
+- **Temporary passwords.** Set `temporary: true` when resetting a password or creating a user, or use the Temporary switch in the admin console. The user must choose a new password before their next password sign-in can finish. `GET` user returns `passwordChangeRequired`.
+- **Role holders.** `GET /admin/realms/{realm}/roles/{roleName}/users` lists users who hold a realm role, with `effective=true` to include users who inherit it through groups or composite roles. It needs `roles:read`.
+- **Named actors in admin events.** Admin event lists and exports show the name of the admin account or API key that made the change.
+- **The MCP server can disable users, set temporary passwords and configure SPAs.** `idenplane-mcp` 0.2.0 adds user and client updates and deletion, group and role membership lookups, role removal and bulk user logout. Every tool declares MCP annotations so clients can identify read-only calls and ask for confirmation on destructive calls. Rate-limited requests are retried within a bounded wait.
+- **The Vue SDK can check several realm roles at once.** `usePermissions()` exposes `hasAnyRole()` and `hasAllRoles()`.
+- **Helm passes server settings through to pods.** The chart supports Kubernetes `extraEnv` and `extraEnvFrom`. The ingress-nginx production values configure trusted proxy handling. The server warns once if forwarded addresses arrive in production without proxy trust configured.
+
+### Changed
+
+- **Failed sign-in events show the submitted username or email** and identify the account when it can be resolved.
+- **Helm validates `env` on upgrade.** Unknown keys previously ignored under `env` now fail `helm upgrade`. Move settings outside the chart's named `env` values to `extraEnv`.
+- **Helm defaults to an HTTPS public URL.** Helm and the server warn when browser sign-in needs TLS.
+- **Helm rolls pods when chart-managed environment settings or secrets change.**
+- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window.
+- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
+- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
+- **Dependencies:** helmet 9 and the grouped Dependabot updates of #2204 and #2211.
+
+### Fixed
+
+Sign-in, hosted pages and OAuth:
+
+- **Hosted forms work across tabs.** Forms in the same realm share a CSRF token, including after a top-level navigation from an application or an email. If a form expires, the server shows the form again with a translated notice and a fresh token.
+- **Application sign-in survives recovery steps.** Password reset, email verification and expired MFA or forced password changes let users return to the application that started sign-in. A browser keeps the most recent emailed return reference for each realm in an encrypted cookie.
+- **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the hosted setup page. Admin console enrolment keeps its existing confirmation window.
+- **Verification emails can be resent from the hosted pages.** The resend form is available when email verification blocks sign-in and when a link is invalid or expired. The passwordless sign-in confirmation keeps its usual email instructions.
+- **Verification results survive a refresh.** A completed confirmation leads to a success page that can be refreshed for five minutes, and reopening a used link shows that the address is already verified.
+- **An emailed password reset verifies the email address.** Users who complete a reset can sign in to realms that require verification and can be assigned to organizations that accept their verified domain.
+- **Registration explains when an administrator must verify the address.** The success notice no longer tells users to check their inbox when the server could not send a verification email.
+- **Email address matching ignores letter case.** Hosted and API registration and admin user updates refuse duplicates. Password reset and verification resends find the stored address when users type a different case.
+- **Hosted registration validates email addresses.** Invalid addresses get a translated message on the form.
+- **Hosted registration supports multiple selections.** The form saves every selected value for a multi-select custom attribute.
+- **Registration keeps entries after an error.** Users can correct the form without retyping their details or choosing their selections again. Passwords and CAPTCHA answers must be entered again.
+- **Account sign-out shows a translated notice.** Users see confirmation on the sign-in page.
+- **Risk-based sign-in blocks use the page language.**
+- **Pasted sign-in codes can contain spaces.** The hosted passwordless form accepts whitespace in a code.
+- **The language switcher follows the reading direction.** It moves to the left in Arabic in both bundled themes.
+- **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
+- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
+- **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
+- **PKCE requests without S256 fail before sign-in.** The authorization endpoint tells the client which challenge method to send.
+- **OAuth endpoints return standard errors.** UserInfo sends an authentication challenge, and malformed token, revocation and introspection requests return OAuth error fields. Other endpoints include their usual status code and timestamp.
+- **Client web origins are validated.** A trailing slash is removed, including for existing entries during CORS checks. The admin console explains when an origin contains a path, query or fragment.
+- **Duplicate authorization parameters return a sign-in error page.** Repeated resource indicators remain supported.
+- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing. URL normalization preserves environment overrides for other server settings.
+- **Clients without built-in scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their custom default scopes. Authorization requests from clients with built-in assignments respect those assignments.
+- **JSON token requests ignore fields their grant does not use.** Older JSON clients can keep sending unused extension data.
+- **Refresh token reuse under concurrency.** When several requests presented the same refresh token at once, one of them could fail with a 500 instead of `invalid_grant`: the session it loaded had just been ended by the reuse detection of another request. It now gets `invalid_grant`, like the others.
+- **Service account access tokens omit the password authentication context.** The client credentials grant issues these tokens without a user sign-in.
+- **Java applications get an answer over plain HTTP.** The JDK HTTP client, which Spring Boot 4 uses by default, offers an HTTP/2 upgrade (`Upgrade: h2c`) on every request to an `http://` URL. Idenplane closed those connections without a response, so a Java application calling the token, UserInfo or JWKS endpoint over plain HTTP (an internal Docker or Kubernetes address, for example) failed with an I/O error. Only WebSocket upgrades are handled as upgrades now; any other request is answered in HTTP/1.1. Found by the new Spring Security interop test.
+
+Identity providers and federation:
+
+- **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
+- **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
+- **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
+- **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
+- **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
+- **Federated sign-in reaches MFA challenges and required enrolment.** The browser can carry the matching cookie on the return redirect from an external identity provider.
+- **SAML metadata and signed messages carry X.509 certificates.** The SAML Providers page offers the active signing certificate as a PEM download and shows both SHA-256 and SHA-1 fingerprints. Metadata also publishes certificates for signing keys still published during rotation.
+- **SAML sign-in honours fresh and passive requests and negotiates NameID formats.** Applications can request an email, persistent or transient ID regardless of their configured default. Applications receive a SAML error at their registered endpoint when the request cannot be satisfied.
+- **SAML signing certificates survive a realm rename.** The subject uses the realm ID and the certificate has no critical extensions.
+- **SAML responses work with standalone login themes.** The ACS form uses bundled translations when the custom theme omits its labels.
+- **Large Active Directory groups keep their memberships and roles after sync.** The sync reads every membership range and preserves memberships when the directory returns an incomplete result.
+
+Migration importers:
+
+- **Clients imported from Keycloak keep their client scopes.** The Keycloak importer created a realm's client scopes, with their group membership mappers, but did not assign them to the imported clients, so an application lost the claims those scopes add (the `groups` claim, for example) after the migration. A client now gets the realm's client scopes it has in Keycloak, as default or optional scopes; Keycloak's own `web-origins`, `acr` and `basic` scopes, which Idenplane does not have, are left out. Found by the new Keycloak migration interop test.
+- **Migration previews report the same user collisions as imports.** Keycloak checks email addresses case-insensitively. Authentik keeps accounts and memberships when a duplicate email must be left out. Auth0 and Zitadel keep email addresses that differ only in case. Re-import reports count existing usernames and show up to five examples.
+- **Large Keycloak imports have time to finish.** The import has a ten-minute transaction timeout and rolls back on an unexpected failure. The preview stops at the first failure it detects and reports that the import would roll back.
+
+Admin console:
+
+- **Client scope settings save correctly.** The scope name is read-only after creation.
+- **Custom registration field settings save correctly.** The field name is read-only after creation.
+- **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
+- **Groups can be moved to the top level.** Choose the option for no parent on the group settings page.
+- **Optional settings can be cleared.** This includes group descriptions, client back-channel logout URLs, LDAP search filters, identity provider details, organization branding details, webhook and identity descriptions, NHI purpose, and the SMS sender.
+- **Organization members show their username, email and join date.** Search for a realm user when adding a member.
+- **Role names with characters such as `#`, `?` and `/` work in the admin console.**
+- **Active admins stay signed in as they work.** Sessions renew for up to 12 hours from sign-in. If you have to sign in again, the console returns you to the page you were using.
+- **Finishing an admin step-up during session refresh keeps the console signed in.**
+- **Long lists have paging controls.** Browse older pending registrations, login events, admin events and webhook deliveries.
+- **Organization branding keeps the selected colour.** A new colour is saved only when entered, and an existing colour can be cleared.
+- **Organization colours accept hex values.** Use three or six hex digits, or clear the field.
+- **Organization portal controls are read-only for realm admins.** The console explains in English and Arabic that a super-admin is required.
+- **Blank identity provider scopes restore the defaults.** Clearing the field restores `openid email profile`.
+
+Operations:
+
+- **Redis reconnects after prolonged outages.** Readiness reports degraded Redis while the server uses its PostgreSQL and local fallbacks, then clears the degraded state when Redis is available.
+- **Redis Sentinel uses the data-node credentials, TLS and database from `REDIS_URL`.** Sentinel endpoints can also use their own credentials and TLS.
+- **Fresh Compose backup volumes are writable by the application user.** For an existing root-owned volume, run `docker compose run --rm --no-deps --user root --entrypoint chown app -R node:node /var/lib/idenplane/backups`.
+- **The upgrade API keeps serving requests during database tooling operations.** PostgreSQL tools have configurable timeouts. Failed dumps are removed, and a restarted server marks abandoned upgrades failed while retaining their audit details.
+- **API migrations respect `DATABASE_MIGRATION_URL` and use the same TLS options as startup migrations.**
+- **Upgrade backups are pruned after a successful dump.** The default retention is 30 days and the newest three backups are kept.
+- **Rollback preserves the database schema and its permissions.** It removes objects added by the failed upgrade that the restore role owns, restores the archived objects and migration history, and keeps the upgrade audit.
+- **Webhook retries skip subscribers whose delivery already succeeded.**
+- **Replicas starting together no longer deadlock while applying the webhook delivery index migration.**
+- **The Compose installation guide reflects the default API docs setting.** Swagger UI is off in the supplied production-mode install. The guide links to the published API reference.
+- **The development quickstart starts PostgreSQL with the development Compose file.** The command works without generating credentials for the production-mode services.
+
+SDKs, CLI and MCP:
+
+- **`idenplane-mcp` 0.2.0 is the first release that works with Idenplane 1.0 and later.** User listing uses `first` and `max`, and the MCP server offers tools according to the scoped key's permissions and realm scope.
+- **MCP realm creation respects key scope.** A key restricted to specific realms no longer offers the realm creation tool.
+- **MCP tools use the server's response fields and audit page limit.**
+- **Concurrent SDK refreshes preserve the session.** The browser, Android, iOS and Java clients share in-flight refreshes. Browser tabs using `localStorage` reuse tokens rotated by another tab.
+- **Expired browser sessions clear framework auth state.** React, Angular and Vue show the user as signed out when the server rejects the refresh token. The `logout` event and `onLogout` callback receive `session-expired`, including during startup. Network errors and server failures preserve the stored session.
+- **Browser refresh can continue when cross-tab locking is unavailable.** Waiting and holding have time limits. The storage fallback retries when a lease expires, even near the wait deadline.
+- **Angular HTTP callers receive the original 401** when refreshing the session fails.
+- **The Vue SDK updates `useUser()` after sign-in, sign-out, session restoration and token refresh.**
+- **The Vue SDK keeps `useAuth()` in sync when the client becomes ready or refreshes its token.**
+- **Vue restores a session after an unsuccessful callback exchange.** The plugin needs both code and state before trying the exchange.
+- **The Vue quickstart completes sign-in at `/callback`.** The bindings stay loading during the code exchange, and the quickstart restores sessions from `sessionStorage`.
+- **The Next.js SDK waits for the request before verifying server-side sessions.** Pages using Cache Components can verify tokens without a prerendering error from the JWKS cache clock.
+- **Next.js clears the shared session cookie when the current tab's session ends.** Starting a fresh tab without browser tokens preserves the cookie. The quickstart includes login and callback routes and restores browser auth after a reload in the same tab.
+- **Android refresh after client destruction returns a client-destroyed error.** Cancelling one caller leaves the shared refresh available to other callers.
+- **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
+- **Password reset through the Go SDK now works.** The server previously refused requests with HTTP 400 because the SDK sent the wrong JSON fields.
+- **Password reset through the Python SDK now works.** The server previously refused requests with HTTP 400 because the SDK sent the wrong JSON fields.
+- **The Python SDK includes the server's reason in HTTP exceptions.** The full response body remains available on the exception.
+- **The Python SDK installs its typing dependency on every Python.** `typing-extensions` was declared only for Python 3.10, while every module imports it, so `pip install idenplane` on Python 3.11 or later failed at import with `ModuleNotFoundError: No module named 'typing_extensions'` unless another package had installed it. Fixed in Python SDK 0.6.1; a test now checks that every module the SDK imports is an unconditional dependency. Found by installing the SDK on a clean machine.
+- **The Go SDK distinguishes unauthenticated and forbidden admin requests.** Errors for users, roles and groups include the server's reason when available.
+- **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
+- **CLI client secret rotation works on server 1.x.** `idenplane client rotate-secret` calls the secret regeneration endpoint.
+- **CLI commands handle reserved URL characters in client IDs and role names.**
+- **CLI upgrade reports the server's health checks.** The local migration command no longer calls unavailable backup endpoints. Use the server upgrade workflow when automatic backup and recovery are needed.
+- **CLI migrations use environment credentials.** Each importer accepts the same environment variables and saved credentials as other admin commands.
+- **CLI login and validation reject incomplete admin MFA.** Login refuses to save sessions that still need MFA enrolment, and validation checks whether the session has verified MFA.
+- **CLI prompts accept pasted passwords and piped input.** Deletes require `--yes` when stdin is non-interactive.
+- **Failed CLI login preserves saved credentials.** The CLI verifies a supplied API key before saving it.
+- **The CLI retries rate-limited requests.** It honours server retry headers within a bounded wait and reports the server error if retries are exhausted.
+- **CLI configuration commands use effective credentials.** `config show` identifies the source with credentials redacted, and `config validate` checks the credentials the CLI will use.
+- **CLI user and group commands accept names alongside IDs.** User and role commands resolve usernames, and group commands resolve names and nested paths.
+- **CLI realm list, get, and create show three columns.** Tables show the name, display name, and enabled state. JSON output retains all fields.
+- **CLI bulk user imports exit with status 1 when a row fails.** Dry runs return the same status when validation fails.
+- **CLI config output names `~/.idenplane/config.json` and explains that stored credentials are encrypted.**
+- **CLI login connection errors include the request URL and underlying cause.**
+- **CLI `whoami` displays `API key` as the identity when authenticated with a key.**
+- **Bash completion includes the CLI `role remove` alias.**
+- **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
+
+### Security
+
+- **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
+- **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
+- **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
+- **An email change revokes links for the old address.** The database revokes pending verification and password-reset links when any writer changes the address. Links issued before the upgrade work until their original expiry unless the address changes.
+- **Email verification waits for confirmation.** Opening an emailed link shows a confirmation button, so mail scanners and link previews leave the link usable.
+- **Consent decisions are single use and belong to the signed-in user.** Refreshing the prompt keeps the request. Only the account it was issued for can open it or submit a decision, and simultaneous submissions can issue only one authorization code.
+- **Explicit refresh-token revocation closes the session's retry windows.** The previous token can no longer create a replacement pair after an application or administrator revokes its successor.
+- **Logout hints must be ID tokens.** Access tokens used as hints before this release are now refused. Older ID tokens with a double slash in the issuer from a trailing `BASE_URL` slash remain valid for logout.
+- **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
+- **A temporary password cannot open the admin console or pass step-up.** The account must set a new password first.
+- **Active Directory account disablement ends local sessions.** Sync or sign-in revokes sessions and refresh tokens when it reads a directory disablement. A directory password lockout blocks password sign-in while existing sessions continue. An administrator’s explicit local disablement survives later directory enablement.
+- **Upgrade backup operations stay inside the configured backup directory.** The service accepts its own archive filenames and rejects symbolic links.
+- **Redis startup logs omit connection credentials.** Standalone logs show the endpoint and database number. Sentinel logs show the number of configured endpoints.
+- **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+
+### Before you upgrade
+
+- **Four database migrations, all additive.** They run at startup. Take a backup first, as for every upgrade.
+  - `20270325130000_refresh_token_reuse_grace` adds `refresh_tokens.rotated_at`.
+  - `20270325130000_revoke_email_links_on_address_change` adds `verification_tokens.email_hash`, an index on `verification_tokens (user_id, type)`, and a trigger on `users.email` that deletes pending verification and password-reset links when the address changes.
+  - `20270326090000_ldap_account_status_and_webhook_retry` adds `users.federation_disabled`, `webhook_deliveries.event_id` and an index on `webhook_deliveries (event_id, webhook_id)`.
+  - `20270326100000_password_change_required` adds `users.password_change_required`.
+- **Helm:** unknown keys under `env` now fail `helm upgrade`. Move them to `extraEnv` first.
+- **Refresh tokens:** a rotated token can be retried for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS=0` to keep strict rotation.
+- **Logout:** an application that sends an access token as `id_token_hint` must send the ID token instead.
+- **`idenplane-mcp` 0.2.0** needs this release: on 1.1.0, `set_user_password` with `temporary` sets a permanent password and `list_role_members` returns 404.
+- **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
+
 ## [1.1.0] - 2026-12-10
 
 A minor release:
@@ -1961,7 +2155,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/idenplane/idenplane/releases/tag/v1.2.0
 [1.1.0]: https://github.com/idenplane/idenplane/releases/tag/v1.1.0
 [1.0.1]: https://github.com/idenplane/idenplane/releases/tag/v1.0.1
 [1.0.0]: https://github.com/idenplane/idenplane/releases/tag/v1.0.0

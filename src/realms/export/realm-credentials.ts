@@ -20,6 +20,7 @@ export interface ExportedPassword {
   hash: string;
   algorithm: string;
   changedAt?: string;
+  changeRequired?: boolean;
 }
 
 export interface ExportedTotp {
@@ -100,16 +101,23 @@ export function readCredentialsPayload(
         fail(p, 'must have a hash and an algorithm');
       } else {
         const changedAt = password['changedAt'];
+        const changeRequired = password['changeRequired'];
         if (
           changedAt !== undefined &&
           (typeof changedAt !== 'string' || Number.isNaN(Date.parse(changedAt)))
         ) {
           fail(`${p}.changedAt`, 'must be a date-time');
+        } else if (
+          changeRequired !== undefined &&
+          typeof changeRequired !== 'boolean'
+        ) {
+          fail(`${p}.changeRequired`, 'must be a boolean');
         } else {
           out.password = {
             hash: password['hash'],
             algorithm: password['algorithm'],
             ...(changedAt ? { changedAt } : {}),
+            ...(changeRequired ? { changeRequired } : {}),
           };
         }
       }

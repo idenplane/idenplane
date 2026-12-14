@@ -523,9 +523,62 @@ describe('EventsService', () => {
             lte: dateTo,
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 10,
         take: 50,
+      });
+    });
+  });
+
+  describe('failed sign-in attribution', () => {
+    it('resolves an email in the event realm and records the submitted identifier', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.findMany.mockResolvedValue([{ id: 'user-1' }]);
+
+      await service.recordLoginEvent({
+        realmId: 'realm-1',
+        type: LoginEventType.LOGIN_ERROR,
+        username: ' Alice@example.test ',
+      });
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: {
+          realmId_username: {
+            realmId: 'realm-1',
+            username: ' Alice@example.test ',
+          },
+        },
+      });
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          email: { equals: 'Alice@example.test', mode: 'insensitive' },
+        },
+        take: 2,
+      });
+      expect(prisma.loginEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'user-1',
+          details: { username: 'Alice@example.test' },
+        }),
+      });
+    });
+
+    it('records an unknown username with no user ID and limits its length', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
+      prisma.user.findUnique.mockResolvedValue(null);
+      await service.recordLoginEvent({
+        realmId: 'realm-1',
+        type: LoginEventType.LOGIN_ERROR,
+        username: `  ${'a'.repeat(300)}  `,
+      });
+
+      expect(prisma.loginEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: null,
+          details: { username: 'a'.repeat(255) },
+        }),
       });
     });
   });
@@ -547,10 +600,52 @@ describe('EventsService', () => {
   // ─── queryAdminEvents ─────────────────────────────────────
 
   describe('queryAdminEvents', () => {
+    it('looks up actor names in one query for the page and preserves the recorded IDs', async () => {
+      const ids = [
+        'api-key:admin',
+        'api-key:key-1',
+        'u1',
+        'api-key:deleted',
+        'deleted',
+        'u1',
+      ];
+      prisma.adminEvent.findMany.mockResolvedValue(
+        ids.map((adminUserId) => ({ adminUserId })),
+      );
+      prisma.$queryRaw.mockResolvedValue([
+        { actorId: 'api-key:key-1', name: 'Operations' },
+        { actorId: 'u1', name: 'alice' },
+      ]);
+
+      await expect(
+        service.queryAdminEvents({ realmId: 'realm-1' }),
+      ).resolves.toEqual(
+        ids.map((adminUserId, i) => ({
+          adminUserId,
+          actorName: [
+            'ADMIN_API_KEY',
+            'Operations',
+            'alice',
+            null,
+            null,
+            'alice',
+          ][i],
+        })),
+      );
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledWith(
+        expect.objectContaining({
+          values: ['u1', 'deleted', 'api-key:', 'key-1', 'deleted'],
+        }),
+      );
+    });
+
     it('should query with correct filters', async () => {
       const dateFrom = new Date('2025-01-01');
       const dateTo = new Date('2025-12-31');
-      const mockEvents = [{ id: 'aevt-1', operationType: 'CREATE' }];
+      const mockEvents = [
+        { id: 'aevt-1', operationType: 'CREATE', adminUserId: 'api-key:admin' },
+      ];
       prisma.adminEvent.findMany.mockResolvedValue(mockEvents);
 
       const result = await service.queryAdminEvents({
@@ -563,7 +658,10 @@ describe('EventsService', () => {
         max: 25,
       });
 
-      expect(result).toEqual(mockEvents);
+      expect(result).toEqual([
+        { ...mockEvents[0], actorName: 'ADMIN_API_KEY' },
+      ]);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(prisma.adminEvent.findMany).toHaveBeenCalledWith({
         where: {
           realmId: 'realm-1',
@@ -574,7 +672,7 @@ describe('EventsService', () => {
             lte: dateTo,
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 25,
       });

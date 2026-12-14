@@ -648,12 +648,14 @@ export class CreateRealmDto {
   smsProvider?: SmsProviderType;
 
   @ApiPropertyOptional({
+    type: String,
+    nullable: true,
     description:
       "Sender ID or phone number. Falls back to the provider's env variable.",
   })
   @IsOptional()
   @IsString()
-  smsFrom?: string;
+  smsFrom?: string | null;
 
   @ApiPropertyOptional({ type: () => RealmSmsProviderConfigDto })
   @IsOptional()

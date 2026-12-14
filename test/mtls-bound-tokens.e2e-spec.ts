@@ -400,6 +400,40 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
       expect(introspected.body.cnf).toEqual({ 'x5t#S256': x5tOf(alice) });
     });
 
+    it('accepts a rotated refresh token in the window only with its original certificate', async () => {
+      const env = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+      const previous = process.env[env];
+      process.env[env] = '60';
+      try {
+        const original = await userTokens('bound-public', alice);
+        expect(original.status).toBe(200);
+        const refresh = (identity: TestIdentity) =>
+          tls('POST', oidc('token'), {
+            form: {
+              grant_type: 'refresh_token',
+              refresh_token: original.body.refresh_token,
+              client_id: 'bound-public',
+            },
+            identity,
+          });
+
+        const rotation = await refresh(alice);
+        expect(rotation.status).toBe(200);
+        const refused = await refresh(bob);
+        expect(refused.status).toBe(400);
+        expect(refused.body.error).toBe('invalid_grant');
+        const retry = await refresh(alice);
+        expect(retry.status).toBe(200);
+        expect(retry.body.refresh_token).not.toBe(rotation.body.refresh_token);
+        expect(claims(retry.body.access_token).cnf).toEqual({
+          'x5t#S256': x5tOf(alice),
+        });
+      } finally {
+        if (previous === undefined) delete process.env[env];
+        else process.env[env] = previous;
+      }
+    });
+
     it('leaves an unbound client unchanged, certificate or not', async () => {
       const res = await userTokens(seeded.client.clientId, alice);
       expect(res.status).toBe(200);

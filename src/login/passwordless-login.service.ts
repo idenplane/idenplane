@@ -64,6 +64,8 @@ export interface PasswordlessTxnData {
    * sign-in then looks the same to the browser and can never complete.
    */
   userId: string | null;
+  /** The submitted username or email, for events on later requests. */
+  username?: string;
   linkHash: string | null;
   codeHash: string | null;
   /** The `magic_link_requests` row (audit, per-address limit). */
@@ -175,8 +177,9 @@ export class PasswordlessLoginService {
   async start(params: {
     realm: Realm;
     method: PasswordlessMethod;
-    /** The account `identifier` names, already looked up (or null). */
+    /** The account `username` names, already looked up (or null). */
     user: User | null;
+    username?: string;
     oauthParams: Record<string, string>;
     rememberMe: boolean;
     ipAddress?: string;
@@ -225,6 +228,7 @@ export class PasswordlessLoginService {
       realmId: realm.id,
       method,
       userId: recipient?.user.id ?? null,
+      ...(params.username ? { username: params.username } : {}),
       linkHash: linkSecret ? this.linkHash(id, linkSecret) : null,
       codeHash: code ? this.codeHash(id, code) : null,
       requestId,

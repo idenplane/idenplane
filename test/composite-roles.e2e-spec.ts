@@ -103,6 +103,75 @@ describe('Composite roles and role search (e2e)', () => {
     });
   });
 
+  it('pages direct realm role holders and includes inherited holders on request', async () => {
+    for (const name of ['holder', 'holder-parent']) {
+      await asAdmin(http().post(admin('/roles')).send({ name })).expect(201);
+    }
+    await asAdmin(
+      http()
+        .post(admin('/roles/holder-parent/composites'))
+        .send({ realmRoles: ['holder'] }),
+    ).expect(200);
+    const createUser = async (username: string) =>
+      (
+        await asAdmin(http().post(admin('/users')).send({ username })).expect(
+          201,
+        )
+      ).body.id as string;
+    const direct = await createUser('direct-holder');
+    const inherited = await createUser('inherited-holder');
+    await asAdmin(
+      http()
+        .post(admin(`/users/${direct}/role-mappings/realm`))
+        .send({ roleNames: ['holder'] }),
+    ).expect(200);
+    const group = await asAdmin(
+      http().post(admin('/groups')).send({ name: 'holder-group' }),
+    ).expect(201);
+    await asAdmin(
+      http()
+        .post(admin(`/groups/${group.body.id}/role-mappings`))
+        .send({ roleNames: ['holder-parent'] }),
+    ).expect(201);
+    await asAdmin(
+      http().put(admin(`/users/${inherited}/groups/${group.body.id}`)),
+    ).expect(200);
+
+    const path = admin('/roles/holder/users');
+    const list = (suffix = '') => asAdmin(http().get(path + suffix));
+    const directPage = await list().expect(200);
+    expect(directPage.body).toMatchObject({
+      users: [{ id: direct }],
+      total: 1,
+    });
+    const effective = await list('?effective=true').expect(200);
+    const byUserFilter = await asAdmin(
+      http().get(admin('/users?role=holder')),
+    ).expect(200);
+    expect(effective.body).toEqual(byUserFilter.body);
+    expect(effective.body).toMatchObject({ total: 2 });
+    const next = await list('?effective=true&first=1&max=1').expect(200);
+    expect(next.body).toEqual({
+      users: effective.body.users.slice(1),
+      total: 2,
+    });
+    const bad = await list('?max=1001').expect(400);
+    expect(bad.body.message).toContain('max must not be greater than 1000');
+    await asAdmin(http().get(admin('/roles/missing/users'))).expect(404);
+  });
+
+  it('looks up a role name containing URL punctuation as one path parameter', async () => {
+    const name = 'docs/read?internal';
+    await asAdmin(http().post(admin('/roles')).send({ name })).expect(201);
+    const path = admin(`/roles/${encodeURIComponent(name)}`);
+    try {
+      const response = await asAdmin(http().get(path)).expect(200);
+      expect(response.body).toMatchObject({ name });
+    } finally {
+      await asAdmin(http().delete(path)).expect(204);
+    }
+  });
+
   it('refuses a cycle, direct or through other roles (400)', async () => {
     await asAdmin(
       http()

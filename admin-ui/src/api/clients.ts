@@ -3,7 +3,7 @@ import type { Client, User } from '../types';
 
 export async function getClients(realmName: string): Promise<Client[]> {
   const { data } = await apiClient.get<Client[]>(
-    `/realms/${realmName}/clients`,
+    `/realms/${encodeURIComponent(realmName)}/clients`,
   );
   return data;
 }
@@ -13,7 +13,7 @@ export async function getClientById(
   id: string,
 ): Promise<Client> {
   const { data } = await apiClient.get<Client>(
-    `/realms/${realmName}/clients/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`,
   );
   return data;
 }
@@ -23,7 +23,7 @@ export async function createClient(
   client: Partial<Client>,
 ): Promise<Client> {
   const { data } = await apiClient.post<Client>(
-    `/realms/${realmName}/clients`,
+    `/realms/${encodeURIComponent(realmName)}/clients`,
     client,
   );
   return data;
@@ -35,7 +35,7 @@ export async function updateClient(
   client: Partial<Client>,
 ): Promise<Client> {
   const { data } = await apiClient.put<Client>(
-    `/realms/${realmName}/clients/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`,
     client,
   );
   return data;
@@ -45,7 +45,7 @@ export async function deleteClient(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/clients/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`);
 }
 
 export async function regenerateSecret(
@@ -53,7 +53,7 @@ export async function regenerateSecret(
   id: string,
 ): Promise<{ clientSecret: string }> {
   const { data } = await apiClient.post<{ clientSecret: string }>(
-    `/realms/${realmName}/clients/${id}/regenerate-secret`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}/regenerate-secret`,
   );
   return data;
 }
@@ -63,7 +63,7 @@ export async function getServiceAccountUser(
   clientId: string,
 ): Promise<User> {
   const { data } = await apiClient.get<User>(
-    `/realms/${realmName}/clients/${clientId}/service-account-user`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/service-account-user`,
   );
   return data;
 }

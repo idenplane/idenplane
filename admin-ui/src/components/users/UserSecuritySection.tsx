@@ -12,6 +12,7 @@ import {
 } from '../../api/users';
 import ConfirmDialog from '../ConfirmDialog';
 import PasswordInput from '../PasswordInput';
+import { Switch } from '../ui/Switch';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT, type TranslationKey } from '../../i18n';
 
@@ -39,6 +40,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
   const [keepPasskeys, setKeepPasskeys] = useState(false);
   const [passkeyToRemove, setPasskeyToRemove] = useState<UserPasskey | null>(null);
   const [newPassword, setNewPassword] = useState('');
+  const [temporary, setTemporary] = useState(false);
   const [passwordResult, setPasswordResult] = useState<'success' | 'error' | null>(null);
 
   const { data: mfaStatus } = useQuery({
@@ -59,9 +61,11 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
   };
 
   const resetPwMutation = useMutation({
-    mutationFn: () => resetPassword(realmName, userId, newPassword),
+    mutationFn: () => resetPassword(realmName, userId, newPassword, temporary),
     onSuccess: () => {
       setNewPassword('');
+      setTemporary(false);
+      queryClient.invalidateQueries({ queryKey: ['user', realmName, userId] });
       setPasswordResult('success');
     },
     onError: () => {
@@ -126,6 +130,13 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
+
+        <Switch
+          label={t('password.temporary')}
+          checked={temporary}
+          onChange={setTemporary}
+          disabled={!canWrite || resetPwMutation.isPending}
+        />
 
         {passwordResult && (
           <div

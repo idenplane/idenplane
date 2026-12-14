@@ -9,7 +9,7 @@ export async function getSamlSps(
   realmName: string,
 ): Promise<SamlServiceProvider[]> {
   const { data } = await apiClient.get<SamlServiceProvider[]>(
-    `/realms/${realmName}/saml-service-providers`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers`,
   );
   return data;
 }
@@ -19,7 +19,7 @@ export async function getSamlSp(
   id: string,
 ): Promise<SamlServiceProvider> {
   const { data } = await apiClient.get<SamlServiceProvider>(
-    `/realms/${realmName}/saml-service-providers/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers/${id}`,
   );
   return data;
 }
@@ -57,7 +57,7 @@ export async function readSamlSpMetadata(
   source: { xml: string } | { url: string },
 ): Promise<SamlSpMetadataImport> {
   const { data } = await apiClient.post<SamlSpMetadataImport>(
-    `/realms/${realmName}/saml-service-providers/metadata`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers/metadata`,
     source,
   );
   return data;
@@ -68,7 +68,7 @@ export async function createSamlSp(
   payload: CreateSamlSpPayload,
 ): Promise<SamlServiceProvider> {
   const { data } = await apiClient.post<SamlServiceProvider>(
-    `/realms/${realmName}/saml-service-providers`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers`,
     payload,
   );
   return data;
@@ -80,7 +80,7 @@ export async function updateSamlSp(
   payload: Partial<CreateSamlSpPayload>,
 ): Promise<SamlServiceProvider> {
   const { data } = await apiClient.put<SamlServiceProvider>(
-    `/realms/${realmName}/saml-service-providers/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers/${id}`,
     payload,
   );
   return data;
@@ -91,6 +91,6 @@ export async function deleteSamlSp(
   id: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/saml-service-providers/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/saml-service-providers/${id}`,
   );
 }

@@ -70,6 +70,7 @@
   "password.new": "New Password",
   "password.success": "Password reset successfully.",
   "password.failed": "Failed to reset password.",
+  "password.temporary": "Temporary",
   "password.resetting": "Resetting...",
   "password.reset": "Reset Password",
   "security.title": "Security",

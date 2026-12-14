@@ -102,6 +102,33 @@ describe('server messages in the theme bundles', () => {
     }
   });
 
+  it.each(THEMES.flatMap((theme) => PAGE_TYPES.map((type) => [theme, type])))(
+    'positions the %s/%s language switcher at the logical end',
+    (theme, type) => {
+      const layout = readFileSync(
+        join(ROOT, 'themes', theme, type, 'templates/layouts/main.hbs'),
+        'utf8',
+      );
+      expect(layout).toMatch(
+        /class="lang-switcher" style="[^"]*inset-inline-end:1rem/,
+      );
+      expect(layout).not.toMatch(/class="lang-switcher" style="[^"]*right:/);
+    },
+  );
+
+  it.each(THEMES)(
+    'localizes the risk-block and sign-out notices in the %s Arabic theme',
+    (theme) => {
+      const messages = bundle(theme, 'login', 'ar');
+      expect(
+        localizeServerText(serverText('msgRiskBlocked'), messages, 'ar'),
+      ).toContain('نشاط مريب');
+      expect(
+        localizeServerText(serverText('msgSignedOut'), messages, 'ar'),
+      ).toBe('تم تسجيل خروجك.');
+    },
+  );
+
   it('has one key per English text, so a text maps back to one message', () => {
     const texts = Object.values(SERVER_MESSAGES);
     expect(new Set(texts).size).toBe(texts.length);

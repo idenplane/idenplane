@@ -208,21 +208,21 @@ export async function listRiskEvents(
   if (params.max !== undefined) searchParams.set('max', String(params.max));
 
   const { data } = await apiClient.get<RiskEventListResponse>(
-    `/realms/${realmName}/continuous-verification/events?${searchParams.toString()}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/events?${searchParams.toString()}`,
   );
   return data;
 }
 
 export async function getRiskEvent(realmName: string, eventId: string): Promise<ContinuousRiskEvent> {
   const { data } = await apiClient.get<ContinuousRiskEvent>(
-    `/realms/${realmName}/continuous-verification/events/${eventId}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/events/${eventId}`,
   );
   return data;
 }
 
 export async function getContinuousRiskDashboard(realmName: string): Promise<ContinuousRiskDashboard> {
   const { data } = await apiClient.get<ContinuousRiskDashboard>(
-    `/realms/${realmName}/continuous-verification/dashboard`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/dashboard`,
   );
   return data;
 }
@@ -251,7 +251,7 @@ export async function listSessionProfiles(
   if (params.max !== undefined) searchParams.set('max', String(params.max));
 
   const { data } = await apiClient.get<SessionProfileListResponse>(
-    `/realms/${realmName}/continuous-verification/session-profiles?${searchParams.toString()}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/session-profiles?${searchParams.toString()}`,
   );
   return data;
 }
@@ -261,7 +261,7 @@ export async function getSessionProfile(
   sessionId: string,
 ): Promise<SessionProfileDetail> {
   const { data } = await apiClient.get<SessionProfileDetail>(
-    `/realms/${realmName}/continuous-verification/session-profiles/${sessionId}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/session-profiles/${sessionId}`,
   );
   return data;
 }
@@ -273,7 +273,7 @@ export async function getDevicePosture(
   sessionId: string,
 ): Promise<DevicePostureRecord[]> {
   const { data } = await apiClient.get<DevicePostureRecord[]>(
-    `/realms/${realmName}/continuous-verification/device-posture/${sessionId}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/device-posture/${sessionId}`,
   );
   return data;
 }
@@ -285,7 +285,7 @@ export async function getNetworkContext(
   sessionId: string,
 ): Promise<NetworkContextRecord[]> {
   const { data } = await apiClient.get<NetworkContextRecord[]>(
-    `/realms/${realmName}/continuous-verification/network-context/${sessionId}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/network-context/${sessionId}`,
   );
   return data;
 }
@@ -297,7 +297,7 @@ export async function getBehavioralBiometrics(
   userId: string,
 ): Promise<BehavioralBiometricsResponse> {
   const { data } = await apiClient.get<BehavioralBiometricsResponse>(
-    `/realms/${realmName}/continuous-verification/behavioral/${userId}`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/behavioral/${userId}`,
   );
   return data;
 }
@@ -309,7 +309,7 @@ export async function getUserRiskSummary(
   userId: string,
 ): Promise<UserRiskSummary> {
   const { data } = await apiClient.get<UserRiskSummary>(
-    `/realms/${realmName}/continuous-verification/user/${userId}/summary`,
+    `/realms/${encodeURIComponent(realmName)}/continuous-verification/user/${userId}/summary`,
   );
   return data;
 }
@@ -338,7 +338,7 @@ export async function listSessionRisk(
   if (params.max !== undefined) searchParams.set('max', String(params.max));
 
   const { data } = await apiClient.get<SessionProfileListResponse>(
-    `/realms/${realmName}/session-risk?${searchParams.toString()}`,
+    `/realms/${encodeURIComponent(realmName)}/session-risk?${searchParams.toString()}`,
   );
   return data;
 }
@@ -347,7 +347,7 @@ export async function getSessionRiskDashboard(
   realmName: string,
 ): Promise<ContinuousRiskDashboard> {
   const { data } = await apiClient.get<ContinuousRiskDashboard>(
-    `/realms/${realmName}/session-risk/dashboard`,
+    `/realms/${encodeURIComponent(realmName)}/session-risk/dashboard`,
   );
   return data;
 }
@@ -357,7 +357,7 @@ export async function getSessionRisk(
   sessionId: string,
 ): Promise<SessionProfileDetail> {
   const { data } = await apiClient.get<SessionProfileDetail>(
-    `/realms/${realmName}/session-risk/${sessionId}`,
+    `/realms/${encodeURIComponent(realmName)}/session-risk/${sessionId}`,
   );
   return data;
 }
@@ -367,7 +367,7 @@ export async function triggerSessionRiskReevaluation(
   sessionId: string,
 ): Promise<SessionRiskProfile> {
   const { data } = await apiClient.post<SessionRiskProfile>(
-    `/realms/${realmName}/session-risk/${sessionId}/evaluate`,
+    `/realms/${encodeURIComponent(realmName)}/session-risk/${sessionId}/evaluate`,
   );
   return data;
 }

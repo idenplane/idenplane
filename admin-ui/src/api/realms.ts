@@ -7,7 +7,7 @@ export async function getAllRealms(): Promise<Realm[]> {
 }
 
 export async function getRealmByName(name: string): Promise<Realm> {
-  const { data } = await apiClient.get<Realm>(`/realms/${name}`);
+  const { data } = await apiClient.get<Realm>(`/realms/${encodeURIComponent(name)}`);
   return data;
 }
 
@@ -22,12 +22,12 @@ export async function updateRealm(
   name: string,
   realm: Partial<Realm>,
 ): Promise<Realm> {
-  const { data } = await apiClient.put<Realm>(`/realms/${name}`, realm);
+  const { data } = await apiClient.put<Realm>(`/realms/${encodeURIComponent(name)}`, realm);
   return data;
 }
 
 export async function deleteRealm(name: string): Promise<void> {
-  await apiClient.delete(`/realms/${name}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(name)}`);
 }
 
 export async function exportRealm(
@@ -37,7 +37,7 @@ export async function exportRealm(
   const params = new URLSearchParams();
   if (options?.includeUsers) params.set('includeUsers', 'true');
   if (options?.includeSecrets) params.set('includeSecrets', 'true');
-  const { data } = await apiClient.get(`/realms/${name}/export?${params.toString()}`);
+  const { data } = await apiClient.get(`/realms/${encodeURIComponent(name)}/export?${params.toString()}`);
   return data;
 }
 
@@ -49,7 +49,7 @@ export async function exportRealmWithCredentials(
   name: string,
   options: { includeSecrets?: boolean; passphrase: string },
 ): Promise<Record<string, unknown>> {
-  const { data } = await apiClient.post(`/realms/${name}/export`, {
+  const { data } = await apiClient.post(`/realms/${encodeURIComponent(name)}/export`, {
     includeUsers: true,
     includeSecrets: options.includeSecrets === true,
     includeCredentials: true,
@@ -116,7 +116,7 @@ export async function sendTestEmail(
   to: string,
 ): Promise<{ success: true; message: string }> {
   const { data } = await apiClient.post<{ success: true; message: string }>(
-    `/realms/${name}/email/test`,
+    `/realms/${encodeURIComponent(name)}/email/test`,
     { to },
   );
   return data;
@@ -130,7 +130,7 @@ export async function testRealmSmtp(
   name: string,
 ): Promise<{ success: true }> {
   const { data } = await apiClient.post<{ success: true }>(
-    `/realms/${name}/smtp/test`,
+    `/realms/${encodeURIComponent(name)}/smtp/test`,
   );
   return data;
 }
@@ -152,7 +152,7 @@ export interface SigningKey {
 }
 
 export async function getSigningKeys(name: string): Promise<SigningKey[]> {
-  const { data } = await apiClient.get<SigningKey[]>(`/realms/${name}/keys`);
+  const { data } = await apiClient.get<SigningKey[]>(`/realms/${encodeURIComponent(name)}/keys`);
   return data;
 }
 
@@ -169,7 +169,7 @@ export interface SigningKeyRotation {
 }
 
 export async function getSigningKeyRotation(name: string): Promise<SigningKeyRotation> {
-  const { data } = await apiClient.get<SigningKeyRotation>(`/realms/${name}/keys/rotation`);
+  const { data } = await apiClient.get<SigningKeyRotation>(`/realms/${encodeURIComponent(name)}/keys/rotation`);
   return data;
 }
 
@@ -183,7 +183,7 @@ export async function rotateSigningKey(
   name: string,
   options?: { retirePrevious?: boolean; algorithm?: SigningAlgorithm },
 ): Promise<{ current: string; retired: string[]; keys: SigningKey[] }> {
-  const { data } = await apiClient.post(`/realms/${name}/keys/rotate`, {
+  const { data } = await apiClient.post(`/realms/${encodeURIComponent(name)}/keys/rotate`, {
     retirePrevious: options?.retirePrevious === true,
     algorithm: options?.algorithm ?? 'RS256',
   });
@@ -195,6 +195,6 @@ export async function retireSigningKey(
   name: string,
   kid: string,
 ): Promise<{ retired: string; keys: SigningKey[] }> {
-  const { data } = await apiClient.delete(`/realms/${name}/keys/${encodeURIComponent(kid)}`);
+  const { data } = await apiClient.delete(`/realms/${encodeURIComponent(name)}/keys/${encodeURIComponent(kid)}`);
   return data;
 }

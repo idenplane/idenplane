@@ -1,12 +1,13 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
-import { loadConfig } from '../config.js';
+import { requireAuth, resolveAuth } from '../config.js';
 import { HttpClient } from '../http.js';
 import { printResult, success } from '../output.js';
+import type { AdminIdentity } from '../types.js';
 
 /**
  * Registers `idenplane config show|validate` subcommands for inspecting the
- * saved CLI configuration (credentials masked) and checking that the
+ * effective CLI configuration and checking that the
  * configured server is reachable with valid credentials.
  */
 export function registerConfigCommands(program: Command): void {
@@ -14,26 +15,22 @@ export function registerConfigCommands(program: Command): void {
 
   cfg
     .command('show')
-    .description('Show current configuration (API key is masked)')
+    .description('Show effective configuration without credentials')
     .option('--json', 'Output as JSON')
     .action((opts) => {
-      const config = loadConfig();
-      if (!config) {
+      const auth = resolveAuth();
+      if (!auth) {
         console.log(chalk.yellow('No config found. Run `idenplane init` or `idenplane login` first.'));
         return;
       }
-      // Stored credentials are redacted centrally by printResult
-      // (output.ts redactCredentials), so pass them through as-is.
       const display: Record<string, unknown> = {
-        serverUrl: config.serverUrl,
-        apiKey: config.apiKey ?? undefined,
-        accessToken: config.accessToken ?? undefined,
-        defaultRealm: config.defaultRealm ?? '(not set)',
+        source: auth.source,
+        serverUrl: auth.serverUrl,
+        defaultRealm: auth.defaultRealm ?? '(not set)',
       };
-      // Remove undefined entries
-      for (const key of Object.keys(display)) {
-        if (display[key] === undefined) delete display[key];
-      }
+      if (auth.headers['x-admin-api-key']) display.apiKey = '<redacted>';
+      if (auth.headers['Authorization']) display.accessToken = '<redacted>';
+      if (auth.source === 'file') display.configFile = '~/.idenplane/config.json (credentials encrypted at rest)';
       printResult(display, opts);
     });
 
@@ -41,16 +38,16 @@ export function registerConfigCommands(program: Command): void {
     .command('validate')
     .description('Check if server is reachable and credentials are valid')
     .action(async () => {
-      const config = loadConfig();
-      if (!config) {
-        throw new Error('No config found. Run `idenplane init` or `idenplane login` first.');
-      }
+      const auth = requireAuth();
 
-      console.log(chalk.dim(`Connecting to ${config.serverUrl}...`));
+      console.log(chalk.dim(`Connecting to ${auth.serverUrl}...`));
 
       try {
-        const client = new HttpClient();
-        const me = await client.get('/admin/auth/me');
+        const client = new HttpClient(auth);
+        const me = await client.get<AdminIdentity>('/admin/auth/me');
+        if (me.mfa?.required && !me.mfa.verified) {
+          throw new Error('Admin MFA is required and this session has not verified it. Enrol MFA in the admin console if needed, then sign in again or use --api-key.');
+        }
         success(`Server is reachable. Authenticated as:`);
         printResult(me, { json: false });
       } catch (err: unknown) {

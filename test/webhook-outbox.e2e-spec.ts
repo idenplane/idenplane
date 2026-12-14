@@ -120,6 +120,51 @@ describe('Webhook outbox with several processes (e2e)', () => {
     jest.restoreAllMocks();
   });
 
+  it('retries just the subscriber that failed', async () => {
+    const flaky = await ctx.prisma.webhook.create({
+      data: {
+        realmId,
+        url: 'https://hooks.example.com/flaky',
+        secret: ctx.app.get(CryptoService).encrypt('whsec'),
+        eventTypes: ['user.login'],
+      },
+    });
+    const scheduler = new WebhookSchedulerService(
+      ctx.app.get(PrismaService),
+      ctx.app.get(CryptoService),
+    );
+    const post = jest.spyOn(
+      scheduler as unknown as {
+        doHttpPost: (
+          url: string,
+        ) => Promise<{ statusCode: number; body: string }>;
+      },
+      'doHttpPost',
+    );
+    let flakyAttempts = 0;
+    post.mockImplementation(async (url) => ({
+      statusCode: url === flaky.url && ++flakyAttempts === 1 ? 503 : 204,
+      body: '',
+    }));
+    try {
+      await enqueue(1);
+      await scheduler.processQueue();
+      expect(await statuses()).toEqual({ FAILED: 1 });
+      await ctx.prisma.webhookEvent.updateMany({
+        where: { realmId, status: 'FAILED' },
+        data: { nextRetryAt: new Date(0) },
+      });
+      await scheduler.processQueue();
+      expect(await statuses()).toEqual({ DELIVERED: 1 });
+      expect(
+        post.mock.calls.map(([url]) => url).filter((url) => url === HOOK_URL),
+      ).toHaveLength(1);
+      expect(flakyAttempts).toBe(2);
+    } finally {
+      await ctx.prisma.webhook.delete({ where: { id: flaky.id } });
+    }
+  });
+
   it(
     'delivers every event exactly once when three processes drain the queue at once',
     async () => {

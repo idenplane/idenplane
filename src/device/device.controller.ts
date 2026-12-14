@@ -9,7 +9,6 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
-  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -75,33 +74,6 @@ export class DeviceController {
 
   // ─── CSRF HELPERS ──────────────────────────────────────
 
-  /** Set a fresh CSRF cookie and return the token for embedding in forms. */
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
-  }
-
-  /** Throw ForbiddenException when the double-submit CSRF token is invalid. */
-  private validateCsrf(
-    realm: Realm,
-    body: Record<string, string | undefined> | undefined,
-    req: Request,
-  ): void {
-    const bodyToken = body?.['_csrf'];
-    const cookieToken = req.cookies?.[
-      this.csrfService.cookieName(realm.name)
-    ] as string | undefined;
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
-  }
-
   private cookie(req: Request, name: string): string | undefined {
     const value = (req.cookies as Record<string, unknown> | undefined)?.[name];
     return typeof value === 'string' ? value : undefined;
@@ -118,7 +90,7 @@ export class DeviceController {
     res: Response,
     options: { userCode?: string; error?: string; status?: number } = {},
   ): void {
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     if (options.status) res.status(options.status);
     this.themeRender.render(
       res,
@@ -254,6 +226,7 @@ export class DeviceController {
     // the Referer of anything the page loads.
     res.set('Referrer-Policy', 'no-referrer');
     this.renderEntry(realm, req, res, {
+      error: typeof req.query?.['error'] === 'string' ? req.query['error'] : '',
       userCode:
         DeviceVerificationService.normalizeUserCode(userCode) ?? undefined,
     });
@@ -281,7 +254,10 @@ export class DeviceController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/device', {
+      user_code:
+        typeof body?.['user_code'] === 'string' ? body['user_code'] : '',
+    });
     const ip = resolveClientIp(req);
     // Guessing codes counts as failed sign-ins of this IP: after the realm's
     // limit it is locked out like after wrong passwords.
@@ -395,7 +371,7 @@ export class DeviceController {
       confirmUserId: decision.user.id,
     });
     const { client, device } = verification;
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -408,6 +384,8 @@ export class DeviceController {
         userCode: device.userCode,
         scopes: describeScopes(DeviceVerificationService.scopesOf(device)),
         accountName: decision.user.email ?? decision.user.username,
+        error:
+          typeof req.query?.['error'] === 'string' ? req.query['error'] : '',
         csrfToken,
       },
       req,
@@ -427,7 +405,7 @@ export class DeviceController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/device/continue');
     const action = body?.['action'];
     if (action !== 'approve' && action !== 'deny') {
       return this.renderError(
@@ -493,7 +471,7 @@ export class DeviceController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/device/continue');
     const verification = await this.loadOrExplain(realm, req, res);
     if (!verification) return;
     // Signing in again replaces the browser's session (SessionIssuer); until

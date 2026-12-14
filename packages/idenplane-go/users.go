@@ -100,17 +100,6 @@ func (us *UserService) usersURL() string {
 	return fmt.Sprintf("%s/admin/realms/%s/users", strings.TrimSuffix(us.client.config.ServerURL, "/"), us.client.config.Realm)
 }
 
-// doRequest builds, authenticates, and dispatches an admin API request.
-// When body is non-nil it is JSON-encoded and the Content-Type header set.
-// When the client has an AdminToken configured, the Authorization header is
-// attached so admin endpoints don't return 401.
-//
-// This delegates to Client.doRequest, which is shared across UserService,
-// RoleService, and GroupService.
-func (us *UserService) doRequest(ctx context.Context, method, path string, body any) (*http.Response, error) {
-	return us.client.doRequest(ctx, method, path, body)
-}
-
 // Create creates a user and returns the resulting record. Idenplane's admin
 // API returns 201 with a Location header containing the new user's ID; we
 // follow that with a GET to populate the full record. If the POST response
@@ -120,15 +109,11 @@ func (us *UserService) Create(ctx context.Context, req CreateUserRequest) (*User
 	if req.Username == "" {
 		return nil, ErrInvalidConfig("Username is required")
 	}
-	resp, err := us.doRequest(ctx, http.MethodPost, us.usersURL(), req)
+	resp, err := us.client.doRequest(ctx, "create user", http.MethodPost, us.usersURL(), req, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("create user: status %d", resp.StatusCode))
-	}
 
 	var locationID string
 	if loc := resp.Header.Get("Location"); loc != "" {
@@ -163,18 +148,11 @@ func (us *UserService) Create(ctx context.Context, req CreateUserRequest) (*User
 
 // Get fetches a single user by ID.
 func (us *UserService) Get(ctx context.Context, id string) (*User, error) {
-	resp, err := us.doRequest(ctx, http.MethodGet, us.usersURL()+"/"+url.PathEscape(id), nil)
+	resp, err := us.client.doRequest(ctx, "get user", http.MethodGet, us.usersURL()+"/"+url.PathEscape(id), nil, ErrUserNotFound(id))
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrUserNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, ErrServerError(fmt.Sprintf("get user: status %d", resp.StatusCode))
-	}
 
 	var rep UserRepresentation
 	if err := json.NewDecoder(resp.Body).Decode(&rep); err != nil {
@@ -216,15 +194,11 @@ func (us *UserService) List(ctx context.Context, params ListUsersParams) ([]*Use
 	q.Set("max", strconv.Itoa(limit))
 	u.RawQuery = q.Encode()
 
-	resp, err := us.doRequest(ctx, http.MethodGet, u.String(), nil)
+	resp, err := us.client.doRequest(ctx, "list users", http.MethodGet, u.String(), nil, nil)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, 0, ErrServerError(fmt.Sprintf("list users: status %d", resp.StatusCode))
-	}
 
 	// The server wraps the page in {users, total} rather than returning a
 	// bare array — total reflects the full matching count across all pages,
@@ -245,35 +219,23 @@ func (us *UserService) List(ctx context.Context, params ListUsersParams) ([]*Use
 
 // Update applies a partial update to the user with the given ID.
 func (us *UserService) Update(ctx context.Context, id string, req UpdateUserRequest) error {
-	resp, err := us.doRequest(ctx, http.MethodPut, us.usersURL()+"/"+url.PathEscape(id), req)
+	resp, err := us.client.doRequest(ctx, "update user", http.MethodPut, us.usersURL()+"/"+url.PathEscape(id), req, ErrUserNotFound(id))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrUserNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ErrServerError(fmt.Sprintf("update user: status %d", resp.StatusCode))
-	}
 	return nil
 }
 
 // Delete removes the user with the given ID.
 func (us *UserService) Delete(ctx context.Context, id string) error {
-	resp, err := us.doRequest(ctx, http.MethodDelete, us.usersURL()+"/"+url.PathEscape(id), nil)
+	resp, err := us.client.doRequest(ctx, "delete user", http.MethodDelete, us.usersURL()+"/"+url.PathEscape(id), nil, ErrUserNotFound(id))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrUserNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ErrServerError(fmt.Sprintf("delete user: status %d", resp.StatusCode))
-	}
 	return nil
 }
 
@@ -281,21 +243,14 @@ func (us *UserService) Delete(ctx context.Context, id string) error {
 // user is required to change the password on next login.
 func (us *UserService) ResetPassword(ctx context.Context, id, password string, temporary bool) error {
 	body := map[string]any{
-		"type":      "password",
-		"value":     password,
+		"password":  password,
 		"temporary": temporary,
 	}
-	resp, err := us.doRequest(ctx, http.MethodPut, us.usersURL()+"/"+url.PathEscape(id)+"/reset-password", body)
+	resp, err := us.client.doRequest(ctx, "reset password", http.MethodPut, us.usersURL()+"/"+url.PathEscape(id)+"/reset-password", body, ErrUserNotFound(id))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
-		return ErrUserNotFound(id)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ErrServerError(fmt.Sprintf("reset password: status %d", resp.StatusCode))
-	}
 	return nil
 }

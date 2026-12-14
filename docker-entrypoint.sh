@@ -142,17 +142,8 @@ fi
 # certificate. Translate them for this one command (`sslmode=require`,
 # `sslcert=<ca>`, `sslaccept=strict`), or use DATABASE_MIGRATION_URL as is.
 MIGRATION_DATABASE_URL="${DATABASE_MIGRATION_URL:-$(node -e '
-const url = new URL(process.env.DATABASE_URL);
-const params = url.searchParams;
-const mode = params.get("sslmode");
-if (mode === "verify-full" || mode === "verify-ca") {
-  const ca = params.get("sslrootcert");
-  params.delete("sslrootcert");
-  params.set("sslmode", "require");
-  params.set("sslaccept", "strict");
-  if (ca) params.set("sslcert", ca);
-}
-process.stdout.write(url.toString());
+const { migrationDatabaseUrl } = require("./dist/upgrade/migration-database-url.js");
+process.stdout.write(migrationDatabaseUrl());
 ')}"
 DATABASE_URL="$MIGRATION_DATABASE_URL" npx prisma migrate deploy
 

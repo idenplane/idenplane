@@ -46,7 +46,7 @@ export interface AdminEventChainVerification {
 }
 
 export async function verifyAdminEvents(realmName: string): Promise<AdminEventChainVerification> {
-  const { data } = await apiClient.get<AdminEventChainVerification>(`/realms/${realmName}/admin-events/verify`);
+  const { data } = await apiClient.get<AdminEventChainVerification>(`/realms/${encodeURIComponent(realmName)}/admin-events/verify`);
   return data;
 }
 
@@ -63,12 +63,12 @@ export async function getLoginEvents(
   if (query?.first !== undefined) params.first = String(query.first);
   if (query?.max !== undefined) params.max = String(query.max);
 
-  const { data } = await apiClient.get<LoginEvent[]>(`/realms/${realmName}/events`, { params });
+  const { data } = await apiClient.get<LoginEvent[]>(`/realms/${encodeURIComponent(realmName)}/events`, { params });
   return data;
 }
 
 export async function clearLoginEvents(realmName: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/events`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/events`);
 }
 
 export async function getAdminEvents(
@@ -83,6 +83,6 @@ export async function getAdminEvents(
   if (query?.first !== undefined) params.first = String(query.first);
   if (query?.max !== undefined) params.max = String(query.max);
 
-  const { data } = await apiClient.get<AdminEvent[]>(`/realms/${realmName}/admin-events`, { params });
+  const { data } = await apiClient.get<AdminEvent[]>(`/realms/${encodeURIComponent(realmName)}/admin-events`, { params });
   return data;
 }

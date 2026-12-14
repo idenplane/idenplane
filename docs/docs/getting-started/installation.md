@@ -40,7 +40,7 @@ node scripts/setup-env.cjs
 docker compose up -d --wait --wait-timeout 180
 ```
 
-Read ADMIN_PASSWORD in the generated .env file to sign in as admin. The helper refuses to overwrite an existing .env: preserve its database password and webhook encryption keys. Changing POSTGRES_PASSWORD in a file does not rotate it inside an existing PostgreSQL volume.
+Read `ADMIN_PASSWORD` in the generated `.env` file to sign in as admin. The generated file supplies the credentials required by Compose. If you use `.env.example` as a template instead, replace every `REPLACE_ME_...` value before starting. The helper refuses to overwrite an existing .env: preserve its database password and webhook encryption keys. Changing POSTGRES_PASSWORD in a file does not rotate it inside an existing PostgreSQL volume.
 
 The supplied Compose file binds to localhost. Before production use configure HTTPS, durable backups, your public BASE_URL and a pinned release image. Keep secrets outside source control.
 
@@ -143,7 +143,8 @@ After starting Idenplane, verify the installation:
 | http://localhost:3000/health/live | Liveness check | `{"status":"ok"}` |
 | http://localhost:3000/health/ready | Readiness check | `{"status":"ok"}` |
 | http://localhost:3000/console | Admin Console | Login page |
-| http://localhost:3000/api | Swagger API Docs | API documentation |
+
+The Compose file runs Idenplane in production mode, where Swagger UI is off by default. See the [API reference](../api/index.mdx) for the published documentation.
 
 ### First Sign-In
 

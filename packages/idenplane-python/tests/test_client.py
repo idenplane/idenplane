@@ -64,17 +64,19 @@ class TestConfig:
         cfg = Config(base_url="https://auth.example.com///", realm="r")
         assert cfg.base_url_normalized() == "https://auth.example.com"
 
-    def test_from_env_reads_all_three(self) -> None:
+    def test_from_env_reads_admin_credentials(self) -> None:
         env = {
             "IDENPLANE_BASE_URL": "https://env.example.com",
             "IDENPLANE_REALM": "env-realm",
             "IDENPLANE_ADMIN_TOKEN": "env-tok",
+            "IDENPLANE_ADMIN_API_KEY": " iak_example ",
         }
         with mock.patch.dict(os.environ, env, clear=True):
             cfg = Config.from_env()
         assert cfg.base_url == "https://env.example.com"
         assert cfg.realm == "env-realm"
         assert cfg.admin_token == "env-tok"
+        assert cfg.admin_api_key == "iak_example"
 
     def test_from_env_admin_token_optional(self) -> None:
         env = {

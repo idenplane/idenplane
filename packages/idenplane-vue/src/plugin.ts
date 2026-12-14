@@ -3,7 +3,7 @@
  *
  * Install via `app.use(IdenplanePlugin, options)`. The plugin provides one
  * `IdenplaneClient` to every component through Vue's provide/inject and starts
- * `init()` (discovery and session restore) right away.
+ * session restoration or the callback exchange right away.
  *
  * To use the same client in a router guard defined at module level (where
  * `inject()` is not available), create the client yourself and pass it to

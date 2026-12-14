@@ -180,7 +180,7 @@ curl -X POST "http://localhost:3000/admin/migration/authentik" \
 
 or `idenplane migrate authentik --file authentik-export.json --realm my-realm` (add `--json` for the raw report).
 
-The importer works in this order: groups (parents before their sub-groups), then clients (from providers), then users and their group memberships, then identity providers (from sources). Each entity is written on its own; there is no transaction around the import, so a failure part-way leaves what was already created. Running the same file again is safe: anything that already exists is skipped and not changed. Users that already exist do not get group memberships unless you ask for it with `addMembershipsToExistingUsers` (see [Cut-Over](#8-cut-over)).
+The importer works in this order: groups (parents before their sub-groups), then clients (from providers), then users and their group memberships, then identity providers (from sources). Each entity is written on its own; there is no transaction around the import, so a failure part-way leaves what was already created. Running the same file again is safe: anything that already exists is skipped and not changed. Users that already exist do not get group memberships unless you ask for it with `addMembershipsToExistingUsers` (see [Cut-Over](#8-cut-over)). The preview and import skip duplicate usernames. Existing usernames are counted in a single warning with example names. Email matching is case-insensitive. When the email address is already taken, the account and its memberships are imported without that address, and the report names the affected user.
 
 ### Using the Admin Console
 
@@ -222,7 +222,7 @@ The response is a report:
   "errors": [],
   "warnings": [
     { "entity": "user", "message": "User 'ak-outpost-1a2b' was not imported: it is an Authentik internal_service_account (outposts and API integrations), not a person." },
-    { "entity": "user", "message": "User 'jdoe2': e-mail address jdoe@example.com already belongs to user 'jdoe'; imported without an e-mail address. Resolve the duplicate and set it." },
+    { "entity": "user", "message": "User 'jdoe2' was imported without an e-mail address (duplicate email in the export (already assigned to 'jdoe'))." },
     { "entity": "user", "message": "User 'svc-legacy': Authentik password hasher \"bcrypt_sha256\" is not supported (bcrypt over a SHA-256 of the password); imported without a password (the user must reset it)" },
     { "entity": "client", "message": "Client 'Grafana': redirect URI 'https://grafana\\..*/login/generic_oauth' was not imported: it uses regex matching, and Idenplane matches redirect URIs exactly. Add the exact callback URLs to the client." },
     { "entity": "group", "message": "Group 'authentik Admins': not imported: is_superuser (Authentik admin rights; grant Idenplane admin access separately)." },
@@ -252,7 +252,7 @@ In a dry run, `created` means "would be created".
 | Warning | Meaning | What to do |
 |---------|---------|------------|
 | `User '<name>' was not imported: it is an Authentik service_account ...` | Service accounts, outpost accounts and Django's `AnonymousUser` are not people who sign in | For machine access, create a client with the `client_credentials` grant |
-| `e-mail address <address> already belongs to user '<name>'; imported without an e-mail address` | An e-mail address belongs to one user per realm in Idenplane; Authentik allows duplicates | Decide which account owns the address, then set it on the other user |
+| `User '<name>' was imported without an e-mail address` | Another account in the export or in the realm already owns the address | Set a distinct email address on the imported account |
 | `User attribute '<name>' was not imported for N user(s): ...` (one line per attribute and reason) | Only attributes that match a custom attribute defined in the realm, with a single value of the right type, are imported | Define the custom attributes before the import, or set values afterwards |
 | `Authentik password hasher "<name>" is not supported; imported without a password` | The hash is in a format Idenplane can't verify (see [Password Migration](#password-migration)) | The user [sets a new password](#users-without-a-password) |
 | `Authentik marks this account as having no usable password` | Django's unusable-password marker, typically on a user who only signs in through a source | Nothing, if the user signs in through an identity provider; otherwise they set a password |
@@ -422,7 +422,7 @@ curl -X PUT "http://localhost:3000/admin/realms/my-realm/identity-providers/corp
   }'
 ```
 
-Links between users and their source accounts are not imported. When a migrated user first signs in through a provider, Idenplane links the existing account only if the provider has `trustEmail` on and says the e-mail address is verified; otherwise the sign-in creates a **second** account. Turn `trustEmail` on for providers whose verified e-mail addresses you trust before users sign in through them. Sources of other types (GitHub, Google, Entra ID, ...) need to be created by hand; see [Identity Providers](/guides/authentication#identity-providers).
+Links between users and their source accounts are not imported. On first sign-in, Idenplane can link an existing account when the provider has `trustEmail` on, confirms it verified the email address, and exactly one local account has that address, ignoring case. The local email must already be verified or the account must have no sign-in credentials, in which case linking verifies the address. If sign-in is refused because the email address is in use, users can sign in to the existing account and link the provider from the [account console](../guides/account-console.mdx). Create providers of other types (GitHub, Google, Entra ID, ...) by hand. See [Identity Providers](../guides/authentication.mdx#identity-providers).
 
 ### 5. Update Applications: Issuer and Endpoints
 

@@ -107,7 +107,7 @@ describe('Authentik migration (e2e)', () => {
           username: 'ak-duplicate',
           email: 'ak-pbkdf2@example.com',
           type: 'internal',
-          groups: [],
+          groups: ['grp-eng'],
         },
         {
           pk: 5,
@@ -183,7 +183,7 @@ describe('Authentik migration (e2e)', () => {
       failed: 0,
     });
     expect(JSON.stringify(res.body.warnings)).toContain(
-      "User 'ak-duplicate': e-mail address ak-pbkdf2@example.com already belongs to user 'ak-pbkdf2'",
+      "User 'ak-duplicate' was imported without an e-mail address (duplicate email in the export (already assigned to 'ak-pbkdf2')).",
     );
     expect(await userRow('ak-pbkdf2')).toBeNull();
   });
@@ -202,7 +202,11 @@ describe('Authentik migration (e2e)', () => {
     // Empty e-mails are null, so two users without one both import.
     expect((await userRow('ak-bcrypt'))?.email).toBeNull();
     expect((await userRow('ak-no-email'))?.email).toBeNull();
-    expect((await userRow('ak-duplicate'))?.email).toBeNull();
+    const duplicate = await userRow('ak-duplicate');
+    expect(duplicate?.email).toBeNull();
+    expect(duplicate?.userGroups.map((g) => g.group.name)).toEqual([
+      'ak-engineering',
+    ]);
     expect(await userRow('ak-outpost-e2e')).toBeNull();
 
     // Group pks resolve; the sub-group keeps its parent.

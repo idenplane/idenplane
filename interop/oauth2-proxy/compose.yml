@@ -1,0 +1,30 @@
+services:
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    ports:
+      - "127.0.0.1:3004:4180"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      OAUTH2_PROXY_CLIENT_SECRET: ${INTEROP_CLIENT_SECRET:-}
+      OAUTH2_PROXY_COOKIE_SECRET: ${INTEROP_COOKIE_SECRET:-}
+    command:
+      - --http-address=0.0.0.0:4180
+      - --provider=oidc
+      - --provider-display-name=Idenplane
+      - --oidc-issuer-url=http://idenplane.localhost:3000/realms/interop
+      - --client-id=oauth2-proxy
+      - --redirect-url=http://oauth2-proxy.localhost:3004/oauth2/callback
+      - --scope=openid profile email groups
+      - --oidc-groups-claim=groups
+      - --allowed-group=interop-admins
+      - --email-domain=example.test
+      - --code-challenge-method=S256
+      - --insecure-oidc-skip-nonce=false
+      - --cookie-secure=false
+      - --cookie-refresh=30s
+      - --pass-basic-auth=false
+      - --pass-user-headers=true
+      - --upstream=http://host.docker.internal:4280
+      - --whitelist-domain=idenplane.localhost:3000
+      - --skip-auth-route=GET=^/signed-out$$

@@ -21,6 +21,8 @@ Go to `http://localhost:3000/console`. The login page offers two modes:
 
 **Second factor.** Once you have set up an authenticator app or a passkey (**Two-factor** in the header, or `/console/mfa`), the console asks for it after the password. A new install requires one for every admin: the first sign-in takes you straight to the setup page, and you save your recovery codes there. See [Admin console MFA](/security/admin-mfa).
 
+**Session renewal.** The console renews a valid session during activity after the one-hour token passes its halfway point. Sign in again after 12 hours from the original sign-in, or when an idle session expires. After signing in, the console returns to the page you were using.
+
 :::warning
 Change the initial admin password after the first sign-in, especially if it was generated and printed in the log.
 :::
@@ -65,7 +67,9 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Roles**              | Realm roles. A client's own roles are on the client's page (**Client roles**): create, rename, describe, delete and make them composite; assign them on a user's or group's page |
 | **Service Accounts**   | Machine identities for client-credentials flows                                                                                                                                  |
 | **Non-Human Identity** | Workload identities, with their own analytics view                                                                                                                               |
-| **Organizations**      | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations)                    |
+| **Organizations**      | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations.mdx)                    |
+
+On a user's profile, clear the email or either name and save to remove it. On a group's settings page, choose **None (top-level)** to remove its parent. Role names may include `#`, `?` or `/`.
 
 ### Applications
 
@@ -74,7 +78,7 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Clients**            | OAuth 2.0 clients — redirect URIs, flows, secrets                                                   |
 | **Proxy Applications** | Apps protected by forward authentication behind your proxy                                          |
 | **SAML Providers**     | SAML service providers: applications that sign in through Idenplane as their SAML identity provider |
-| **Client Scopes**      | Reusable scope definitions mapped onto clients                                                      |
+| **Client Scopes**      | Reusable scope definitions mapped onto clients. Names are read-only after creation                                                      |
 | **Authorization**      | Fine-grained authorization policies                                                                 |
 | **Custom Attributes**  | Extra user fields, and how they surface in tokens                                                   |
 | **SCIM**               | SCIM 2.0 provisioning endpoints                                                                     |
@@ -86,14 +90,16 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Identity Providers** | OpenID Connect, OAuth 2.0 and SAML 2.0 providers for social and enterprise login |
 | **User Federation**    | External user stores                                                             |
 
+To remove an optional setting, empty its field and save. This works for a client's back-channel logout URL, an LDAP search filter, optional identity provider URLs, and the display name and description fields that the form allows you to leave blank. Leaving an identity provider’s **Default Scopes** blank restores `openid email profile`.
+
 ### Sign-in behaviour
 
 | Section                    | What you manage                                      |
 | -------------------------- | ---------------------------------------------------- |
 | **Auth Flows**             | The steps a user goes through when authenticating    |
 | **Registration Settings**  | Whether self-registration is open, and on what terms |
-| **Registration Fields**    | Which fields the registration form collects          |
-| **Registration Approvals** | Queue of sign-ups awaiting an admin decision         |
+| **Registration Fields**    | Which fields the registration form collects. Field names are read-only after creation          |
+| **Registration Approvals** | Paged queue of sign-ups awaiting an admin decision         |
 | **Consent Categories**     | Consent grouping                                     |
 | **Consent Statistics**     | How users answered consent prompts                   |
 
@@ -108,6 +114,8 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Risk Policies**    | What the risk engine does about them                                  |
 | **Webhooks**         | Outbound event delivery                                               |
 | **Migration Wizard** | Import from Keycloak, Auth0, Zitadel or Authentik (super-admins only) |
+
+Use **Previous** and **Next** to move through login events, admin events and a webhook's delivery log. The event counts describe the current page. Registration Approvals shows the total pending count.
 
 ---
 
