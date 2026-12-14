@@ -1042,9 +1042,9 @@ export class KeycloakImporterService {
   /**
    * The client scopes a Keycloak client has, as its default and optional
    * client scopes, so the claims of their mappers (the groups claim) follow
-   * the client. The built-in OIDC scopes need no assignment, and a name the
-   * realm has no client scope of (Keycloak's own `roles`, `web-origins`,
-   * `acr` or `basic`) is left out.
+   * the client. The built-in scopes (`openid`, `profile`, `email`, `roles`,
+   * `offline_access`) need no assignment, and a name the realm has no client
+   * scope of (Keycloak's own `web-origins`, `acr` or `basic`) is left out.
    */
   private async importClientScopeAssignments(
     client: KeycloakClient,

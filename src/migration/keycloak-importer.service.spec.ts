@@ -1237,7 +1237,7 @@ describe('KeycloakImporterService', () => {
               clientId: 'app',
               enabled: true,
               // Keycloak's own scopes: the built-in ones need no assignment,
-              // and the realm has no `web-origins` or `roles` scope.
+              // and the realm has no `web-origins` scope.
               defaultClientScopes: [
                 'web-origins',
                 'profile',
@@ -1259,7 +1259,7 @@ describe('KeycloakImporterService', () => {
       expect(prisma.clientScope.findMany).toHaveBeenCalledWith({
         where: {
           realmId: 'realm-1',
-          name: { in: ['web-origins', 'roles', 'groups', 'custom-scope'] },
+          name: { in: ['web-origins', 'groups', 'custom-scope'] },
         },
         select: { id: true, name: true },
       });
