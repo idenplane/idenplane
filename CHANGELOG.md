@@ -93,6 +93,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **Refresh token reuse under concurrency.** When several requests presented the same refresh token at once, one of them could fail with a 500 instead of `invalid_grant`: the session it loaded had just been ended by the reuse detection of another request. It now gets `invalid_grant`, like the others.
 - **The Compose installation guide reflects the default API docs setting.** Swagger UI is off in the supplied production-mode install. The guide links to the published API reference.
 - **The development quickstart starts PostgreSQL with the development Compose file.** The command works without generating credentials for the production-mode services.
 - **Password reset through the Go SDK now works.** The server previously refused requests with HTTP 400 because the SDK sent the wrong JSON fields.
