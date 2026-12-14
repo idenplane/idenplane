@@ -80,12 +80,12 @@ GET /realms/my-realm/protocol/openid-connect/auth
 
 An unknown resource ends the request at once with `error=invalid_target` at the `redirect_uri`, before anyone signs in. The code exchange needs nothing more: the token is issued for the resources of the authorization request. The token request may also send `resource`, to choose one of them (it may narrow them, never widen them). Refreshed tokens keep the audience.
 
-A service calling the API on its own behalf uses client credentials with `resource`:
+A service calling the API on its own behalf uses client credentials with `resource`. To check service-account roles, assign the roles to the service account and request the `roles` scope.
 
 ```bash
 curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=client_credentials -d client_id=reporting -d client_secret=... \
-  -d resource=https://api.example.com -d scope=orders:read
+  -d grant_type=client_credentials -d client_id=reporting -d "client_secret=$CLIENT_SECRET" \
+  -d resource=https://api.example.com -d "scope=orders:read roles"
 ```
 
 `resource` works with every token grant (authorization code, refresh token, client credentials, password, device code). It may be repeated: the token's `aud` is then the list.

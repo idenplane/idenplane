@@ -8,22 +8,34 @@ description: Integrate Idenplane authentication into your Vue 3 application usin
 
 The Idenplane Vue SDK provides Vue 3-specific bindings for the idenplane-sdk, including an `IdenplanePlugin`, composables (`useAuth`, `useUser`, `usePermissions`), a Vue Router navigation guard (`createAuthGuard`), and an `AuthProvider` component for scoped authentication context.
 
+## Before you start
+
+[Create a realm, a public client, and a user](../first-app.mdx) with a password. Use realm `my-realm` and client ID `my-app`. Enable `authorization_code` and `refresh_token` on the client and register these exact values.
+
+| Client setting | Value |
+|---|---|
+| Redirect URI | `http://localhost:5173/callback` |
+| Web origin | `http://localhost:5173` |
+| Post-logout redirect URI | `http://localhost:5173/` |
+
+For the `/admin` route, [assign the `admin` realm role](../authorization.mdx#assigning-roles-to-users) to your test user. Request the `roles` scope for realm and client role checks. It enables the `realm_access` and `resource_access` claims in the access token.
+
 ## Installation
 
 ```bash
-npm install idenplane-vue idenplane-sdk vue
+npm create vue@latest vue-app -- --typescript
+cd vue-app
+npm install idenplane-vue idenplane-sdk vue-router
 ```
-
----
 
 ## Quick Start
 
-### 1. Create One Client and Install the Plugin
+### 1. Create one client and install the plugin
 
 Create the client in its own module, so the plugin, the router guard and your components share one instance (one session, one `init()`):
 
 ```typescript
-// auth.ts
+// src/auth.ts
 import { IdenplaneClient } from 'idenplane-vue';
 
 export const idenplane = new IdenplaneClient({
@@ -31,12 +43,14 @@ export const idenplane = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
+  postLogoutRedirectUri: 'http://localhost:5173/',
+  scopes: ['openid', 'profile', 'email', 'roles'],
   storage: 'sessionStorage',
 });
 ```
 
 ```typescript
-// main.ts
+// src/main.ts
 import { createApp } from 'vue';
 import { IdenplanePlugin } from 'idenplane-vue';
 import App from './App.vue';
@@ -49,43 +63,95 @@ app.use(router);
 app.mount('#app');
 ```
 
-Register `http://localhost:5173/callback` as a redirect URI for the Idenplane client. The quickstart uses `sessionStorage` to keep tokens across reloads in the same tab. The plugin defaults to `memory`, and the `AuthProvider` component defaults to `sessionStorage` when it creates its own client. Web Storage tokens are accessible to scripts on the app's origin.
+The quickstart uses `sessionStorage` to restore tokens on reload in the same tab. The SDK's default `memory` storage is cleared on reload. Scripts on the app's origin can read Web Storage tokens.
 
-### 2. Use Composables in Components
+Replace the scaffold's root component with:
 
 ```vue
+<!-- src/App.vue -->
+<template>
+  <RouterView />
+</template>
+```
+
+### 2. Create the route components
+
+```vue
+<!-- src/Home.vue -->
+<template>
+  <RouterLink to="/dashboard">Dashboard</RouterLink>
+  <RouterLink to="/admin">Admin</RouterLink>
+</template>
+```
+
+```vue
+<!-- src/Login.vue -->
 <script setup lang="ts">
 import { useAuth } from 'idenplane-vue';
+import { useRoute } from 'vue-router';
 
-const { isAuthenticated, user, login, logout, isLoading } = useAuth();
+const route = useRoute();
+const { login, isLoading } = useAuth();
+
+async function signIn() {
+  const next = route.query.next;
+  if (typeof next === 'string' && /^\/(admin|dashboard)([?#]|$)/.test(next)) {
+    sessionStorage.setItem('idenplane:next', next);
+  } else {
+    sessionStorage.removeItem('idenplane:next');
+  }
+  await login();
+}
 </script>
 
 <template>
-  <div v-if="isLoading">Loading...</div>
-  <div v-else-if="isAuthenticated">
-    Hello, {{ user?.name }}
-    <button @click="logout">Sign out</button>
-  </div>
-  <div v-else>
-    <button @click="login()">Sign in</button>
-  </div>
+  <p v-if="route.query.error === 'forbidden'">This page requires the admin role.</p>
+  <button :disabled="isLoading" @click="signIn">Sign in</button>
+</template>
+```
+
+```vue
+<!-- src/Dashboard.vue -->
+<script setup lang="ts">
+import { useAuth } from 'idenplane-vue';
+
+const { user, logout } = useAuth();
+</script>
+
+<template>
+  <h1>Hello, {{ user?.preferred_username }}</h1>
+  <button @click="logout">Sign out</button>
+</template>
+```
+
+```vue
+<!-- src/Admin.vue -->
+<template>
+  <h1>Admin</h1>
+  <RouterLink to="/dashboard">Dashboard</RouterLink>
 </template>
 ```
 
 ### 3. Handle the callback and protect routes
 
+Keep `/callback` and `/login` public. When `/callback` receives `?code=…&state=…`, the plugin and `useAuth()` share the SDK's code exchange. Wait until `useAuth()` finishes loading, then return to the guard's `next` path saved by the sign-in page. Keep the registered callback URI fixed.
+
 ```vue
-<!-- Callback.vue -->
+<!-- src/Callback.vue -->
 <script setup lang="ts">
 import { watchEffect } from 'vue';
-import { useRouter } from 'vue-router';
 import { useAuth } from 'idenplane-vue';
+import { useRouter } from 'vue-router';
 
 const router = useRouter();
 const { isAuthenticated, isLoading } = useAuth();
 
 watchEffect(() => {
-  if (!isLoading.value && isAuthenticated.value) void router.replace('/dashboard');
+  if (!isLoading.value && isAuthenticated.value) {
+    const next = sessionStorage.getItem('idenplane:next');
+    sessionStorage.removeItem('idenplane:next');
+    void router.replace(next ?? '/dashboard');
+  }
 });
 </script>
 
@@ -95,15 +161,16 @@ watchEffect(() => {
 </template>
 ```
 
-Keep `/callback` and `/login` public. The plugin attempts the exchange when the URL carries both `code` and `state`. If the exchange fails, it tries to restore the existing session. `useAuth()` stays loading while this work is in progress. Use the sign-in component from the previous step on `/login`.
-
-
 ```typescript
-// router/index.ts
+// src/router/index.ts
 import { createRouter, createWebHistory } from 'vue-router';
 import { createAuthGuard } from 'idenplane-vue';
 import { idenplane } from '../auth'; // the client the plugin was given
+import Admin from '../Admin.vue';
 import Callback from '../Callback.vue';
+import Dashboard from '../Dashboard.vue';
+import Home from '../Home.vue';
+import Login from '../Login.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -129,6 +196,12 @@ router.beforeEach(createAuthGuard({ loginRoute: '/login' }, idenplane));
 export default router;
 ```
 
+Start the app and open `http://localhost:5173`.
+
+```bash
+npm run dev -- --port 5173 --strictPort
+```
+
 ---
 
 ## IdenplanePlugin
@@ -143,6 +216,7 @@ The `IdenplanePlugin` is a Vue 3 plugin that provides one `IdenplaneClient` to e
 | `realm` | `string` | Yes | Realm name |
 | `clientId` | `string` | Yes | OAuth2 client ID |
 | `redirectUri` | `string` | Yes | Redirect URI after login |
+| `postLogoutRedirectUri` | `string` | No | Return URL after logout. Register it on the client. |
 | `scopes` | `string[]` | No | OAuth2 scopes (default: `['openid', 'profile', 'email']`) |
 | `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Plugin default: `memory`. The `AuthProvider` component defaults to `sessionStorage` when it creates its own client. |
 | `autoRefresh` | `boolean` | No | Enable automatic token refresh (default: `true`) |
@@ -153,11 +227,14 @@ The `IdenplanePlugin` is a Vue 3 plugin that provides one `IdenplaneClient` to e
 
 ### With Inline Config
 
+For an app without route guards, you can pass the configuration directly. Use this as `src/main.ts` and omit the `router.beforeEach` registration so there is only one client.
+
 ```typescript
-// main.ts
+// src/main.ts
 import { createApp } from 'vue';
 import { IdenplanePlugin } from 'idenplane-vue';
 import App from './App.vue';
+import router from './router';
 
 const app = createApp(App);
 
@@ -166,46 +243,20 @@ app.use(IdenplanePlugin, {
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
-  scopes: ['openid', 'profile', 'email', 'custom:scope'],
-  storage: 'localStorage',
+  postLogoutRedirectUri: 'http://localhost:5173/',
+  scopes: ['openid', 'profile', 'email', 'roles'],
+  storage: 'sessionStorage',
   autoRefresh: true,
   refreshBuffer: 30,
-  onLogin: (tokens) => {
-    console.log('Access token:', tokens.access_token);
+  onLogin: () => {
+    console.log('User signed in');
   },
   onLogout: () => {
     console.log('User signed out');
   },
 });
 
-app.mount('#app');
-```
-
-### With Pre-built Client
-
-For more control over the client configuration, or to share it with a router guard:
-
-```typescript
-// main.ts
-import { createApp } from 'vue';
-import { IdenplanePlugin } from 'idenplane-vue';
-import { IdenplaneClient } from 'idenplane-vue';
-import App from './App.vue';
-
-const authClient = new IdenplaneClient({
-  url: 'http://localhost:3000',
-  realm: 'my-realm',
-  clientId: 'my-app',
-  redirectUri: 'http://localhost:5173/callback',
-  storage: 'sessionStorage',
-  autoRefresh: true,
-  refreshBuffer: 30,
-});
-
-const app = createApp(App);
-
-app.use(IdenplanePlugin, { client: authClient });
-
+app.use(router);
 app.mount('#app');
 ```
 
@@ -213,23 +264,26 @@ app.mount('#app');
 
 ## useAuth Composable
 
-The `useAuth` composable provides access to authentication state and actions:
+The `useAuth` composable provides auth state and actions. Use it inside a component's `<script setup>`.
 
 ```typescript
+import { useAuth } from 'idenplane-vue';
+
 const {
   client,            // IdenplaneClient - the SDK client instance
-  isAuthenticated,    // boolean - whether user is authenticated
-  isLoading,          // boolean - whether auth state is loading
-  user,               // UserInfo | null - current user info
+  isAuthenticated,    // readonly ref of whether the user is authenticated
+  isLoading,          // readonly ref of whether auth state is loading
+  user,               // readonly ref of UserInfo | null
   login,              // (options?) => Promise<void> - initiate login
   logout,            // () => Promise<void> - sign out
   getToken,           // () => string | null - get current access token
 } = useAuth();
 ```
 
-### Example: Login Component
+### Example: Sign-in Button
 
 ```vue
+<!-- src/SignInButton.vue -->
 <script setup lang="ts">
 import { useAuth } from 'idenplane-vue';
 
@@ -258,25 +312,27 @@ const handleLogin = async () => {
 ### Example: Accessing the Token
 
 ```vue
+<!-- src/TokenStatus.vue -->
 <script setup lang="ts">
 import { useAuth } from 'idenplane-vue';
 
 const { getToken, isAuthenticated } = useAuth();
 
-const token = getToken();
+function checkAccessToken() {
+  const token = getToken();
+  if (token) console.log('Current access token is available');
+}
 </script>
 
 <template>
-  <div v-if="isAuthenticated" class="token-display">
-    <p>Your access token:</p>
-    <code>{{ token?.substring(0, 20) }}...</code>
-  </div>
+  <button v-if="isAuthenticated" @click="checkAccessToken">Check access token</button>
 </template>
 ```
 
 ### Example: Login with Custom Options
 
 ```vue
+<!-- src/CustomSignIn.vue -->
 <script setup lang="ts">
 import { useAuth } from 'idenplane-vue';
 
@@ -285,7 +341,7 @@ const { login } = useAuth();
 const handleLogin = async () => {
   try {
     await login({
-      scope: ['openid', 'profile', 'email', 'custom:scope'],
+      scope: ['openid', 'profile', 'email', 'roles'],
     });
   } catch (error) {
     console.error('Login failed:', error);
@@ -294,7 +350,7 @@ const handleLogin = async () => {
 </script>
 
 <template>
-  <button @click="handleLogin">Sign In with Custom Scope</button>
+  <button @click="handleLogin">Sign in with role claims</button>
 </template>
 ```
 
@@ -303,11 +359,11 @@ const handleLogin = async () => {
 `login()` takes `uiLocales` (`ui_locales`), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` (`idenplane-sdk` 2.1.0+), typed as `LoginOptions`:
 
 ```vue
+<!-- src/LocalizedSignIn.vue -->
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n';
 import { useAuth } from 'idenplane-vue';
 
-const { locale } = useI18n();
+defineProps<{ locale: string }>();
 const { login } = useAuth();
 </script>
 
@@ -322,49 +378,40 @@ const { login } = useAuth();
 
 ## useUser Composable
 
-The `useUser` composable returns the current user's information from the ID token claims:
+`useUser()` returns `{ user, isLoading, refresh }`. `user` and `isLoading` are readonly refs. `refresh()` fetches user info from the UserInfo endpoint and sets `isLoading` while the request is in progress.
 
 ```typescript
-const user = useUser();
-// Returns: ComputedRef<UserInfo | null>
-
 interface UserInfo {
-  sub: string;        // User ID
-  name?: string;      // Display name
-  email?: string;     // Email address
-  emailVerified?: boolean;
-  picture?: string;   // Avatar URL
-  roles?: string[];   // Assigned roles
-  permissions?: string[]; // Direct permissions
-  [key: string]: any; // Any custom claims
+  sub: string;
+  preferred_username?: string;
+  name?: string;
+  given_name?: string;
+  family_name?: string;
+  email?: string;
+  email_verified?: boolean;
+  [key: string]: unknown;
 }
 ```
 
 ### Example: User Profile Card
 
 ```vue
+<!-- src/ProfileCard.vue -->
 <script setup lang="ts">
 import { useUser } from 'idenplane-vue';
 
-const user = useUser();
+const { user, isLoading, refresh } = useUser();
 </script>
 
 <template>
-  <div v-if="user" class="profile-card">
-    <img
-      v-if="user.picture"
-      :src="user.picture"
-      :alt="user.name"
-      class="avatar"
-    />
-    <h2>{{ user.name || 'User' }}</h2>
+  <p v-if="isLoading">Loading...</p>
+  <div v-else-if="user">
+    <h2>{{ user.name || user.preferred_username }}</h2>
     <p>{{ user.email }}</p>
-    <span v-if="user.emailVerified">Email verified</span>
-    <span v-else>Email not verified</span>
+    <span v-if="user.email_verified">Email verified</span>
+    <button @click="refresh">Refresh profile</button>
   </div>
-  <div v-else>
-    <p>Not signed in</p>
-  </div>
+  <p v-else>Not signed in</p>
 </template>
 ```
 
@@ -372,12 +419,11 @@ const user = useUser();
 
 ## usePermissions Composable
 
-The `usePermissions` composable provides role and permission checking:
+The `usePermissions` composable checks roles in the access token. Request the `roles` scope to include `realm_access` and `resource_access`. The multi-role examples require a Vue SDK release that includes `hasAnyRole` and `hasAllRoles`. `hasRole`, `hasAnyRole` and `hasAllRoles` check realm roles. `hasPermission` checks realm roles and roles for this client.
 
 ```typescript
 const {
-  roles,           // string[] - all assigned roles
-  permissions,    // string[] - all direct permissions
+  roles,           // ComputedRef<string[]> - realm roles
   hasRole,         // (role: string) => boolean
   hasPermission,   // (permission: string) => boolean
   hasAnyRole,      // (roles: string[]) => boolean
@@ -388,10 +434,11 @@ const {
 ### Example: Role-Based UI
 
 ```vue
+<!-- src/RoleBasedUI.vue -->
 <script setup lang="ts">
 import { usePermissions } from 'idenplane-vue';
 
-const { hasRole, hasPermission, roles } = usePermissions();
+const { hasRole, hasAnyRole, hasPermission } = usePermissions();
 </script>
 
 <template>
@@ -401,7 +448,7 @@ const { hasRole, hasPermission, roles } = usePermissions();
     <!-- Admin-only section -->
     <section v-if="hasRole('admin')">
       <h2>Admin Panel</h2>
-      <a href="/admin">Go to Admin</a>
+      <RouterLink to="/admin">Go to Admin</RouterLink>
     </section>
 
     <!-- Content with multiple role check -->
@@ -427,16 +474,15 @@ const { hasRole, hasPermission, roles } = usePermissions();
 ### Example: Multi-Role Check
 
 ```vue
+<!-- src/ModerationTools.vue -->
 <script setup lang="ts">
 import { usePermissions } from 'idenplane-vue';
 
 const { hasAllRoles } = usePermissions();
-
-const canAccessModeration = hasAllRoles(['moderator', 'content-editor']);
 </script>
 
 <template>
-  <div v-if="canAccessModeration">
+  <div v-if="hasAllRoles(['moderator', 'content-editor'])">
     <h2>Moderation Tools</h2>
     <!-- Moderation UI -->
   </div>
@@ -453,7 +499,10 @@ const canAccessModeration = hasAllRoles(['moderator', 'content-editor']);
 The `createAuthGuard` function creates a Vue Router navigation guard for route protection:
 
 ```typescript
-const guard = createAuthGuard(options?, client?);
+import { createAuthGuard } from 'idenplane-vue';
+import { idenplane } from '../auth';
+
+export const guard = createAuthGuard({ loginRoute: '/login' }, idenplane);
 ```
 
 Pass the client as the second argument — the same instance you gave the plugin or `<AuthProvider :client>`. A guard registered in `router/index.ts` runs outside any component, where `inject()` cannot reach the plugin's client, so the explicit client is the reliable way to share it. (On Vue 3.3+ with vue-router 4.2+, a guard created without a client looks it up from the app when it runs.)
@@ -467,76 +516,16 @@ Routes without `requiresAuth` or `roles`, and the login route itself, are never 
 | `loginRoute` | `string` | No | Redirect path for unauthenticated users (default: `'/login'`) |
 | `roles` | `string[]` | No | Roles required on every route (except the login route); `meta.roles` overrides it per route |
 
-### Basic Usage
-
-```typescript
-// router/index.ts
-import { createRouter, createWebHistory } from 'vue-router';
-import { createAuthGuard } from 'idenplane-vue';
-import { idenplane } from '../auth';
-
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/', component: Home },
-    { path: '/login', component: Login },
-    {
-      path: '/dashboard',
-      component: Dashboard,
-      meta: { requiresAuth: true },
-    },
-  ],
-});
-
-router.beforeEach(createAuthGuard({ loginRoute: '/login' }, idenplane));
-
-export default router;
-```
-
-### Route-Level Role Protection
-
-```typescript
-// router/index.ts
-import { createRouter, createWebHistory } from 'vue-router';
-import { createAuthGuard } from 'idenplane-vue';
-import { idenplane } from '../auth';
-
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    { path: '/', component: Home },
-    { path: '/login', component: Login },
-    {
-      path: '/dashboard',
-      component: Dashboard,
-      meta: { requiresAuth: true },
-    },
-    {
-      path: '/admin',
-      component: Admin,
-      meta: { requiresAuth: true, roles: ['admin'] },
-    },
-    {
-      path: '/moderator',
-      component: Moderator,
-      meta: { requiresAuth: true, roles: ['moderator', 'content-editor'] },
-    },
-  ],
-});
-
-router.beforeEach(createAuthGuard({ loginRoute: '/login' }, idenplane));
-
-export default router;
-```
+See the quickstart's `src/router/index.ts` for both an authenticated route and an admin-only route. For a route that needs two realm roles, set `meta.roles` to both names, for example `['moderator', 'content-editor']`. The guard requires every listed role. Request the `roles` scope so the access token includes the role claims.
 
 ---
 
 ## AuthProvider Component
 
-The `AuthProvider` component provides a client to a component subtree, instead of the plugin, and starts its `init()` (discovery and session restore) in the browser. Use it when you need multiple auth configurations or isolated auth state:
+The `AuthProvider` component provides a client to a component subtree, instead of the plugin, and starts its `init()` (discovery and session restore) in the browser. Use the inline configuration below in an app without a shared route guard. With the quickstart, use the pre-built client example below.
 
 ```vue
-<!-- App.vue -->
+<!-- src/App.vue -->
 <template>
   <AuthProvider
     url="http://localhost:3000"
@@ -565,13 +554,16 @@ import { AuthProvider } from 'idenplane-vue';
 | `scopes` | `string[]` | No | OAuth2 scopes |
 | `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Component default: `sessionStorage`. When given a client, the component uses that client's storage. |
 | `auto-refresh` | `boolean` | No | Automatic token refresh (default: `true`) |
+| `ui-locales` | `string \| string[]` | No | Preferred languages for the hosted login page |
 
 *Either a `client` prop or all of `url`, `realm`, `clientId`, and `redirectUri` are required.
 
 ### With Pre-built Client
 
+To use the provider with the quickstart's router, remove the plugin registration in `src/main.ts` and keep the shared client in the guard.
+
 ```vue
-<!-- App.vue -->
+<!-- src/App.vue -->
 <template>
   <AuthProvider :client="authClient">
     <RouterView />
@@ -599,8 +591,8 @@ import { idenplane as authClient } from './auth'; // shared with the router guar
 | Export | Description |
 |--------|-------------|
 | `useAuth()` | Returns `{ client, isAuthenticated, isLoading, user, login, logout, getToken }` |
-| `useUser()` | Returns `ComputedRef<UserInfo \| null>` |
-| `usePermissions()` | Returns `{ roles, permissions, hasRole, hasPermission, hasAnyRole, hasAllRoles }` |
+| `useUser()` | Returns `{ user, isLoading, refresh }` |
+| `usePermissions()` | Returns `{ roles, hasRole, hasPermission, hasAnyRole, hasAllRoles }` |
 
 ### Navigation Guard
 
@@ -622,7 +614,8 @@ interface IdenplaneConfig {
   realm: string;
   clientId: string;
   redirectUri: string;
-  scope?: string[];
+  postLogoutRedirectUri?: string;
+  scopes?: string[];
   storage?: 'sessionStorage' | 'localStorage' | 'memory';
   autoRefresh?: boolean;
   refreshBuffer?: number;
@@ -633,13 +626,13 @@ interface IdenplaneConfig {
 
 interface UserInfo {
   sub: string;
+  preferred_username?: string;
   name?: string;
+  given_name?: string;
+  family_name?: string;
   email?: string;
-  emailVerified?: boolean;
-  picture?: string;
-  roles?: string[];
-  permissions?: string[];
-  [key: string]: any;
+  email_verified?: boolean;
+  [key: string]: unknown;
 }
 
 interface TokenResponse {
@@ -658,28 +651,18 @@ interface TokenResponse {
 
 The SDK is written in TypeScript and provides full type definitions:
 
-```typescript
-import type {
-  IdenplaneClient,
-  IdenplaneConfig,
-  TokenResponse,
-  UserInfo,
-} from 'idenplane-sdk';
+```vue
+<!-- src/UserGreeting.vue -->
+<script setup lang="ts">
+import { useAuth, useUser } from 'idenplane-vue';
 
-import {
-  useAuth,
-  useUser,
-  usePermissions,
-  AuthProvider,
-  createAuthGuard,
-} from 'idenplane-vue';
+const { isAuthenticated } = useAuth();
+const { user } = useUser();
+</script>
 
-// All composables are fully typed
-function MyComponent() {
-  const user = useUser(); // ComputedRef<UserInfo | null>
-  const { isAuthenticated } = useAuth(); // Fully typed
-  const { hasRole } = usePermissions(); // Fully typed
-}
+<template>
+  <p v-if="isAuthenticated">Hello, {{ user?.preferred_username }}</p>
+</template>
 ```
 
 ---
