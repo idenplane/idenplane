@@ -221,6 +221,12 @@ export class LoginFlowService {
     authContext: AuthContext = {},
     options: { rememberMe?: boolean } = {},
   ): Promise<void> {
+    if (user.passwordChangeRequired && authContext.amr?.includes('pwd')) {
+      const query = new URLSearchParams(oauthParams);
+      query.set('error', serverText('msgTemporaryPasswordChangeRequired'));
+      res.redirect(`/realms/${realm.name}/login?${query.toString()}`);
+      return;
+    }
     const result = await this.finishLogin(
       realm,
       user,

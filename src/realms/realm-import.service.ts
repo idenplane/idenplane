@@ -1175,6 +1175,9 @@ export class RealmImportService {
               ? {
                   passwordHash: password.hash,
                   passwordAlgorithm: password.algorithm,
+                  ...(password.changeRequired
+                    ? { passwordChangeRequired: true }
+                    : {}),
                   passwordChangedAt: password.changedAt
                     ? new Date(password.changedAt)
                     : null,

@@ -6,12 +6,17 @@ import {
 
 describe('PrimaryAuthGatesService hosted continuations', () => {
   const findUnique = jest.fn();
+  const create = jest.fn();
+  const createTokenWithHash = jest.fn();
   const gates = new PrimaryAuthGatesService(
-    {} as never,
-    {} as never,
-    { sha256: (value: string) => value } as never,
+    { isExpired: () => false } as never,
+    { createTokenWithHash } as never,
+    {
+      sha256: (value: string) => value,
+      generateSecret: () => 'change-token',
+    } as never,
     { recordLoginEvent: jest.fn() } as never,
-    { pendingAction: { findUnique } } as never,
+    { pendingAction: { findUnique, create, deleteMany: jest.fn() } } as never,
   );
   const realm = {
     id: 'realm-id',
@@ -40,6 +45,53 @@ describe('PrimaryAuthGatesService hosted continuations', () => {
     expect(url.pathname).toBe('/realms/acme/verify-email');
     expect(url.searchParams.get('required')).toBe('1');
     expect(url.searchParams.get('state')).toBe(form.state);
+  });
+
+  it('requires a temporary password to change even with password expiry disabled', async () => {
+    const flagged = {
+      ...user,
+      emailVerified: true,
+      passwordChangeRequired: true,
+    };
+    const result = await gates.evaluate(realm, flagged, req);
+
+    expect(result).toMatchObject({
+      kind: 'block',
+      redirectUrl: expect.stringContaining(
+        '/realms/acme/change-password?token=change-token',
+      ),
+    });
+    expect(createTokenWithHash).toHaveBeenCalledWith(
+      user.id,
+      'change_password',
+      300,
+      'change-token',
+    );
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        data: expect.objectContaining({ oauthParams: form }),
+      }),
+    });
+    await expect(
+      gates.evaluate(realm, flagged, { ...req, skipPasswordExpiry: true }),
+    ).resolves.toMatchObject({ kind: 'continue' });
+  });
+
+  it('refuses password sign-in if a pending change is on a directory-linked account', async () => {
+    const result = await gates.evaluate(
+      realm,
+      {
+        ...user,
+        emailVerified: true,
+        passwordChangeRequired: true,
+        federationLink: 'ldap',
+      },
+      req,
+    );
+    expect(result).toMatchObject({
+      kind: 'block',
+      redirectUrl: expect.stringContaining('/realms/acme/login?error='),
+    });
   });
 
   it('reads expired password change context in the same realm for a restart', async () => {

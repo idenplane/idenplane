@@ -104,6 +104,27 @@ describe('UsersService', () => {
   });
 
   describe('create', () => {
+    it('marks an initial password as temporary when requested', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      cryptoService.hashPassword.mockResolvedValue('hashed-temporary');
+      prisma.user.create.mockResolvedValue(mockUser);
+
+      await service.create(mockRealm, {
+        username: 'testuser',
+        password: 'Temporary123!',
+        temporary: true,
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            passwordHash: 'hashed-temporary',
+            passwordChangeRequired: true,
+          }),
+        }),
+      );
+    });
+
     it('should create a user without a password', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue(mockUser);
@@ -377,13 +398,50 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findRoleUsers', () => {
+    it('pages direct holders with the same projection and count as the user list', async () => {
+      prisma.role.findFirst.mockResolvedValue({ id: 'role-1' });
+      prisma.user.findMany.mockResolvedValue([mockUser]);
+      prisma.user.count.mockResolvedValue(3);
+
+      await expect(
+        service.findRoleUsers(mockRealm, 'viewer', 1, 1, false),
+      ).resolves.toEqual({ users: [mockUser], total: 3 });
+      const where = {
+        realmId: mockRealm.id,
+        userRoles: { some: { roleId: 'role-1' } },
+      };
+      expect(prisma.role.findFirst).toHaveBeenCalledWith({
+        where: { realmId: mockRealm.id, clientId: null, name: 'viewer' },
+        select: { id: true },
+      });
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where,
+          skip: 1,
+          take: 1,
+          select: expect.objectContaining({ username: true }),
+        }),
+      );
+      expect(prisma.user.count).toHaveBeenCalledWith({ where });
+      expect(prisma.groupRole.findMany).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for an unknown role', async () => {
+      prisma.role.findFirst.mockResolvedValue(null);
+      await expect(
+        service.findRoleUsers(mockRealm, 'missing', 0, 20, false),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
   describe('findById', () => {
     it('should return the user when found', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);
 
       const result = await service.findById(mockRealm, 'user-1');
 
-      expect(result).toEqual(mockUser);
+      expect(result).toEqual({ ...mockUser, passwordChangeRequired: false });
       expect(prisma.user.findFirst).toHaveBeenCalledWith({
         where: { id: 'user-1', realmId: 'realm-1' },
         select: expect.any(Object),
@@ -579,6 +637,18 @@ describe('UsersService', () => {
   });
 
   describe('setPassword', () => {
+    it('requires a change when an admin sets a temporary password', async () => {
+      prisma.user.findFirst.mockResolvedValue(mockUser);
+      cryptoService.hashPassword.mockResolvedValue('new-hashed-password');
+
+      await service.setPassword(mockRealm, 'user-1', 'newpassword', true);
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: expect.objectContaining({ passwordChangeRequired: true }),
+      });
+    });
+
     it('should hash and set the password for an existing user', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);
       cryptoService.hashPassword.mockResolvedValue('new-hashed-password');
@@ -592,6 +662,7 @@ describe('UsersService', () => {
         data: {
           passwordHash: 'new-hashed-password',
           passwordChangedAt: expect.any(Date),
+          passwordChangeRequired: null,
         },
       });
     });
@@ -734,6 +805,16 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
     );
   });
 
+  it('refuses to set a directory password as temporary', async () => {
+    await expect(
+      service.setPassword(realm, 'user-1', 'N3w-password', true),
+    ).rejects.toThrow(
+      'Temporary passwords are available only for local accounts',
+    );
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('changes nothing when LDAP refuses the password', async () => {
     ldapWrite.writePassword.mockRejectedValue(
       new LdapOperationError('write', 'constraint violation (LDAP result 19)'),
@@ -778,6 +859,7 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
           lastName: 'North',
         },
         'N1na-password',
+        undefined,
       );
       expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
         username: 'nina',
@@ -838,7 +920,11 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
     expect(ldapWrite.writePassword).not.toHaveBeenCalled();
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      data: { passwordHash: 'hash', passwordChangedAt: expect.any(Date) },
+      data: {
+        passwordHash: 'hash',
+        passwordChangedAt: expect.any(Date),
+        passwordChangeRequired: null,
+      },
     });
   });
 });

@@ -30,6 +30,8 @@ describe('LoginController CAPTCHA', () => {
   };
   let captcha: { verifyToken: jest.Mock };
   let prisma: {
+    $transaction: jest.Mock;
+    verificationToken: { findUnique: jest.Mock; deleteMany: jest.Mock };
     identityProvider: { findMany: jest.Mock };
     user: {
       findUnique: jest.Mock;
@@ -37,6 +39,7 @@ describe('LoginController CAPTCHA', () => {
       findFirst: jest.Mock;
       create: jest.Mock;
       updateManyAndReturn: jest.Mock;
+      updateMany: jest.Mock;
     };
   };
   let emailService: { isConfigured: jest.Mock };
@@ -104,6 +107,10 @@ describe('LoginController CAPTCHA', () => {
     };
     captcha = { verifyToken: jest.fn().mockResolvedValue(undefined) };
     prisma = {
+      $transaction: jest.fn((write: (tx: typeof prisma) => unknown) =>
+        write(prisma),
+      ),
+      verificationToken: { findUnique: jest.fn(), deleteMany: jest.fn() },
       identityProvider: { findMany: jest.fn().mockResolvedValue([]) },
       user: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -111,6 +118,7 @@ describe('LoginController CAPTCHA', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'new-user' }),
         updateManyAndReturn: jest.fn(),
+        updateMany: jest.fn(),
       },
     };
     emailService = { isConfigured: jest.fn().mockResolvedValue(false) };
@@ -154,6 +162,7 @@ describe('LoginController CAPTCHA', () => {
       prisma as any,
       {
         hashPassword: jest.fn().mockResolvedValue('hashed-new'),
+        sha256: crypto.sha256.bind(crypto),
         encrypt: crypto.encrypt.bind(crypto),
         open: crypto.open.bind(crypto),
       } as any,
@@ -172,11 +181,11 @@ describe('LoginController CAPTCHA', () => {
       csrfService as any,
       any, // loginFlow
       any, // smsOtp
-      any, // primaryAuthGates
+      { takePasswordChangeResume: jest.fn().mockResolvedValue(null) } as never,
       any, // secondFactorVerifier
       flowRuntime as any,
       captcha as any,
-      any, // passwords
+      { check: jest.fn().mockResolvedValue({ valid: true }) } as never,
       sessions as any,
       loginCaptcha as any,
       // No organization routes sign-ins by domain.
@@ -331,6 +340,53 @@ describe('LoginController CAPTCHA', () => {
   });
 
   describe('hosted retry pages', () => {
+    it('requires a different password and clears the flag when saving it', async () => {
+      const user = {
+        id: 'user-1',
+        enabled: true,
+        passwordHash: 'hashed-temporary',
+        passwordChangeRequired: true,
+      };
+      prisma.verificationToken.findUnique.mockResolvedValue({
+        id: 'record',
+        userId: user.id,
+        type: 'change_password',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      prisma.user.findUnique.mockResolvedValue(user);
+      prisma.user.updateMany.mockResolvedValue({ count: 1 });
+      const submit = (newPassword: string) =>
+        controller.handleChangePassword(
+          realm(),
+          {
+            token: 'change-token',
+            currentPassword: 'Temporary123!',
+            newPassword,
+            confirmPassword: newPassword,
+          },
+          req(),
+          res(),
+        );
+
+      await submit('Temporary123!');
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      await submit('NewPassword123!');
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: user.id,
+          passwordHash: user.passwordHash,
+          passwordChangeRequired: true,
+        }),
+        data: expect.objectContaining({
+          passwordHash: 'hashed-new',
+          passwordChangeRequired: null,
+        }),
+      });
+      expect(prisma.verificationToken.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'record' },
+      });
+    });
+
     it('marks the address verified when an emailed password reset succeeds', async () => {
       const user = {
         id: 'user-1',
@@ -358,6 +414,7 @@ describe('LoginController CAPTCHA', () => {
         data: {
           passwordHash: 'hashed-new',
           passwordChangedAt: expect.any(Date),
+          passwordChangeRequired: null,
           emailVerified: true,
         },
       });

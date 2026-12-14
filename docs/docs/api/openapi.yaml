@@ -11850,7 +11850,7 @@ paths:
             type: string
       responses:
         '200':
-          description: User details
+          description: User details including passwordChangeRequired
         '401':
           description: Unauthorized
         '404':
@@ -12245,6 +12245,62 @@ paths:
       summary: Revoke a user's consent for a single client
       tags:
         - Users
+  /api/v1/admin/realms/{realmName}/roles/{roleName}/users:
+    get:
+      operationId: RoleUsersController_findRoleUsers
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: roleName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+            type: integer
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000.
+          schema:
+            minimum: 1
+            maximum: 1000
+            default: 20
+            type: integer
+        - name: effective
+          required: false
+          in: query
+          description: Include roles inherited through groups and composite roles.
+          schema:
+            enum:
+              - 'true'
+              - 'false'
+            type: string
+      responses:
+        '200':
+          description: List of users and total count
+        '400':
+          description: Invalid effective, first or max
+        '401':
+          description: Unauthorized
+        '404':
+          description: Realm role not found
+      security:
+        - admin-api-key: []
+      summary: List users who hold a realm role
+      tags:
+        - Roles
   /realms/{realmName}/clients-registrations/openid-connect:
     post:
       description: 'Needs an initial access token (`Authorization: Bearer`) unless the realm allows open registration. The realm’s registration policy limits the grant types, redirect URI hosts, scopes and token endpoint auth methods. The response carries the client secret (secret methods) and a registration access token, both shown only once.'
@@ -14628,7 +14684,7 @@ paths:
             default: 100
       responses:
         '200':
-          description: List of admin events
+          description: List of admin events including actorName
         '400':
           description: Invalid first or max
         '401':
@@ -14661,6 +14717,7 @@ paths:
         - Events
   /api/v1/admin/realms/{realmName}/events/admin/export:
     get:
+      description: Includes actorName alongside the recorded adminUserId.
       operationId: EventsController_exportAdminEvents
       parameters:
         - name: realmName
@@ -21922,6 +21979,10 @@ components:
           default: false
         password:
           type: string
+        temporary:
+          type: boolean
+          default: false
+          description: Require a new password at the next password sign-in
         locale:
           type: string
           example: ar
@@ -21983,7 +22044,8 @@ components:
           minLength: 8
         temporary:
           type: boolean
-          description: If true, the user must change the password on next login
+          default: false
+          description: Require a new password at the next password sign-in
       required:
         - password
     CreateInitialAccessTokenDto:

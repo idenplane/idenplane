@@ -164,6 +164,7 @@ export class UsersService {
             lastName: dto.lastName,
           },
           dto.password,
+          dto.temporary,
         )) ?? null;
     } catch (err) {
       throw ldapWriteFailed(err);
@@ -190,6 +191,8 @@ export class UsersService {
               locale: dto.locale || undefined,
               passwordHash,
               passwordChangedAt: passwordHash ? new Date() : undefined,
+              passwordChangeRequired:
+                dto.password && dto.temporary ? true : undefined,
               ...(entry
                 ? {
                     federationLink: entry.federationId,
@@ -349,6 +352,32 @@ export class UsersService {
       ...(searchFilter ?? {}),
     };
 
+    return this.listUsers(where, skip, take);
+  }
+
+  async findRoleUsers(
+    realm: Realm,
+    roleName: string,
+    skip: number,
+    take: number,
+    effective: boolean,
+  ) {
+    const holders = await this.roleHolderFilter(
+      realm,
+      roleName,
+      undefined,
+      effective,
+    );
+    if (!holders)
+      throw new NotFoundException(`Realm role '${roleName}' not found`);
+    return this.listUsers({ realmId: realm.id, ...holders }, skip, take);
+  }
+
+  private async listUsers(
+    where: Prisma.UserWhereInput,
+    skip: number,
+    take: number,
+  ) {
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
@@ -372,6 +401,7 @@ export class UsersService {
     realm: Realm,
     roleName: string,
     roleClient: string | undefined,
+    effective = true,
   ): Promise<Prisma.UserWhereInput | null> {
     let clientDbId: string | null = null;
     if (roleClient) {
@@ -392,6 +422,7 @@ export class UsersService {
       select: { id: true },
     });
     if (!role) return null;
+    if (!effective) return { userRoles: { some: { roleId: role.id } } };
 
     // Every role that grants it, then every group that has one of those
     // roles, and those groups' descendants (members inherit them).
@@ -427,12 +458,15 @@ export class UsersService {
   async findById(realm: Realm, userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, realmId: realm.id },
-      select: USER_SELECT,
+      select: { ...USER_SELECT, passwordChangeRequired: true },
     });
     if (!user) {
       throw new NotFoundException(`User not found`);
     }
-    return user;
+    return {
+      ...user,
+      passwordChangeRequired: user.passwordChangeRequired === true,
+    };
   }
 
   async update(realm: Realm, userId: string, dto: UpdateUserDto) {
@@ -537,8 +571,13 @@ export class UsersService {
     await this.prisma.user.delete({ where: { id: userId } });
   }
 
-  async setPassword(realm: Realm, userId: string, password: string) {
-    await this.findById(realm, userId);
+  async setPassword(
+    realm: Realm,
+    userId: string,
+    password: string,
+    temporary = false,
+  ) {
+    const user = await this.findById(realm, userId);
     // The hash being replaced, for the password history.
     const previous = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -558,11 +597,22 @@ export class UsersService {
     // only place it is checked), never stored here. If LDAP refuses it,
     // nothing changes.
     const ref = this.ldapWrite ? await this.federationRef(userId) : null;
+    if (ref && temporary) {
+      throw new BadRequestException(
+        'Temporary passwords are available only for local accounts',
+      );
+    }
     if (ref && (await this.ldapWrite!.writableProvider(ref))) {
       try {
         await this.ldapWrite!.writePassword(ref, password);
       } catch (err) {
         throw ldapWriteFailed(err);
+      }
+      if (user.passwordChangeRequired) {
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: { passwordChangeRequired: null },
+        });
       }
       await this.sessions.revokeAllUserSessions(realm, userId);
       await this.bruteForceService.resetFailures(realm.id, userId);
@@ -587,7 +637,11 @@ export class UsersService {
     const passwordHash = await this.crypto.hashPassword(password);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash, passwordChangedAt: new Date() },
+      data: {
+        passwordHash,
+        passwordChangedAt: new Date(),
+        passwordChangeRequired: temporary || null,
+      },
     });
 
     // An admin setting the password is a credential reset: whoever signed in

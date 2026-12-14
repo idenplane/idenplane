@@ -3,7 +3,12 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import * as OTPAuth from 'otpauth';
 import * as argon2 from 'argon2';
-import { createTestApp, type SeededRealm, type TestContext } from './setup';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type SeededRealm,
+  type TestContext,
+} from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import { MfaService } from '../src/mfa/mfa.service.js';
 import { SmsOtpService } from '../src/sms/sms-otp.service.js';
@@ -470,6 +475,111 @@ describe('Login parity (e2e)', () => {
     expect(page.text).toContain('Send the email again');
     expect(page.text).toContain('state&#x3D;xyz');
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+  });
+
+  it('requires a temporary password change before issuing an authorization code', async () => {
+    const user = await createUser('temporary-password-user');
+    const url = `/admin/realms/${REALM}/users/${user.id}`;
+    const admin = request(app.getHttpServer());
+    await admin
+      .put(`${url}/reset-password`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ password: PASSWORD, temporary: true })
+      .expect(204);
+    const detail = () =>
+      admin.get(url).set('x-admin-api-key', TEST_ADMIN_API_KEY).expect(200);
+    expect((await detail()).body.passwordChangeRequired).toBe(true);
+
+    const browser = new Browser(app);
+    const signInResponse = await signIn(browser, { username: user.username });
+    expect(signInResponse.status).toBe(302);
+    const location = signInResponse.headers.location as string;
+    const changeUrl = new URL(location, 'http://x');
+    expect(changeUrl.pathname).toBe(`/realms/${REALM}/change-password`);
+    expect(changeUrl.searchParams.get('code')).toBeNull();
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    expect(
+      await ctx.prisma.authorizationCode.count({ where: { userId: user.id } }),
+    ).toBe(0);
+
+    const page = await browser.get(location);
+    expect(page.text).toContain(
+      'Change your temporary password to finish signing in.',
+    );
+    const submit = (newPassword: string) =>
+      browser.post(changeUrl.pathname, {
+        token: changeUrl.searchParams.get('token') as string,
+        currentPassword: PASSWORD,
+        newPassword,
+        confirmPassword: newPassword,
+        _csrf: csrfFrom(page.text),
+      });
+    expect(
+      new URL((await submit(PASSWORD)).headers.location as string, 'http://x')
+        .pathname,
+    ).toBe(changeUrl.pathname);
+    expect((await detail()).body.passwordChangeRequired).toBe(true);
+
+    const code = codeFrom(await submit(NEW_PASSWORD));
+    expect((await idTokenClaims(code)).sub).toBe(user.id);
+    expect((await detail()).body.passwordChangeRequired).toBe(false);
+  });
+
+  it('attributes failed sign-ins without changing the browser response', async () => {
+    const username = 'failed-sign-in-user';
+    const user = await createUser(username);
+    const wrongPassword = 'WrongPassword123!';
+    const identifiers = [`${username}@example.com`, 'missing-sign-in-user'];
+    await setRealm({ eventsEnabled: true });
+    try {
+      const responses = [];
+      for (const identifier of identifiers) {
+        responses.push(
+          loginError(
+            await signIn(new Browser(app), {
+              username: identifier,
+              form: { password: wrongPassword },
+            }),
+          ).get('error'),
+        );
+      }
+      expect(responses).toEqual(['Invalid credentials', 'Invalid credentials']);
+
+      const deadline = Date.now() + 3000;
+      const readEvents = async () => {
+        const res = await request(app.getHttpServer())
+          .get(`/admin/realms/${REALM}/events?type=LOGIN_ERROR`)
+          .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+          .expect(200);
+        return (
+          res.body as Array<{
+            details: { username?: string } | null;
+            userId: string | null;
+          }>
+        ).filter((event) =>
+          identifiers.includes(event.details?.username ?? ''),
+        );
+      };
+      let events = await readEvents();
+      while (events.length < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        events = await readEvents();
+      }
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            userId: user.id,
+            details: { username: identifiers[0] },
+          }),
+          expect.objectContaining({
+            userId: null,
+            details: { username: identifiers[1] },
+          }),
+        ]),
+      );
+    } finally {
+      await setRealm({ eventsEnabled: seeded.realm.eventsEnabled });
+    }
   });
 
   it('sends an expired password to change-password, without a session', async () => {

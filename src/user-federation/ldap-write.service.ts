@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -232,9 +233,15 @@ export class LdapWriteService {
     realmId: string,
     user: NewLdapUser,
     password?: string,
+    temporary = false,
   ): Promise<CreatedLdapEntry | null> {
     const federation = await this.registrationProvider(realmId);
     if (!federation) return null;
+    if (password && temporary) {
+      throw new BadRequestException(
+        'Temporary passwords are available only for local accounts',
+      );
+    }
     const client = createLdapClient(this.crypto, federation);
     if (await client.findUser({ username: user.username })) {
       throw new LdapOperationError(

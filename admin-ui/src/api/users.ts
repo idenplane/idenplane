@@ -83,10 +83,11 @@ export async function resetPassword(
   realmName: string,
   id: string,
   password: string,
+  temporary = false,
 ): Promise<void> {
   await apiClient.put(
     `/realms/${encodeURIComponent(realmName)}/users/${id}/reset-password`,
-    { password },
+    { password, temporary },
   );
 }
 

@@ -160,6 +160,69 @@ describe('Scoped admin API keys (e2e)', () => {
     });
   });
 
+  it('resolves actor names on admin event reads for scoped and server keys', async () => {
+    const realm = await ctx.prisma.realm.update({
+      where: { name: REALM_A },
+      data: { adminEventsEnabled: true },
+    });
+    try {
+      const key = await createKey({
+        name: `${PREFIX}event-actor`,
+        permissions: ['users:write'],
+        realms: [REALM_A],
+      });
+      const base = `/admin/realms/${REALM_A}`;
+      const ids = [`api-key:${key.id}`, 'api-key:admin'];
+      const usernames = [`${PREFIX}actor-scoped`, `${PREFIX}actor-root`];
+      await as(key.key)
+        .post(`${base}/users`, { username: usernames[0] })
+        .expect(201);
+      await root()
+        .post(`${base}/users`, { username: usernames[1] })
+        .expect(201);
+
+      const read = async (path: string) => {
+        const res = await root().get(path).expect(200);
+        return (
+          res.body as Array<{ representation?: { username?: string } }>
+        ).filter((e) => usernames.includes(e.representation?.username ?? ''));
+      };
+      const list = `${base}/admin-events?operationType=CREATE&resourceType=USER`;
+      const deadline = Date.now() + 3000;
+      let events = await read(list);
+      while (events.length < 2 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        events = await read(list);
+      }
+      const expected = [
+        expect.objectContaining({
+          adminUserId: ids[0],
+          actorName: `${PREFIX}event-actor`,
+        }),
+        expect.objectContaining({
+          adminUserId: ids[1],
+          actorName: 'ADMIN_API_KEY',
+        }),
+      ];
+      expect(events).toEqual(expect.arrayContaining(expected));
+      expect(await read(`${base}/events/admin/export?format=json`)).toEqual(
+        expect.arrayContaining(expected),
+      );
+
+      await ctx.prisma.adminApiKey.delete({ where: { id: key.id } });
+      expect(await read(list)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ adminUserId: ids[0], actorName: null }),
+        ]),
+      );
+    } finally {
+      await ctx.prisma.realm.update({
+        where: { id: realm.id },
+        data: { adminEventsEnabled: false },
+      });
+    }
+  });
+
   describe('enforcement by permission and realm', () => {
     it('reads its realm with a read permission, nothing else', async () => {
       const k = as(readerA.key);

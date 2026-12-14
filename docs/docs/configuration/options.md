@@ -374,7 +374,7 @@ POST  /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock # lift a block 
 | `loginEventRetentionDays` | integer | `30` | Days sign-in events are kept |
 | `adminEventRetentionDays` | integer | `90` | Days admin events are kept. Retention deletes the oldest part of the [hash chain](../guides/audit-trail.mdx) and keeps its last hash, so the rest still verifies |
 
-Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `REFRESH_TOKEN`, `CODE_TO_TOKEN`, `CLIENT_LOGIN` and the MFA events. Each can also go to a [webhook](../guides/webhooks.mdx).
+Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `REFRESH_TOKEN`, `CODE_TO_TOKEN`, `CLIENT_LOGIN` and the MFA events. Each can also go to a [webhook](../guides/webhooks.mdx). Failed sign-ins record the submitted username or email in `details.username`, trimmed to 255 characters, and set `userId` when the identifier resolves in the realm.
 
 ### API Endpoints
 
@@ -386,7 +386,7 @@ GET /admin/realms/{realm}/admin-events/verify
 GET /admin/realms/{realm}/events/admin/export
 ```
 
-Admin events are tamper-evident since 0.23.0: each is chained to the one before it by a SHA-256 hash, and `GET .../admin-events/verify` reports the first event that was changed, deleted or reordered. See [Audit trail](../guides/audit-trail.mdx).
+Admin event lists and exports include `actorName` alongside `adminUserId`. Admin events are tamper-evident since 0.23.0: each is chained to the one before it by a SHA-256 hash, and `GET .../admin-events/verify` reports the first event that was changed, deleted or reordered. See [Audit trail](../guides/audit-trail.mdx).
 
 ---
 

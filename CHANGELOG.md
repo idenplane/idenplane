@@ -82,6 +82,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Changed
 
+- Failed sign-in events show the submitted username or email and identify the account when it can be resolved.
 - **Helm validates `env` on upgrade.** Unknown keys previously ignored under `env` now fail `helm upgrade`. Move settings outside the chart's named `env` values to `extraEnv`.
 - **Helm defaults to an HTTPS public URL.** Helm and the server warn when browser sign-in needs TLS.
 - **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
@@ -93,6 +94,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Added
 
+- Set a temporary password to require a new password before the user's next password sign-in can finish.
+- List users who hold a realm role, with an option to include users who inherit it through groups or composite roles.
+- Admin event lists and exports show the name of the admin account or API key that made the change.
 - **The Vue SDK can check several realm roles at once.** `usePermissions()` exposes `hasAnyRole()` and `hasAllRoles()`.
 
 ### Fixed

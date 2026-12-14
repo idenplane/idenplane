@@ -205,6 +205,18 @@ describe('LdapWriteService', () => {
       expect(client.addEntry).not.toHaveBeenCalled();
     });
 
+    it('refuses a temporary password before creating a directory entry', async () => {
+      prisma.userFederation.findFirst.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true }),
+      );
+      await expect(
+        service.createEntry('realm-1', newUser, 'pw', true),
+      ).rejects.toThrow(
+        'Temporary passwords are available only for local accounts',
+      );
+      expect(client.addEntry).not.toHaveBeenCalled();
+    });
+
     it('adds the entry with the mapped attributes, sets the password, links its UUID', async () => {
       prisma.userFederation.findFirst.mockResolvedValue(
         federation('WRITABLE', { syncRegistrations: true }),

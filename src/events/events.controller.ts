@@ -127,7 +127,10 @@ export class EventsController {
   @Get('admin-events')
   @ApiOperation({ summary: 'Query admin events' })
   @ApiPagination(EVENTS_PAGE)
-  @ApiResponse({ status: 200, description: 'List of admin events' })
+  @ApiResponse({
+    status: 200,
+    description: 'List of admin events including actorName',
+  })
   @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   getAdminEvents(
@@ -165,7 +168,10 @@ export class EventsController {
   }
 
   @Get('events/admin/export')
-  @ApiOperation({ summary: 'Export admin events as JSON or CSV' })
+  @ApiOperation({
+    summary: 'Export admin events as JSON or CSV',
+    description: 'Includes actorName alongside the recorded adminUserId.',
+  })
   @ApiResponse({ status: 200, description: 'Admin events export file' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async exportAdminEvents(

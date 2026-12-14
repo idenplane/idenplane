@@ -62,6 +62,14 @@ export class CreateUserDto {
   password?: string;
 
   @ApiPropertyOptional({
+    default: false,
+    description: 'Require a new password at the next password sign-in',
+  })
+  @IsOptional()
+  @IsBoolean()
+  temporary?: boolean;
+
+  @ApiPropertyOptional({
     example: 'ar',
     enum: [...SUPPORTED_LOCALES, ''],
     description:

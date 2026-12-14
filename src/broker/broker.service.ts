@@ -1590,6 +1590,7 @@ export class BrokerService {
         realmId: idp.realmId,
         userId: user.id,
         type: LoginEventType.LOGIN_ERROR,
+        username: external.preferredUsername || external.email || external.sub,
         error: FEDERATED_LINK_CONFLICT,
         details: {
           identityProvider: idp.alias,

@@ -8,6 +8,8 @@ description: How Idenplane hash-chains admin events per realm, verifies the chai
 
 Since 0.23.0 every admin event (what the admin API, SCIM, impersonation and the server's own scheduled jobs record) is part of a hash chain per realm. Changing, deleting, inserting or reordering a recorded event afterwards shows up when the chain is verified.
 
+Admin event lists and JSON and CSV exports include `actorName` alongside `adminUserId`. It shows the current name of a scoped API key, `ADMIN_API_KEY` for the server-wide key, or the current username of the admin account. A deleted or unresolved actor appears as `null` in JSON and as an empty field in CSV. The event chain records the original ID.
+
 ## How the chain works
 
 Each admin event of a realm has a position, `seq` (1, 2, 3, ...), and two hashes:

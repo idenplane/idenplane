@@ -267,6 +267,19 @@ describe('AdminAuthService', () => {
       );
     });
 
+    it('refuses to issue an admin token with a temporary password', async () => {
+      prisma.realm.findUnique.mockResolvedValue(masterRealm);
+      prisma.user.findUnique.mockResolvedValue({
+        ...adminUser,
+        passwordChangeRequired: true,
+      });
+      crypto.verifyPassword.mockResolvedValue(true);
+      await expect(
+        service.login('admin', 'password', '127.0.0.1'),
+      ).rejects.toThrow('Change your temporary password');
+      expect(prisma.userRole.findMany).not.toHaveBeenCalled();
+    });
+
     it('should throw if master realm does not exist', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);
 
