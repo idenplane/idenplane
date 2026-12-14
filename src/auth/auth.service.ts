@@ -986,8 +986,12 @@ export class AuthService {
       graceMs > 0 &&
       rotatedAt !== undefined &&
       now.getTime() - rotatedAt < graceMs;
+    // findUnique loads the session with a second query, so a concurrent
+    // reuse that ends the session in between leaves the token without one,
+    // although the relation is required: that token is spent.
     if (
       !storedToken ||
+      !storedToken.session ||
       storedToken.session.user.realmId !== realm.id ||
       (storedToken.revoked && !withinGrace) ||
       (!storedToken.revoked && storedToken.expiresAt < now) ||
@@ -995,7 +999,7 @@ export class AuthService {
     ) {
       if (
         storedToken?.revoked &&
-        storedToken.session.user.realmId === realm.id
+        storedToken.session?.user.realmId === realm.id
       ) {
         await this.endSessionOnRefreshTokenReuse(realm, storedToken.sessionId);
       }

@@ -1671,6 +1671,27 @@ describe('AuthService', () => {
       expect(backchannel.notifySessionsEnded).not.toHaveBeenCalled();
     });
 
+    it('returns invalid_grant when a concurrent reuse ended the session between the two lookups', async () => {
+      setupValidClient();
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        ...storedRefreshToken,
+        revoked: true,
+        session: null,
+      });
+
+      await expectOAuthError(
+        service.handleTokenRequest(realm, {
+          grant_type: 'refresh_token',
+          refresh_token: 'orig-opaque-rt',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+        }),
+        'invalid_grant',
+        400,
+      );
+      expect(deletedSessions()).toEqual([]);
+    });
+
     it('refuses an in-flight retry when explicit revocation closes the window before issuance', async () => {
       process.env[graceKey] = '10';
       setupValidClient();
