@@ -1,11 +1,11 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
-import { adminApi, adminRealm, apps, discover, discoveryUrl, groupName, issuer, realm, tokenLifetime, user } from './apps.mjs';
+import { adminApi, adminRealm, apps, discover, discoveryUrl, groupMapper, groupName, issuer, oidcApps, realm, tokenLifetime, user } from './apps.mjs';
+import { composeFor, root } from './compose.cjs';
 
-const root = new URL('../', import.meta.url);
 const logs = new URL('./.logs/', import.meta.url);
 
 async function seed(admin) {
@@ -14,20 +14,10 @@ async function seed(admin) {
   const group = await admin.admin('POST', `${adminRealm}/groups`, { name: groupName });
   await admin.admin('PUT', `${adminRealm}/users/${visitor.id}/groups/${group.id}`);
   const scope = await admin.admin('POST', `${adminRealm}/client-scopes`, { name: 'groups' });
-  await admin.admin('POST', `${adminRealm}/client-scopes/${scope.id}/protocol-mappers`, {
-    name: 'groups',
-    mapperType: 'oidc-group-membership-mapper',
-    config: {
-      'claim.name': 'groups',
-      'full.path': 'false',
-      'id.token.claim': 'true',
-      'userinfo.token.claim': 'true',
-      'access.token.claim': 'false',
-    },
-  });
+  await admin.admin('POST', `${adminRealm}/client-scopes/${scope.id}/protocol-mappers`, groupMapper);
 
   const secrets = new Map();
-  for (const app of Object.values(apps)) {
+  for (const app of Object.values(oidcApps)) {
     const client = await admin.admin('POST', `${adminRealm}/clients`, {
       clientId: app.name,
       clientType: 'CONFIDENTIAL',
@@ -74,11 +64,8 @@ function startHostApp(app, command, args, env) {
   return { child, exited };
 }
 
-async function main(name, runTests) {
-  if (!Object.hasOwn(apps, name)) throw new Error(`Choose one app: ${Object.keys(apps).join(', ')}`);
-  const app = apps[name];
-  const admin = adminApi(new URL('.env', root));
-  await admin.waitReady();
+async function prepareOidcApp({ app, admin }) {
+  const { name } = app;
   const secrets = await seed(admin);
   const metadata = await discover();
   const logout = new URL(metadata.end_session_endpoint);
@@ -96,54 +83,63 @@ async function main(name, runTests) {
     INTEROP_JWKS_URL: metadata.jwks_uri,
     INTEROP_COOKIE_SECRET: randomBytes(32).toString('base64url'),
   };
-  function compose(...args) {
-    const result = spawnSync('docker', [
-      'compose', '--env-file', '.env.example', '--env-file', '.env',
-      '-f', 'docker-compose.yml', '-f', 'walkthrough/compose.mail.yml',
-      '-f', 'interop/compose.yml', '-f', `interop/${name}/compose.yml`,
-      ...args,
-    ], { cwd: root, env, stdio: 'inherit' });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`Compose ${args[0]} failed for ${name} (${result.signal ?? result.status})`);
+  const { run, up } = composeFor(name, env);
+  if (name === 'spring') {
+    return { host: ['java', ['-jar', 'interop/spring/target/interop-spring.jar'], env, `${app.origin}/login`] };
   }
+  const host = name === 'oauth2-proxy'
+    ? [process.execPath, ['interop/oauth2-proxy/upstream.mjs'], env, 'http://127.0.0.1:4280/signed-out']
+    : undefined;
+  return {
+    host,
+    async afterHostStart() {
+      up();
+      if (name === 'gitea') {
+        await waitForHttp(`${app.origin}/api/healthz`);
+        run(['exec', '-T', '--user', 'git', name, 'gitea', '--config', '/data/gitea/conf/app.ini',
+          'admin', 'auth', 'add-oauth', '--name', 'Idenplane', '--provider', 'openidConnect',
+          '--key', name, '--secret', secrets.get(name), '--auto-discover-url', discoveryUrl, '--scopes', 'profile,email']);
+        run(['restart', name]);
+        await waitForHttp(`${app.origin}/user/login`, async (response) =>
+          response.ok && (await response.text()).includes('/user/oauth2/Idenplane'));
+      } else if (name === 'nextcloud') {
+        await waitForHttp(`${app.origin}/status.php`, async (response) =>
+          response.ok && (await response.json()).installed === true);
+        run(['exec', '-T', '--user', 'www-data', '--env', 'INTEROP_CLIENT_SECRET', name,
+          'sh', '/interop-configure.sh', discoveryUrl, app.signedOut]);
+        // occ runs in its own PHP process: Apache's APCu cache still has the app list
+        // from before user_oidc was enabled, so the login page shows no Idenplane button.
+        run(['restart', name]);
+        await waitForHttp(`${app.origin}/index.php/login`, async (response) =>
+          response.ok && alternativeLogins(await response.text()).length > 0);
+      } else {
+        await waitForHttp(app.origin + (name === 'grafana' ? '/api/health' : '/ready'));
+      }
+    },
+  };
+}
+
+async function main(name, runTests) {
+  if (!Object.hasOwn(apps, name)) throw new Error(`Choose one app: ${Object.keys(apps).join(', ')}`);
+  const app = apps[name];
+  const admin = adminApi(new URL('.env', root));
+  await admin.waitReady();
+  const prepare = Object.hasOwn(oidcApps, name) ? prepareOidcApp : (await import(`./${name}/setup.mjs`)).prepare;
+  const { host: listener, afterHostStart } = await prepare({
+    app, admin, compose: composeFor(name), waitForHttp,
+  }) ?? {};
   let host;
   const stopHost = () => host?.child.kill();
 
   process.on('SIGTERM', stopHost);
   process.on('SIGINT', stopHost);
   try {
-    if (name === 'spring') {
-      host = startHostApp(name, 'java', ['-jar', 'interop/spring/target/interop-spring.jar'], env);
-      await waitForHttp(`${app.origin}/login`, undefined, () => host.child.exitCode !== null || host.child.pid === undefined);
-    } else {
-      if (name === 'oauth2-proxy') {
-        host = startHostApp(name, process.execPath, ['interop/oauth2-proxy/upstream.mjs'], env);
-        await waitForHttp('http://127.0.0.1:4280/signed-out', undefined, () => host.child.exitCode !== null || host.child.pid === undefined);
-      }
-      compose('up', '-d', '--no-deps', name);
-      if (name === 'gitea') {
-        await waitForHttp(`${app.origin}/api/healthz`);
-        compose('exec', '-T', '--user', 'git', name, 'gitea', '--config', '/data/gitea/conf/app.ini',
-          'admin', 'auth', 'add-oauth', '--name', 'Idenplane', '--provider', 'openidConnect',
-          '--key', name, '--secret', secrets.get(name), '--auto-discover-url', discoveryUrl, '--scopes', 'profile,email');
-        compose('restart', name);
-        await waitForHttp(`${app.origin}/user/login`, async (response) =>
-          response.ok && (await response.text()).includes('/user/oauth2/Idenplane'));
-      } else if (name === 'nextcloud') {
-        await waitForHttp(`${app.origin}/status.php`, async (response) =>
-          response.ok && (await response.json()).installed === true);
-        compose('exec', '-T', '--user', 'www-data', '--env', 'INTEROP_CLIENT_SECRET', name,
-          'sh', '/interop-configure.sh', discoveryUrl, app.signedOut);
-        // occ runs in its own PHP process: Apache's APCu cache still has the app list
-        // from before user_oidc was enabled, so the login page shows no Idenplane button.
-        compose('restart', name);
-        await waitForHttp(`${app.origin}/index.php/login`, async (response) =>
-          response.ok && alternativeLogins(await response.text()).length > 0);
-      } else {
-        const path = name === 'grafana' ? '/api/health' : '/ready';
-        await waitForHttp(app.origin + path);
-      }
+    if (listener) {
+      const [command, args, env, ready] = listener;
+      host = startHostApp(name, command, args, env);
+      await waitForHttp(ready, undefined, () => host.child.exitCode !== null || host.child.pid === undefined);
     }
+    await afterHostStart?.();
 
     console.log(`${name} is ready at ${app.origin}`);
     if (runTests) {

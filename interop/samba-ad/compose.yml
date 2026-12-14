@@ -1,0 +1,20 @@
+services:
+  app:
+    environment:
+      NODE_EXTRA_CA_CERTS: /tmp/interop-samba-ca.pem
+  samba-ad:
+    image: diegogslomp/samba-ad-dc:4.25.3@sha256:af99568a3e65a2c5cb709d7c0cbfa456c06e4ff48015ab31572879bf42151224
+    platform: linux/amd64
+    user: "0"
+    hostname: dc
+    domainname: interop.test
+    entrypoint: ["/bin/sh", "/interop-provision.sh"]
+    command: []
+    environment:
+      INTEROP_AD_ADMIN: Directory-dummy-42!
+    networks:
+      default:
+        aliases:
+          - dc.interop.test
+    volumes:
+      - ./interop/samba-ad/provision.sh:/interop-provision.sh:ro

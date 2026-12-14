@@ -1,0 +1,11 @@
+services:
+  saml:
+    image: cirrusid/simplesamlphp:v2.5.3.1.20261023T014150@sha256:ae33d1faa5ce1ca0171ffb30916261bdb90bc4e734154db254c9735de8696240
+    entrypoint: ["/bin/sh", "/interop/serve.sh"]
+    command: []
+    environment:
+      SIMPLESAMLPHP_CONFIG_DIR: /interop
+    ports:
+      - "127.0.0.1:3007:8080"
+    volumes:
+      - ./interop/saml:/interop:ro

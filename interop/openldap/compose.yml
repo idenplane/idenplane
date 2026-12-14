@@ -1,0 +1,8 @@
+services:
+  openldap:
+    image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
+    environment:
+      LDAP_ORGANISATION: Interop
+      LDAP_DOMAIN: interop.test
+      LDAP_ADMIN_PASSWORD: Directory-dummy-42!
+      LDAP_TLS: "false"
