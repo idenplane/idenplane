@@ -1209,6 +1209,7 @@ describe('KeycloakImporterService', () => {
       prisma.realm.create.mockResolvedValue({ id: 'realm-1' });
       prisma.role.findFirst.mockResolvedValue(null);
       prisma.group.findFirst.mockResolvedValue(null);
+      prisma.group.create.mockResolvedValue({ id: 'group-1' });
       prisma.clientScope.findFirst.mockResolvedValue(null);
       prisma.clientScope.create.mockResolvedValue({ id: 'scope-1' });
       prisma.clientScope.findMany = jest.fn().mockResolvedValue([
@@ -1224,7 +1225,7 @@ describe('KeycloakImporterService', () => {
       prisma.identityProvider.findFirst.mockResolvedValue(null);
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
 
-      await service.importRealm(
+      const report = await service.importRealm(
         {
           ...mockKeycloakExport,
           clientScopes: [
@@ -1254,6 +1255,7 @@ describe('KeycloakImporterService', () => {
         {},
       );
 
+      expect(report.errors).toEqual([]);
       expect(prisma.clientScope.findMany).toHaveBeenCalledWith({
         where: {
           realmId: 'realm-1',
