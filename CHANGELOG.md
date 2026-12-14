@@ -93,6 +93,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **Java applications get an answer over plain HTTP.** The JDK HTTP client, which Spring Boot 4 uses by default, offers an HTTP/2 upgrade (`Upgrade: h2c`) on every request to an `http://` URL. Idenplane closed those connections without a response, so a Java application calling the token, UserInfo or JWKS endpoint over plain HTTP (an internal Docker or Kubernetes address, for example) failed with an I/O error. Only WebSocket upgrades are handled as upgrades now; any other request is answered in HTTP/1.1. Found by the new Spring Security interop test.
 - **Refresh token reuse under concurrency.** When several requests presented the same refresh token at once, one of them could fail with a 500 instead of `invalid_grant`: the session it loaded had just been ended by the reuse detection of another request. It now gets `invalid_grant`, like the others.
 - **The Compose installation guide reflects the default API docs setting.** Swagger UI is off in the supplied production-mode install. The guide links to the published API reference.
 - **The development quickstart starts PostgreSQL with the development Compose file.** The command works without generating credentials for the production-mode services.
