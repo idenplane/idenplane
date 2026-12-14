@@ -4,7 +4,7 @@ $config = [
     'admin' => ['core:AdminPassword'],
     'interop' => [
         'saml:SP',
-        'entityID' => 'http://saml.localhost:3007/simplesaml/module.php/saml/sp/metadata.php/interop',
+        'entityID' => 'http://localhost:3007/simplesaml/module.php/saml/sp/metadata.php/interop',
         'idp' => 'http://idenplane.localhost:3000/realms/interop',
         'privatekey' => 'sp.key',
         'certificate' => 'sp.crt',

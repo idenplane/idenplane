@@ -47,7 +47,7 @@ function relyingParty(name) {
 
 export const saml = {
   name: 'saml',
-  origin: 'http://saml.localhost:3007',
+  origin: 'http://localhost:3007',
   authSource: 'interop',
 };
 

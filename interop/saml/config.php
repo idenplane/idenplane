@@ -1,7 +1,7 @@
 <?php
 
 $config = [
-    'baseurlpath' => 'http://saml.localhost:3007/simplesaml/',
+    'baseurlpath' => 'http://localhost:3007/simplesaml/',
     'certdir' => '/tmp/interop-saml/cert/',
     'metadatadir' => '/tmp/interop-saml/metadata/',
     'metadata.sources' => [['type' => 'flatfile']],
@@ -14,5 +14,5 @@ $config = [
     'store.type' => 'phpsession',
     'session.cookie.secure' => true,
     'session.cookie.samesite' => 'None',
-    'trusted.url.domains' => ['saml.localhost', 'idenplane.localhost'],
+    'trusted.url.domains' => ['localhost', 'idenplane.localhost'],
 ];

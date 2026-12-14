@@ -139,7 +139,7 @@ jobs:
 
       - name: Resolve test hosts for Node and Java
         run: |
-          echo '127.0.0.1 idenplane.localhost gitea.localhost grafana.localhost nextcloud.localhost oauth2-proxy.localhost spring.localhost saml.localhost rp.localhost' |
+          echo '127.0.0.1 idenplane.localhost gitea.localhost grafana.localhost nextcloud.localhost oauth2-proxy.localhost spring.localhost rp.localhost' |
             sudo tee -a /etc/hosts
 
       - name: Install from the repository checkout

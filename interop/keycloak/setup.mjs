@@ -62,7 +62,7 @@ export async function prepare({ app, admin, compose }) {
   // the same data volume after stopping the server, and keep it stopped.
   compose.run(['stop', app.name]);
   const exported = compose.run(['run', '--rm', '--no-deps', '-T', '--entrypoint', '/bin/bash', app.name, '-ec',
-    `/opt/keycloak/bin/kc.sh export --realm=${realm} --users=realm_file --file=/tmp/interop-realm.json >&2
+    `/opt/keycloak/bin/kc.sh export --realm=${realm} --users=same_file --file=/tmp/interop-realm.json >&2
      cat /tmp/interop-realm.json`], { capture: true });
   const data = JSON.parse(exported);
   const client = data.clients.find(({ clientId }) => clientId === app.name);

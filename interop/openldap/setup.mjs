@@ -10,7 +10,7 @@ const userDn = `uid=${user.username},${usersDn}`;
 
 function ldap(compose, command, args = [], options) {
   // Expand the image's disposable bind password inside the container.
-  return compose.exec(['sh', '-ec', 'dn=$1; shift; exec "$0" -x -H ldap://127.0.0.1:389 -D "$dn" -w "$LDAP_ADMIN_PASSWORD" "$@"',
+  return compose.exec(['sh', '-ec', 'dn=$1; shift; exec "$0" -x -H ldap://127.0.0.1:3890 -D "$dn" -w "$LDAP_ADMIN_PASSWORD" "$@"',
     command, bindDn, ...args], options);
 }
 
@@ -40,7 +40,7 @@ cn: ${groupName}
 member: ${userDn}
 ` });
   return seedFederation(admin, app, {
-    connectionUrl: 'ldap://openldap:389',
+    connectionUrl: 'ldap://openldap:3890',
     bindDn,
     bindCredential: 'Directory-dummy-42!',
     usersDn,

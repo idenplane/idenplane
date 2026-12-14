@@ -12,7 +12,7 @@ mkdir -p /tmp/interop-saml/www /tmp/interop-saml/cert /tmp/interop-saml/metadata
 ln -sfn "${module%/*}" /tmp/interop-saml/www/simplesaml
 php -r '
     $key = openssl_pkey_new(["private_key_bits" => 2048]);
-    $csr = openssl_csr_new(["commonName" => "saml.localhost"], $key, ["digest_alg" => "sha256"]);
+    $csr = openssl_csr_new(["commonName" => "localhost"], $key, ["digest_alg" => "sha256"]);
     $cert = openssl_csr_sign($csr, null, $key, 2, ["digest_alg" => "sha256"]);
     if (!openssl_pkey_export_to_file($key, "/tmp/interop-saml/cert/sp.key")
         || !openssl_x509_export_to_file($cert, "/tmp/interop-saml/cert/sp.crt")) {
