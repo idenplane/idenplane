@@ -336,6 +336,20 @@ describe('SessionEventsGateway', () => {
       expect(server.listenerCount('upgrade')).toBe(1);
     });
 
+    it('routes only WebSocket upgrades to the handler, so an h2c offer stays an HTTP request', () => {
+      const server = new EventEmitter() as EventEmitter & {
+        shouldUpgradeCallback?: (req: unknown) => boolean;
+      };
+      service.attach(server);
+      const offers = (upgrade?: string) =>
+        server.shouldUpgradeCallback!({ headers: upgrade ? { upgrade } : {} });
+      expect(offers('h2c')).toBe(false);
+      expect(offers()).toBe(false);
+      expect(offers('websocket')).toBe(true);
+      expect(offers('WebSocket')).toBe(true);
+      expect(offers('h2c, websocket')).toBe(true);
+    });
+
     it('serves several servers with one WebSocketServer', () => {
       const wss = (service as any).wss;
       const a = new EventEmitter();
