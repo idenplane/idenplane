@@ -12,6 +12,8 @@ curl --fail --silent --show-error --location --retry 3 \
 printf '%s  %s\n' 6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775 "$archive" | sha256sum --check
 tar -xzf "$archive" -C custom_apps
 php occ app:enable user_oidc
+# Its welcome dialog covers the page for a new account and swallows clicks.
+php occ app:disable firstrunwizard
 # user_oidc 8.13.0 uses the server HTTP client for private destinations.
 php occ config:system:set allow_local_remote_servers --type=boolean --value=true
 php occ config:system:set user_oidc enrich_login_id_token_with_userinfo --type=boolean --value=true
