@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { MTLS_CONFIG, type MtlsConfig } from './mtls-config.js';
+import { upgradeOnlyWebSockets } from '../realtime/websocket-upgrade.js';
 
 /** A realm path segment: no `.`/`..`, no encoded separators or dots. */
 const REALM = '(?!\\.{1,2}/)[A-Za-z0-9._~-]+';
@@ -152,6 +153,7 @@ export class MtlsServerService implements OnApplicationShutdown {
       },
     );
 
+    upgradeOnlyWebSockets(server);
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
       this.onUpgrade(options.upgrade, req, socket, head),
     );

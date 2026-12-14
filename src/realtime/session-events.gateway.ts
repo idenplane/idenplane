@@ -16,6 +16,7 @@ import { CacheBusService } from '../cache/cache-bus.service.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { assertCertificateBinding } from '../mtls/certificate-binding.js';
 import { isAccessTokenPayload } from '../tokens/access-token-type.js';
+import { upgradeOnlyWebSockets } from './websocket-upgrade.js';
 
 /** The bus topic session events travel on between processes. */
 const TOPIC = 'session-events';
@@ -90,6 +91,8 @@ export class SessionEventsGateway implements OnModuleDestroy {
   attach(server: EventEmitter): void {
     if (this.attached.has(server)) return;
     this.attached.add(server);
+    // Other upgrade offers (the JDK client's h2c) stay ordinary requests.
+    upgradeOnlyWebSockets(server);
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
       this.handleUpgrade(req, socket, head),
     );
