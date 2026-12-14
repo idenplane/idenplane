@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
 import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
+import type { Group } from './groups.js';
 
 const UserSchema = z.object({
   id: z.string(),
@@ -10,6 +11,7 @@ const UserSchema = z.object({
   firstName: z.string().nullable(),
   lastName: z.string().nullable(),
   enabled: z.boolean().optional(),
+  passwordChangeRequired: z.boolean().optional(),
   createdAt: z.string(),
 });
 
@@ -27,16 +29,13 @@ export type UserListResponse = z.infer<typeof UserListResponseSchema>;
  * Registers user MCP tools through `gate`, each with the admin
  * permission it needs (a tool the key lacks a permission for is not offered):
  *
- * - `list_users` (read-only) — List users in a realm with optional search and pagination.
- * - `get_user` (read-only) — Get full details for a specific user by ID.
- * - `create_user` (`[WRITE]`) — Create a new user in a realm.
- * - `set_user_roles` (`[WRITE]`) — Replace a user's complete set of realm roles,
- *   removing existing assignments not in the given list (an empty array strips all roles).
+ * Includes user profiles, passwords, group memberships and role replacement.
  */
 export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void {
   gate.needs('users:read').registerTool(
     'list_users',
     {
+      annotations: { title: 'List users', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'List users in a realm with optional search and pagination. Returns users and the total matching count.',
       inputSchema: {
@@ -73,6 +72,7 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
   gate.needs('users:read').registerTool(
     'get_user',
     {
+      annotations: { title: 'Get user', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: 'Get full details for a specific user by their ID.',
       inputSchema: {
         realmName: pathSegment('Realm the user belongs to'),
@@ -90,15 +90,17 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
   gate.needs('users:write').registerTool(
     'create_user',
     {
+      annotations: { title: 'Create user', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
-        '[WRITE] Create a new user in a realm. Username is required; all other fields are optional.',
+        '[WRITE] Create a user. If an initial password is needed, prefer a temporary password and share it only as needed through a secure channel.',
       inputSchema: {
         realmName: pathSegment('Realm to create the user in'),
         username: z.string().describe('Unique username within the realm'),
         email: z.string().email().optional().describe('User email address'),
         firstName: z.string().optional().describe("User's first name"),
         lastName: z.string().optional().describe("User's last name"),
-        password: z.string().optional().describe('Initial password (plaintext, stored hashed)'),
+        password: z.string().optional().describe('Initial password'),
+        temporary: z.boolean().optional().describe('Require a password change on next sign-in (default: true if a password is given)'),
         enabled: z
           .boolean()
           .optional()
@@ -106,13 +108,8 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
           .describe('Whether the account is active (default: true)'),
       },
     },
-    async ({ realmName, username, email, firstName, lastName, password, enabled }) => {
-      const body: Record<string, unknown> = { username };
-      if (email !== undefined) body['email'] = email;
-      if (firstName !== undefined) body['firstName'] = firstName;
-      if (lastName !== undefined) body['lastName'] = lastName;
-      if (password !== undefined) body['password'] = password;
-      if (enabled !== undefined) body['enabled'] = enabled;
+    async ({ realmName, password, temporary, ...fields }) => {
+      const body = password === undefined ? fields : { ...fields, password, temporary: temporary ?? true };
       const user = await client.post<User>(`/admin/realms/${realmName}/users`, body);
       return {
         content: [{ type: 'text', text: JSON.stringify(user, null, 2) }],
@@ -121,10 +118,92 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
   );
 
   gate.needs('users:write').registerTool(
+    'update_user',
+    {
+      annotations: { title: 'Update user', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description:
+        '[DESTRUCTIVE] Update only the provided user fields. Disabling the account also revokes its sessions.',
+      inputSchema: {
+        realmName: pathSegment('Realm the user belongs to'),
+        userId: pathSegment('User ID (UUID)'),
+        enabled: z.boolean().optional().describe('Whether the account is active'),
+        email: z.union([z.string().email(), z.literal('')]).nullable().optional().describe('Email address, or null to clear it'),
+        emailVerified: z.boolean().optional().describe('Whether the email address is verified'),
+        firstName: z.string().nullable().optional().describe('First name, or null to clear it'),
+        lastName: z.string().nullable().optional().describe('Last name, or null to clear it'),
+      },
+    },
+    async ({ realmName, userId, ...fields }) => {
+      const user = await client.patch<User>(`/admin/realms/${realmName}/users/${userId}`, fields);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(user, null, 2) }],
+      };
+    },
+  );
+
+  gate.needs('users:write').registerTool(
+    'delete_user',
+    {
+      annotations: { title: 'Delete user', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: '[DESTRUCTIVE] Permanently delete a user from a realm.',
+      inputSchema: {
+        realmName: pathSegment('Realm the user belongs to'),
+        userId: pathSegment('User ID (UUID) to delete'),
+      },
+    },
+    async ({ realmName, userId }) => {
+      await client.delete(`/admin/realms/${realmName}/users/${userId}`);
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ deleted: true, userId }, null, 2) }],
+      };
+    },
+  );
+
+  gate.needs('users:write').registerTool(
+    'set_user_password',
+    {
+      annotations: { title: 'Set user password', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      description:
+        '[DESTRUCTIVE] Reset a user’s password and revoke their sessions. Prefer a temporary password and avoid repeating it. Share it only as needed through a secure channel.',
+      inputSchema: {
+        realmName: pathSegment('Realm the user belongs to'),
+        userId: pathSegment('User ID (UUID)'),
+        password: z.string().min(8).describe('New password'),
+        temporary: z.boolean().default(true).describe('Require a password change on next sign-in (default: true)'),
+      },
+    },
+    async ({ realmName, userId, password, temporary }) => {
+      await client.put(`/admin/realms/${realmName}/users/${userId}/reset-password`, { password, temporary });
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ userId, passwordUpdated: true, temporary }, null, 2) }],
+      };
+    },
+  );
+
+  gate.needs('users:read').registerTool(
+    'list_user_groups',
+    {
+      annotations: { title: 'List user groups', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: 'List the groups a user belongs to directly.',
+      inputSchema: {
+        realmName: pathSegment('Realm the user belongs to'),
+        userId: pathSegment('User ID (UUID)'),
+      },
+    },
+    async ({ realmName, userId }) => {
+      const groups = await client.get<Group[]>(`/admin/realms/${realmName}/users/${userId}/groups`);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(groups, null, 2) }],
+      };
+    },
+  );
+
+  gate.needs('users:write').registerTool(
     'set_user_roles',
     {
+      annotations: { title: 'Replace user roles', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       description:
-        '[WRITE] Replace the complete set of realm roles for a user. Removes all existing role assignments and adds the specified roles. Pass an empty array to strip all roles.',
+        '[DESTRUCTIVE] Replace the complete set of realm roles for a user. Removes all existing role assignments and adds the specified roles. Pass an empty array to strip all roles.',
       inputSchema: {
         realmName: pathSegment('Realm the user belongs to'),
         userId: pathSegment('User ID (UUID)'),

@@ -25,11 +25,13 @@ export type Session = z.infer<typeof SessionSchema>;
  *   optionally filtered to a specific user.
  * - `revoke_session` (`[DESTRUCTIVE]`) — Revoke (terminate) a specific active
  *   session by ID, logging that user out immediately.
+ * - `revoke_user_sessions` (`[DESTRUCTIVE]`) — Revoke all sessions for a user.
  */
 export function registerSessionTools(gate: ToolGate, client: IdenplaneClient): void {
   gate.needs('sessions:read').registerTool(
     'list_active_sessions',
     {
+      annotations: { title: 'List active sessions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'List all active login sessions in a realm. Optionally filter to sessions for a specific user.',
       inputSchema: {
@@ -52,6 +54,7 @@ export function registerSessionTools(gate: ToolGate, client: IdenplaneClient): v
   gate.needs('sessions:write').registerTool(
     'revoke_session',
     {
+      annotations: { title: 'Revoke session', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description:
         '[DESTRUCTIVE] Revoke (terminate) a specific active session by its session ID. The user will be logged out of that session immediately.',
       inputSchema: {
@@ -68,6 +71,24 @@ export function registerSessionTools(gate: ToolGate, client: IdenplaneClient): v
             text: JSON.stringify({ revoked: true, sessionId }, null, 2),
           },
         ],
+      };
+    },
+  );
+
+  gate.needs('sessions:write').registerTool(
+    'revoke_user_sessions',
+    {
+      annotations: { title: 'Revoke all user sessions', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: '[DESTRUCTIVE] Revoke all sessions for a user, logging them out everywhere.',
+      inputSchema: {
+        realmName: pathSegment('Realm the user belongs to'),
+        userId: pathSegment('User ID (UUID)'),
+      },
+    },
+    async ({ realmName, userId }) => {
+      await client.delete(`/admin/realms/${realmName}/users/${userId}/sessions`);
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ revoked: true, userId }, null, 2) }],
       };
     },
   );

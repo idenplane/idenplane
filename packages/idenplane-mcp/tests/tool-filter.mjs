@@ -19,14 +19,19 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const serverPath = join(__dirname, '..', 'dist', 'index.js');
 
 const READ_TOOLS = [
+  'get_client',
   'get_group',
   'get_realm',
   'get_user',
+  'get_user_roles',
   'list_active_sessions',
   'list_clients',
+  'list_group_members',
   'list_groups',
   'list_realms',
+  'list_role_members',
   'list_roles',
+  'list_user_groups',
   'list_users',
   'query_audit_events',
 ];
@@ -67,7 +72,7 @@ async function toolsFor(answer, env = {}) {
 describe('MCP tool filtering by the key permissions', () => {
   it('offers every tool to a full-access key, asking with the configured key', async () => {
     const { names, requests } = await toolsFor({ permissions: ALL_PERMISSIONS });
-    assert.equal(names.length, 21);
+    assert.equal(names.length, 33);
     assert.deepEqual(requests[0], {
       method: 'GET',
       url: '/admin/auth/permissions',
@@ -89,18 +94,38 @@ describe('MCP tool filtering by the key permissions', () => {
   });
 
   it('offers the tools of each permission held, a write including its read', async () => {
-    const { names } = await toolsFor({ permissions: ['users:read', 'users:write'] });
+    const { names } = await toolsFor({ permissions: ['users:write'] });
     assert.deepEqual(names, [
       'add_group_member',
       'assign_role',
       'create_user',
+      'delete_user',
       'get_user',
+      'get_user_roles',
       'list_realms',
+      'list_user_groups',
       'list_users',
       'remove_group_member',
+      'remove_user_roles',
+      'set_user_password',
       'set_user_roles',
+      'update_user',
     ]);
   });
+
+  for (const [permission, extraTools] of [
+    ['users:read', ['get_user', 'get_user_roles', 'list_user_groups', 'list_users']],
+    ['groups:read', ['get_group', 'list_group_members', 'list_groups']],
+    ['roles:read', ['list_role_members', 'list_roles']],
+    ['sessions:write', ['list_active_sessions', 'revoke_session', 'revoke_user_sessions']],
+    ['clients:read', ['get_client', 'list_clients']],
+    ['clients:write', ['create_client', 'delete_client', 'get_client', 'list_clients', 'update_client']],
+  ]) {
+    it(`offers only the tools permitted by ${permission}`, async () => {
+      const { names } = await toolsFor({ permissions: [permission] });
+      assert.deepEqual(names, ['list_realms', ...extraTools].sort());
+    });
+  }
 
   it('offers only the realm list to a key with no matching permission', async () => {
     const { names } = await toolsFor({ permissions: ['system:read'] });
@@ -114,7 +139,7 @@ describe('MCP tool filtering by the key permissions', () => {
 
   it('offers every tool against a server that predates scoped keys (404)', async () => {
     const { names } = await toolsFor({ status: 404 });
-    assert.equal(names.length, 21);
+    assert.equal(names.length, 33);
   });
 
   it('does not start when the key is refused', async () => {

@@ -18,7 +18,7 @@ export type Realm = z.infer<typeof RealmSchema>;
  * Registers realm MCP tools through `gate`, each with the admin
  * permission it needs (a tool the key lacks a permission for is not offered):
  *
- * - `list_realms` (read-only) — List all realms on this Idenplane instance.
+ * - `list_realms` (read-only) — List summaries of the realms the key may access.
  * - `get_realm` (read-only) — Get the full configuration for a specific realm by name.
  * - `create_realm` (`[WRITE]`) — Create a new realm (an isolated tenant namespace
  *   for users, clients, and roles).
@@ -27,14 +27,16 @@ export function registerRealmTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs().registerTool(
     'list_realms',
     {
+      annotations: { title: 'List realms', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
-        'List all realms on this Idenplane instance. Returns an array of realm objects with name, displayName, and enabled status.',
+        'List realms the key may access. Returns only the id, name, displayName, and enabled status of each realm.',
       inputSchema: {},
     },
     async () => {
       const realms = await client.get<Realm[]>('/admin/realms');
+      const summaries = realms.map(({ id, name, displayName, enabled }) => ({ id, name, displayName, enabled }));
       return {
-        content: [{ type: 'text', text: JSON.stringify(realms, null, 2) }],
+        content: [{ type: 'text', text: JSON.stringify(summaries, null, 2) }],
       };
     },
   );
@@ -42,6 +44,7 @@ export function registerRealmTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needs('realms:read').registerTool(
     'get_realm',
     {
+      annotations: { title: 'Get realm', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description:
         'Get details for a specific realm by name. Returns the full realm configuration.',
       inputSchema: {
@@ -59,6 +62,7 @@ export function registerRealmTools(gate: ToolGate, client: IdenplaneClient): voi
   gate.needsAllRealms('realms:write').registerTool(
     'create_realm',
     {
+      annotations: { title: 'Create realm', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
         '[WRITE] Create a new realm. A realm is an isolated tenant namespace for users, clients, and roles.',
       inputSchema: {

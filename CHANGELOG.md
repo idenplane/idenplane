@@ -97,10 +97,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - Set a temporary password to require a new password before the user's next password sign-in can finish.
 - List users who hold a realm role, with an option to include users who inherit it through groups or composite roles.
 - Admin event lists and exports show the name of the admin account or API key that made the change.
+- **The MCP server can disable users, set temporary passwords and configure SPAs.** `idenplane-mcp` 0.2.0 adds user and client updates and deletion, group and role membership lookups, role removal and bulk user logout. Every tool declares MCP annotations so clients can identify read-only calls and ask for confirmation on destructive calls.
 - **The Vue SDK can check several realm roles at once.** `usePermissions()` exposes `hasAnyRole()` and `hasAllRoles()`.
 
 ### Fixed
 
+- **`idenplane-mcp` 0.2.0 is the first release that works with Idenplane 1.0 and later.** User listing uses `first` and `max`, and the MCP server offers tools according to the scoped key's permissions and realm scope.
 - **The Python SDK installs its typing dependency on every Python.** `typing-extensions` was declared only for Python 3.10, while every module imports it, so `pip install idenplane` on Python 3.11 or later failed at import with `ModuleNotFoundError: No module named 'typing_extensions'` unless another package had installed it. Fixed in Python SDK 0.6.1; a test now checks that every module the SDK imports is an unconditional dependency. Found by installing the SDK on a clean machine.
 - **The Vue SDK updates `useUser()` after sign-in, sign-out, session restoration and token refresh.**
 - **The Vue SDK keeps `useAuth()` in sync when the client becomes ready or refreshes its token.**
