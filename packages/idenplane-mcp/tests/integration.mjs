@@ -205,7 +205,7 @@ describe('Idenplane MCP integration (over protocol)', { skip: await skipReason()
         email: 'mcp-test@example.com',
         firstName: 'MCP',
         lastName: 'Test',
-        password: 'Example-New-User-Pass-42!',
+        password: 'New-User-42-example!',
       });
       assert.ok(user.id, 'Expected user to have an id');
       assert.equal(user.username, 'mcp-test-user');
@@ -253,7 +253,7 @@ describe('Idenplane MCP integration (over protocol)', { skip: await skipReason()
 
     it('set_user_password sets and clears the password-change requirement', async () => {
       const args = { realmName: TEST_REALM, userId: createdUserId };
-      await callTool('set_user_password', { ...args, password: 'Example-Reset-Pass-42!' });
+      await callTool('set_user_password', { ...args, password: 'Reset-Pass-42-example!' });
       assert.equal((await callTool('get_user', args)).passwordChangeRequired, true);
       await callTool('set_user_password', { ...args, password: signInPassword, temporary: false });
       assert.equal((await callTool('get_user', args)).passwordChangeRequired, false);

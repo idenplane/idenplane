@@ -43,7 +43,7 @@ const role = { id: 'role-1', name: 'Team #1 / Manager?' };
 const clientId = 'spa.example#v2';
 const clientPath = realmPath + '/clients/spa.example%23v2';
 const oidcClient = { id: 'client-1', clientId };
-const password = 'Example-Temporary-Pass-42!';
+const password = 'Temporary-42-example!';
 const urlSettings = {
   redirectUris: ['https://spa.example/callback'],
   webOrigins: ['https://spa.example'],
