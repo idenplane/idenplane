@@ -1203,6 +1203,77 @@ describe('KeycloakImporterService', () => {
     });
   });
 
+  describe('client scope assignments', () => {
+    it("assigns a client the realm's client scopes it has in Keycloak, as default or optional", async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      prisma.realm.create.mockResolvedValue({ id: 'realm-1' });
+      prisma.role.findFirst.mockResolvedValue(null);
+      prisma.group.findFirst.mockResolvedValue(null);
+      prisma.group.create.mockResolvedValue({ id: 'group-1' });
+      prisma.clientScope.findFirst.mockResolvedValue(null);
+      prisma.clientScope.create.mockResolvedValue({ id: 'scope-1' });
+      prisma.clientScope.findMany = jest.fn().mockResolvedValue([
+        { id: 'scope-groups', name: 'groups' },
+        { id: 'scope-custom', name: 'custom-scope' },
+      ]);
+      prisma.clientDefaultScope = { createMany: jest.fn() };
+      prisma.clientOptionalScope = { createMany: jest.fn() };
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue({ id: 'client-1' });
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.createManyAndReturn.mockResolvedValue([{ id: 'user-1' }]);
+      prisma.identityProvider.findFirst.mockResolvedValue(null);
+      prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
+
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clientScopes: [
+            { name: 'groups', protocol: 'openid-connect' },
+            { name: 'custom-scope', protocol: 'openid-connect' },
+          ],
+          clients: [
+            {
+              clientId: 'app',
+              enabled: true,
+              // Keycloak's own scopes: the built-in ones need no assignment,
+              // and the realm has no `web-origins` scope.
+              defaultClientScopes: [
+                'web-origins',
+                'profile',
+                'roles',
+                'groups',
+              ],
+              optionalClientScopes: [
+                'offline_access',
+                'custom-scope',
+                'groups',
+              ],
+            },
+          ],
+        },
+        {},
+      );
+
+      expect(report.errors).toEqual([]);
+      expect(prisma.clientScope.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          name: { in: ['web-origins', 'groups', 'custom-scope'] },
+        },
+        select: { id: true, name: true },
+      });
+      expect(prisma.clientDefaultScope.createMany).toHaveBeenCalledWith({
+        data: [{ clientId: 'client-1', clientScopeId: 'scope-groups' }],
+        skipDuplicates: true,
+      });
+      expect(prisma.clientOptionalScope.createMany).toHaveBeenCalledWith({
+        data: [{ clientId: 'client-1', clientScopeId: 'scope-custom' }],
+        skipDuplicates: true,
+      });
+    });
+  });
+
   describe('client scope names', () => {
     it('skips a scope whose name the admin API would refuse, with a warning', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);
