@@ -29,7 +29,11 @@ function samlXml(request: Request, field: 'SAMLRequest' | 'SAMLResponse') {
 }
 
 async function messageDetails(page: Page, xml: string) {
-  return page.evaluate((body) => {
+  // A blank page of the same browser parses the message: the visitor's page
+  // may already be navigating on after the binding's POST.
+  const parser = await page.context().newPage();
+  try {
+    return await parser.evaluate((body) => {
     const doc = new DOMParser().parseFromString(body, 'application/xml');
     return {
       type: doc.documentElement.localName,
@@ -38,7 +42,10 @@ async function messageDetails(page: Page, xml: string) {
       status: Array.from(doc.getElementsByTagNameNS('urn:oasis:names:tc:SAML:2.0:protocol', 'StatusCode'),
         (element) => element.getAttribute('Value')),
     };
-  }, xml);
+    }, xml);
+  } finally {
+    await parser.close();
+  }
 }
 
 async function registerSp(page: Page) {

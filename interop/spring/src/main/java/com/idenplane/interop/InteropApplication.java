@@ -108,7 +108,9 @@ class SessionPages {
                 .headers(headers -> headers.setBearerAuth(accessToken.getTokenValue()))
                 .retrieve()
                 .body(new ParameterizedTypeReference<Map<String, Object>>() {});
-        return new TokenPage(accessToken.getExpiresAt().getEpochSecond(), userinfo);
+        // In milliseconds: Spring refreshes the token only once this instant has
+        // passed (no clock skew), and the test waits for it.
+        return new TokenPage(accessToken.getExpiresAt().toEpochMilli(), userinfo);
     }
 
     @GetMapping(value = "/signed-out", produces = MediaType.TEXT_HTML_VALUE)
