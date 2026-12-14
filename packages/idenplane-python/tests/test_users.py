@@ -439,14 +439,12 @@ class TestResetPassword:
             f"{USERS_URL}/u-1/reset-password",
             status=204,
             match=[
-                matchers.json_params_matcher(
-                    {"type": "password", "value": "S3cret!", "temporary": False}
-                )
+                matchers.json_params_matcher({"password": "example-password", "temporary": False})
             ],
         )
 
         with _client() as client:
-            client.users.reset_password("u-1", "S3cret!")
+            client.users.reset_password("u-1", "example-password")
         assert len(responses.calls) == 1
 
     @responses.activate
@@ -456,11 +454,11 @@ class TestResetPassword:
             f"{USERS_URL}/u-1/reset-password",
             status=204,
             match=[
-                matchers.json_params_matcher({"type": "password", "value": "x", "temporary": True})
+                matchers.json_params_matcher({"password": "example-password", "temporary": True})
             ],
         )
         with _client() as client:
-            client.users.reset_password("u-1", "x", temporary=True)
+            client.users.reset_password("u-1", "example-password", temporary=True)
 
     def test_empty_password_raises(self) -> None:
         with _client() as client, pytest.raises(ValueError, match="password"):

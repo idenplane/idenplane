@@ -715,12 +715,15 @@ func TestUserServiceResetPassword(t *testing.T) {
 				return
 			}
 
-			if reqBody["value"] != "newPassword123" {
-				t.Errorf("Expected password 'newPassword123', got '%v'", reqBody["value"])
+			if len(reqBody) != 2 || reqBody["password"] != "newPassword123" || reqBody["temporary"] != false {
+				t.Error("Expected exactly password and temporary with the requested values")
 			}
 
-			if reqBody["type"] != "password" {
-				t.Errorf("Expected type 'password', got '%v'", reqBody["type"])
+			if _, ok := reqBody["type"]; ok {
+				t.Error("Reset password request must not include type")
+			}
+			if _, ok := reqBody["value"]; ok {
+				t.Error("Reset password request must not include value")
 			}
 
 			w.WriteHeader(http.StatusNoContent)

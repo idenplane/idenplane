@@ -280,8 +280,7 @@ func (us *UserService) Delete(ctx context.Context, id string) error {
 // user is required to change the password on next login.
 func (us *UserService) ResetPassword(ctx context.Context, id, password string, temporary bool) error {
 	body := map[string]any{
-		"type":      "password",
-		"value":     password,
+		"password":  password,
 		"temporary": temporary,
 	}
 	resp, err := us.doRequest(ctx, http.MethodPut, us.usersURL()+"/"+url.PathEscape(id)+"/reset-password", body)

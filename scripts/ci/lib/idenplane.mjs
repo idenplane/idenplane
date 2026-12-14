@@ -176,7 +176,7 @@ export class Idenplane {
     let step = await this.browse(jar, 'GET', `/realms/${realm}/protocol/openid-connect/auth?${q}`);
     let code;
     const seen = [];
-    for (let hop = 0; hop < 15 && !code; hop++) {
+    for (let hop = 0; hop < 15; hop++) {
       if (step.status >= 300 && step.status < 400) {
         const loc = step.location;
         assert(loc, 'redirect without Location');
@@ -246,7 +246,7 @@ function hidden(html, name) {
 
 /** Hidden inputs of the first form, or of the form with the given id. */
 function hiddenFields(html, formId) {
-  let scope = html;
+  let scope;
   if (formId) {
     const start = html.indexOf(`id="${formId}"`);
     scope = start >= 0 ? html.slice(start, html.indexOf('</form>', start)) : html;
