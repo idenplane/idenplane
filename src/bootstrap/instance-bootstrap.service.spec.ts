@@ -117,7 +117,7 @@ describe('InstanceBootstrapService', () => {
       version: 1,
       realms: [
         realm('acme', {
-          users: [{ username: 'owner', initialPassword: '${env:OWNER_PW}' }],
+          users: [{ username: 'owner', initialPassword: `\${env:OWNER_PW}` }],
         }),
       ],
     });
@@ -255,7 +255,11 @@ describe('InstanceBootstrapService', () => {
   it('does not read the document once setup is complete (its secrets may be gone)', async () => {
     env['BOOTSTRAP_FILE'] = writeFile({
       version: 1,
-      realms: [realm('acme', { realm: { name: 'acme', smtpPassword: '${env:GONE}' } })],
+      realms: [
+        realm('acme', {
+          realm: { name: 'acme', smtpPassword: `\${env:GONE}` },
+        }),
+      ],
     });
     wizard.getWizardState.mockResolvedValue({ completed: true, skipped: false });
 

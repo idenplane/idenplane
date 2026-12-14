@@ -17,7 +17,6 @@ import {
 } from './helpers/soft-authenticator';
 import { EmailService } from '../src/email/email.service.js';
 import { BruteForceService } from '../src/brute-force/brute-force.service.js';
-import { MfaService } from '../src/mfa/mfa.service.js';
 
 /**
  * Passkeys and security keys, and email codes, as the second factor after a

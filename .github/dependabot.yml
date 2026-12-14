@@ -13,24 +13,29 @@ updates:
       - dependencies
       - backend
     groups:
+      # One PR a week for every minor and patch update in this directory.
+      # Until 2026-12-13 the groups below only caught some packages, so a
+      # normal Monday opened 13 PRs (#2191 to #2203), each running the full
+      # CI matrix, for 13 patch bumps. Families that must move together on a
+      # major keep their own group, restricted to majors, so a breaking
+      # upgrade still arrives as one reviewable PR of its own.
+      backend:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
       nestjs:
         patterns:
           - "@nestjs/*"
+        update-types:
+          - major
       prisma:
         patterns:
           - "@prisma/*"
           - "prisma"
-      types:
-        patterns:
-          - "@types/*"
         update-types:
-          - minor
-          - patch
-      dev-dependencies:
-        dependency-type: development
-        update-types:
-          - minor
-          - patch
+          - major
       # Security updates ignore every group above (groups default to
       # version updates), so each advisory opened its own PR — mostly
       # transitive, lockfile-only bumps. In Nov 2026 that was 46 of the 79
@@ -68,32 +73,33 @@ updates:
       - dependencies
       - frontend
     groups:
+      # One PR a week for every minor and patch update (see the root entry).
+      admin-ui:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
       react:
         patterns:
           - "react"
           - "react-dom"
           - "@types/react"
           - "@types/react-dom"
+        update-types:
+          - major
       tailwind:
         patterns:
           - "tailwindcss"
           - "@tailwindcss/*"
+        update-types:
+          - major
       vitest:
         patterns:
           - "vitest"
           - "@vitest/*"
-      # The root and /docs entries both have this catch-all; admin-ui never
-      # did, so every dev-tooling patch arrived as its own PR — #1470
-      # (@testing-library/jest-dom 7.0.0->7.0.1), #1471
-      # (eslint-plugin-react-refresh 0.5.3->0.5.4), #1472
-      # (@fontsource-variable/jetbrains-mono) and #1473 (eslint 10.8.0->10.8.1)
-      # all opened in the same Monday run, four full CI matrices for four
-      # patch bumps. Named groups above still win for anything they match.
-      dev-dependencies:
-        dependency-type: development
         update-types:
-          - minor
-          - patch
+          - major
       # Fold security updates into one PR per run (see the root entry).
       security-updates:
         applies-to: security-updates
@@ -118,6 +124,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: "Africa/Cairo"
     labels:
       - dependencies
       - ci
@@ -142,9 +151,17 @@ updates:
       - "/scripts/ci/conformance"
     schedule:
       interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: "Africa/Cairo"
     labels:
       - dependencies
       - docker
+    # One PR per directory for all base image bumps.
+    groups:
+      docker-images:
+        patterns:
+          - "*"
     ignore:
       # node:25 breaks `prisma generate` under QEMU arm64 emulation (this repo
       # builds linux/arm64 in docker-publish.yml) — see the Dockerfile comment
@@ -173,8 +190,10 @@ updates:
       - dependencies
       - docs
     groups:
-      docs-dev-dependencies:
-        dependency-type: development
+      # One PR a week for every minor and patch update (see the root entry).
+      docs:
+        patterns:
+          - "*"
         update-types:
           - minor
           - patch
@@ -204,8 +223,10 @@ updates:
       - dependencies
       - examples
     groups:
-      example-dev-dependencies:
-        dependency-type: development
+      # One PR a week for every minor and patch update (see the root entry).
+      nextjs-example:
+        patterns:
+          - "*"
         update-types:
           - minor
           - patch
@@ -238,6 +259,13 @@ updates:
       - dependencies
       - examples
     groups:
+      # One PR a week for every minor and patch update (see the root entry).
+      vanilla-example:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
       # Fold security updates into one PR per run (see the root entry).
       security-updates:
         applies-to: security-updates
@@ -275,19 +303,35 @@ updates:
     # makes a major upgrade one reviewable PR instead of four that are only
     # correct together.
     groups:
+      # Every minor and patch update in one PR a week (see the root entry).
+      # That also keeps each family below on one version for those.
+      java:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
       spring-boot:
         patterns:
           - "org.springframework.boot:*"
+        update-types:
+          - major
       spring-security:
         patterns:
           - "org.springframework.security:*"
+        update-types:
+          - major
       reactor:
         patterns:
           - "io.projectreactor:*"
+        update-types:
+          - major
       httpcomponents:
         patterns:
           - "org.apache.httpcomponents.client5:*"
           - "org.apache.httpcomponents.core5:*"
+        update-types:
+          - major
       # Fold security updates into one PR per run (see the root entry).
       security-updates:
         applies-to: security-updates

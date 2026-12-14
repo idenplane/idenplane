@@ -304,8 +304,7 @@ class UserService:
             raise ValueError("password is required")
         url = f"{self._user_url(user_id)}/reset-password"
         body = {
-            "type": "password",
-            "value": password,
+            "password": password,
             "temporary": temporary,
         }
         self._do_request("PUT", url, json=body)

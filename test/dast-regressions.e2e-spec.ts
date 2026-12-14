@@ -59,10 +59,11 @@ describe('DAST regressions (e2e)', () => {
       );
     }
     expect(res.status).toBeGreaterThanOrEqual(400);
-    const text = JSON.stringify(res.body ?? res.text);
-    expect(text).not.toMatch(
-      /prisma|Invalid `|SQLSTATE|invalid byte sequence/i,
-    );
+    const databaseError = /prisma|Invalid `|SQLSTATE|invalid byte sequence/i;
+    if (typeof res.text === 'string') {
+      expect(res.text).not.toMatch(databaseError);
+    }
+    expect(JSON.stringify(res.body ?? null)).not.toMatch(databaseError);
   }
 
   describe('a request without a body is a client error, not a crash', () => {
@@ -145,10 +146,12 @@ describe('DAST regressions (e2e)', () => {
         http().post(`/admin/realms/${REALM}/webhooks`),
       ).send({
         url: 'https://example.com/hook\u0000',
-        events: ['user.created'],
+        eventTypes: ['user.created'],
+        secret: 'example-signing-secret',
       });
       expectClientError(res, 'webhook with NUL');
       expect(res.status).toBe(400);
+      expect(res.body.message).toContain('NUL character');
     });
 
     it('in a JSON body key', async () => {
@@ -264,12 +267,27 @@ describe('DAST regressions (e2e)', () => {
   describe('reflected OAuth parameters (ZAP 10031) are escaped', () => {
     it.each(['login', 'register'])('on the %s page', async (page) => {
       const evil = '"><script>alert(1)</script><x a="';
-      const res = await http().get(
-        `/realms/${REALM}/${page}?client_id=${seeded.client.clientId}&response_type=code&scope=openid&state=${encodeURIComponent(evil)}&login_hint=${encodeURIComponent(evil)}`,
-      );
-      expect(res.status).toBeLessThan(500);
+      const escaped =
+        '&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;x a&#x3D;&quot;';
+      const res = await http()
+        .get(`/realms/${REALM}/${page}`)
+        .query({
+          client_id: seeded.client.clientId,
+          redirect_uri: 'http://localhost:3000/callback',
+          response_type: 'code',
+          scope: 'openid',
+          state: evil,
+          login_hint: evil,
+        })
+        .expect(200)
+        .expect('Content-Type', /^text\/html\b/);
+      expect(res.text).toContain(`name="state" value="${escaped}"`);
+      if (page === 'login') {
+        expect(res.text).toContain(`name="username" value="${escaped}"`);
+      }
       expect(res.text).not.toContain('<script>alert(1)</script>');
       expect(res.text).not.toContain('"><script>');
+      expect(res.text).not.toContain(evil);
     });
   });
 
