@@ -26,6 +26,6 @@ services:
       - --cookie-refresh=30s
       - --pass-basic-auth=false
       - --pass-user-headers=true
-      - --upstream=http://host.docker.internal:4190
+      - --upstream=http://host.docker.internal:4280
       - --whitelist-domain=idenplane.localhost:3000
       - --skip-auth-route=GET=^/signed-out$$

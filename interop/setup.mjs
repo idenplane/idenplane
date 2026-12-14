@@ -42,6 +42,12 @@ async function seed(admin) {
   return secrets;
 }
 
+// Nextcloud passes the login page's extra sign-in buttons as base64 JSON initial state.
+function alternativeLogins(html) {
+  const value = /id="initial-state-core-alternativeLogins" value="([^"]*)"/.exec(html)?.[1];
+  return value ? JSON.parse(Buffer.from(value, 'base64').toString('utf8')) : [];
+}
+
 async function waitForHttp(url, ready = (response) => response.ok, processExited) {
   const deadline = Date.now() + 150_000;
   while (Date.now() < deadline) {
@@ -112,7 +118,7 @@ async function main(name, runTests) {
     } else {
       if (name === 'oauth2-proxy') {
         host = startHostApp(name, process.execPath, ['interop/oauth2-proxy/upstream.mjs'], env);
-        await waitForHttp('http://127.0.0.1:4190/signed-out', undefined, () => host.child.exitCode !== null || host.child.pid === undefined);
+        await waitForHttp('http://127.0.0.1:4280/signed-out', undefined, () => host.child.exitCode !== null || host.child.pid === undefined);
       }
       compose('up', '-d', '--no-deps', name);
       if (name === 'gitea') {
@@ -128,6 +134,11 @@ async function main(name, runTests) {
           response.ok && (await response.json()).installed === true);
         compose('exec', '-T', '--user', 'www-data', '--env', 'INTEROP_CLIENT_SECRET', name,
           'sh', '/interop-configure.sh', discoveryUrl, app.signedOut);
+        // occ runs in its own PHP process: Apache's APCu cache still has the app list
+        // from before user_oidc was enabled, so the login page shows no Idenplane button.
+        compose('restart', name);
+        await waitForHttp(`${app.origin}/index.php/login`, async (response) =>
+          response.ok && alternativeLogins(await response.text()).length > 0);
       } else {
         const path = name === 'grafana' ? '/api/health' : '/ready';
         await waitForHttp(app.origin + path);

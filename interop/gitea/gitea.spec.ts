@@ -24,7 +24,7 @@ test('Gitea signs in through Idenplane, reuses SSO and signs out locally', async
   await test.step('Sign out of Gitea after expiry and sign back in with SSO', async () => {
     await waitForExpiry(loginTokensExpireBy(completedAt));
     await page.locator('[data-signed-in-username]').click();
-    await page.getByRole('link', { name: /^sign out$/i }).click();
+    await page.getByRole('menuitem', { name: /^sign out$/i }).click();
     await expect(page.getByRole('link', { name: /^sign in$/i }), 'Gitea offers local sign-in after signing the visitor out')
       .toBeVisible();
     await ssoLogin(page, app, start, signedIn);

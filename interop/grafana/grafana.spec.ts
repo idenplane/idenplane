@@ -11,7 +11,7 @@ async function start(page: Page) {
 
 async function signedIn(page: Page) {
   await page.goto(`${app.origin}/profile/`);
-  await expect(page.getByLabel('Email', { exact: true }), 'The signed-in visitor sees their Idenplane email in Grafana preferences')
+  await expect(page.getByRole('textbox', { name: /^Email\b/ }), 'The signed-in visitor sees their Idenplane email in Grafana preferences')
     .toHaveValue(user.email);
 }
 

@@ -20,3 +20,4 @@ php occ config:app:set user_oidc allow_insecure_http --type=boolean --value=1
 php occ config:app:set user_oidc store_login_token --value=1
 php occ user_oidc:provider Idenplane --clientid=nextcloud --clientsecret-env=INTEROP_CLIENT_SECRET \
   --discoveryuri="$discovery_url" --postlogouturi="$post_logout_url" --send-id-token-hint=1
+php occ user_oidc:provider
