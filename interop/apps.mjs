@@ -15,18 +15,48 @@ export const user = {
   password: 'Interop-dummy-42!',
   emailVerified: true,
 };
+export const groupMapper = {
+  name: 'groups',
+  mapperType: 'oidc-group-membership-mapper',
+  config: {
+    'claim.name': 'groups',
+    'full.path': 'false',
+    'id.token.claim': 'true',
+    'userinfo.token.claim': 'true',
+    'access.token.claim': 'false',
+  },
+};
 
 function application(name, port, callback, signedOut) {
   const origin = `http://${name}.localhost:${port}`;
   return { name, origin, callback: origin + callback, signedOut: origin + signedOut };
 }
 
-export const apps = {
+export const oidcApps = {
   gitea: application('gitea', 3001, '/user/oauth2/Idenplane/callback', '/'),
   grafana: application('grafana', 3002, '/login/generic_oauth', '/login'),
   nextcloud: application('nextcloud', 3003, '/apps/user_oidc/code', '/index.php/login'),
   'oauth2-proxy': application('oauth2-proxy', 3004, '/oauth2/callback', '/signed-out'),
   spring: application('spring', 3005, '/login/oauth2/code/idenplane', '/signed-out'),
+};
+
+function relyingParty(name) {
+  const origin = 'http://rp.localhost:3006';
+  return { name, origin, callback: origin + '/callback' };
+}
+
+export const saml = {
+  name: 'saml',
+  origin: 'http://localhost:3007',
+  authSource: 'interop',
+};
+
+export const apps = {
+  ...oidcApps,
+  saml,
+  openldap: relyingParty('openldap'),
+  'samba-ad': relyingParty('samba-ad'),
+  keycloak: relyingParty('keycloak'),
 };
 
 export function adminApi(envFile) {

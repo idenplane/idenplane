@@ -1,0 +1,11 @@
+services:
+  openldap:
+    image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
+    environment:
+      OPENLDAP_BOOTSTRAP_ORGANIZATION: Interop
+      OPENLDAP_BOOTSTRAP_SUFFIX: dc=interop,dc=test
+      # {SSHA} of the disposable LDAP_ADMIN_PASSWORD below: the image takes
+      # the root password only hashed.
+      OPENLDAP_BOOTSTRAP_DATA_ROOT_PASSWORD_HASHED: "{SSHA}xSQEWrrJjXuyBf2nRHmq+Tp8qL1pbnRlcm9wMQ=="
+      # Read by the ldap* commands the test runs inside the container.
+      LDAP_ADMIN_PASSWORD: Directory-dummy-42!

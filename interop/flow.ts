@@ -2,9 +2,9 @@ import { resolve } from 'node:path';
 import { expect, test, type Browser, type Page, type Response } from '@playwright/test';
 import { enterPassword } from '../walkthrough/sign-in';
 import { decodeJwt } from '../scripts/ci/lib/idenplane.mjs';
-import { adminApi, adminRealm, apps, discover, idenplaneOrigin, realm, tokenLifetime, user } from './apps.mjs';
+import { adminApi, adminRealm, discover, idenplaneOrigin, oidcApps, realm, tokenLifetime, user } from './apps.mjs';
 
-type App = typeof apps[keyof typeof apps];
+type App = typeof oidcApps[keyof typeof oidcApps];
 type BrowserStep = (page: Page) => Promise<void>;
 const hostedLogin = `${idenplaneOrigin}/realms/${realm}/login`;
 const ssoCookie = 'IDENPLANE_SESSION';

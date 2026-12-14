@@ -1,4 +1,4 @@
-name: OIDC interoperability
+name: Interop
 
 on:
   pull_request:
@@ -22,7 +22,13 @@ on:
       - 'src/crypto/**'
       - 'src/events/**'
       - 'src/realms/**'
+      - 'src/saml/**'
+      - 'src/user-federation/**'
+      - 'src/migration/**'
+      - 'src/roles/**'
+      - 'src/admin-auth/**'
       - 'src/theme/**'
+      - 'admin-ui/src/**'
       - 'themes/**'
       - 'interop/**'
       - 'walkthrough/**'
@@ -73,14 +79,14 @@ jobs:
           retention-days: 1
 
   interop:
-    name: OIDC interop (${{ matrix.app }})
+    name: Interop (${{ matrix.app }})
     needs: build-image
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        app: [gitea, grafana, nextcloud, oauth2-proxy, spring]
+        app: [gitea, grafana, nextcloud, oauth2-proxy, spring, saml, openldap, samba-ad, keycloak]
     env:
       INTEROP_APP: ${{ matrix.app }}
     steps:
@@ -93,6 +99,11 @@ jobs:
 
       - name: Install interop dependencies
         working-directory: interop
+        run: npm ci
+
+      - name: Install the admin sign-in helper's dependencies
+        if: matrix.app == 'saml'
+        working-directory: walkthrough
         run: npm ci
 
       - name: Restore the shared Chromium cache
@@ -128,7 +139,7 @@ jobs:
 
       - name: Resolve test hosts for Node and Java
         run: |
-          echo '127.0.0.1 idenplane.localhost gitea.localhost grafana.localhost nextcloud.localhost oauth2-proxy.localhost spring.localhost' |
+          echo '127.0.0.1 idenplane.localhost gitea.localhost grafana.localhost nextcloud.localhost oauth2-proxy.localhost spring.localhost rp.localhost' |
             sudo tee -a /etc/hosts
 
       - name: Install from the repository checkout
@@ -158,7 +169,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oidc-interop-${{ matrix.app }}
+          name: interop-${{ matrix.app }}
           path: interop/test-results/
           retention-days: 7
 

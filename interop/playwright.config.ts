@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: '.',
   testMatch: '*/*.spec.ts',
+  // The shared walkthrough helper must use this project's Playwright.
+  tsconfig: './tsconfig.json',
   workers: 1,
   forbidOnly: !!process.env.CI,
   timeout: 210_000,

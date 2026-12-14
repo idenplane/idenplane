@@ -16,7 +16,7 @@ async function token(page: Page, subject: string) {
   expect(result.userinfo, 'Idenplane UserInfo returns the same signed-in visitor and group').toMatchObject({
     sub: subject, email: user.email, groups: [groupName],
   });
-  return result.expiresAt * 1_000;
+  return result.expiresAt;
 }
 
 test('Spring Security reads OIDC claims and UserInfo, refreshes and sends an expired logout hint', async ({ page, browser }) => {
