@@ -4,7 +4,7 @@ import { expectRefresh, expectSignedOut, initialLogin, loginTokensExpireBy, wait
 
 const app = apps.nextcloud;
 const displayName = `${user.firstName} ${user.lastName}`;
-const userMenu = (page: Page) => page.getByRole('button', { name: 'User menu', exact: true });
+const userMenu = (page: Page) => page.getByRole('button', { name: 'Settings menu', exact: true });
 
 async function start(page: Page) {
   await page.goto(app.signedOut);
