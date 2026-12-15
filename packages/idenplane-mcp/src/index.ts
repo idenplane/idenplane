@@ -1,6 +1,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { envFlag, loadKeyAccess } from './access.js';
 import { getConfig, IdenplaneClient, toToolError } from './client.js';
+import { publicBaseUrl } from './http/config.js';
 import { createMcpServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -14,6 +15,7 @@ async function main(): Promise<void> {
   }
 
   const config = getConfig();
+  const publicUrl = process.env['IDENPLANE_PUBLIC_URL'];
   const apiClient = new IdenplaneClient(config);
 
   // Offer only the tools the admin key allows: read its own permissions
@@ -26,7 +28,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const server = createMcpServer(apiClient, access);
+  const server = createMcpServer(apiClient, access, publicUrl ? publicBaseUrl(publicUrl) : undefined);
   await server.connect(new StdioServerTransport());
 }
 

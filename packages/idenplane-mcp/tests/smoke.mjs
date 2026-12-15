@@ -58,11 +58,13 @@ describe('MCP server smoke test', () => {
   before(async () => {
     idenplane = await startFakeIdenplane({ respond: (request) => respond?.(request) });
     client = new Client({ name: 'smoke-test-client', version: '0.0.1' });
+    const env = { ...process.env };
+    delete env.IDENPLANE_PUBLIC_URL;
     await client.connect(new StdioClientTransport({
       command: 'node',
       args: [serverPath],
       env: {
-        ...process.env,
+        ...env,
         IDENPLANE_URL: idenplane.url,
         IDENPLANE_ADMIN_TOKEN: 'dummy',
         IDENPLANE_MCP_READ_ONLY: '',
@@ -86,6 +88,13 @@ describe('MCP server smoke test', () => {
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, pattern);
   }
+
+  it('advertises the brand without icon URLs when stdio has no public URL', () => {
+    const info = client.getServerVersion();
+    assert.equal(info.title, 'Idenplane');
+    assert.equal(info.websiteUrl, 'https://idenplane.com');
+    assert.equal(info.icons, undefined);
+  });
 
   it('lists all expected tools with annotations and description prefixes', async () => {
     const { tools } = await client.listTools();

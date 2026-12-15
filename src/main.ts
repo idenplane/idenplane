@@ -57,6 +57,7 @@ import {
   warnOnUntrustedForwardedFor,
 } from './common/http/deployment-warnings.js';
 import { registerAdminApiV1Alias } from './common/http/admin-api-v1.js';
+import { serveBrandIcons } from './common/http/admin-ui-assets.js';
 import { RequestInputPipe } from './common/pipes/request-input.pipe.js';
 import {
   INSECURE_ADMIN_API_KEY_VALUES,
@@ -350,6 +351,7 @@ async function bootstrap() {
   // helmet (CSP, HSTS, COOP, CORP, ...) and Permissions-Policy; shared with
   // the e2e test application so the suite sees what production sends.
   applySecurityHeaders(app);
+  app.use(serveBrandIcons);
 
   // JSON and SCIM's application/scim+json. After the security headers, so a
   // body the parser rejects (malformed JSON) is answered with them too.

@@ -34,7 +34,7 @@ function environment() {
   return {
     IDENPLANE_MCP_TRANSPORT: 'http',
     IDENPLANE_URL: fake.url,
-    IDENPLANE_PUBLIC_URL: 'https://auth.example.com',
+    IDENPLANE_PUBLIC_URL: 'https://auth.example.com/',
     IDENPLANE_MCP_PUBLIC_URL: resource,
     IDENPLANE_MCP_CLIENT_SECRET: oauth.clientSecret,
     HOST: '127.0.0.1',
@@ -198,12 +198,18 @@ describe('Remote MCP', () => {
     const result = await rpc(token, {
       method: 'initialize',
       params: {
-        protocolVersion: '2025-03-26',
+        protocolVersion: '2025-11-25',
         capabilities: {},
         clientInfo: { name: 'http-smoke', version: '1' },
       },
     });
     assert.equal(result.serverInfo.name, 'idenplane-mcp');
+    assert.equal(result.serverInfo.title, 'Idenplane');
+    assert.equal(result.serverInfo.websiteUrl, 'https://idenplane.com');
+    assert.deepEqual(result.serverInfo.icons, [
+      { src: 'https://auth.example.com/favicon.svg', mimeType: 'image/svg+xml' },
+      { src: 'https://auth.example.com/apple-touch-icon.png', mimeType: 'image/png', sizes: ['180x180'] },
+    ]);
     const res = await post(token, {
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
     });
