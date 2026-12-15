@@ -8,7 +8,11 @@ import {
 } from './admin-route-inventory.js';
 import { accessMatrix, accessMatrixMarkdown } from './admin-access-matrix.js';
 import { accessForMethod } from './admin-access-policy.js';
-import { KEY_SELF_ROUTES, routePermission } from './admin-permissions.js';
+import {
+  decideDelegatedAccess,
+  KEY_SELF_ROUTES,
+  routePermission,
+} from './admin-permissions.js';
 
 /*
  * Fitness test: every admin route the application mounts has an
@@ -222,6 +226,27 @@ describe('admin route authorization (fitness)', () => {
       .map(key)
       .sort();
     expect(anyKey).toEqual([...KEY_SELF_ROUTES].sort());
+  });
+
+  it('keeps console session and factor routes out of delegated access', () => {
+    const reachable = routes
+      .filter((r) => r.policy.scope.kind === 'self')
+      .filter(
+        (r) =>
+          decideDelegatedAccess(
+            'write',
+            routePermission(r.method, r.paths, r.policy.scope),
+            accessForMethod(r.method, r.policy),
+            r.paths,
+          ).allowed,
+      )
+      .map(key)
+      .sort();
+    expect(reachable).toEqual([
+      'GET /admin/auth/me',
+      'GET /admin/auth/permissions',
+      'GET /admin/realms',
+    ]);
   });
 
   it('maps sensitive routes to the expected permission', () => {

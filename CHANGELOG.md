@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- Groundwork for remote MCP: the admin API can accept an access token an admin delegated to the Idenplane MCP server. It never allows more than the admin's current role, and only reads or changes realms, users, groups, roles, clients, sessions and events, never in the master realm. Requests made this way are recorded in admin events with the AI client. Off by default (`MCP_REMOTE_ENABLED`). Adds the `20270326110000_admin_event_delegation` migration.
+
 ## [1.2.0] - 2026-12-15
 
 A minor release:

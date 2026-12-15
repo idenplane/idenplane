@@ -7,6 +7,7 @@ import {
   isAdminRole,
   MASTER_REALM,
   SUPER_ADMIN,
+  type AdminDelegation,
   type AdminPrincipal,
   type ResolvedRealm,
 } from './admin-access-policy.js';
@@ -28,6 +29,8 @@ export interface AuthenticatedAdmin {
    * database. Its `userId` is `api-key:<key id>`.
    */
   apiKey?: ApiKeyScope;
+  /** Verified MCP scope and client. The subject is still a master user. */
+  delegated?: AdminDelegation;
 }
 
 /** Where the admin MFA requirement comes from. */
@@ -84,7 +87,7 @@ export class AdminPrincipalService {
         apiKey: admin.apiKey,
       };
     }
-    if (admin.userId.startsWith(API_KEY_SUBJECT_PREFIX)) {
+    if (!admin.delegated && admin.userId.startsWith(API_KEY_SUBJECT_PREFIX)) {
       const configured = !!this.config.get<string>('ADMIN_API_KEY');
       return {
         kind: 'api-key',
@@ -122,6 +125,7 @@ export class AdminPrincipalService {
     if (!user || !user.enabled) {
       return {
         kind: 'user',
+        ...(admin.delegated && { delegated: admin.delegated }),
         userId: admin.userId,
         username: user?.username ?? null,
         roles: [],
@@ -139,6 +143,7 @@ export class AdminPrincipalService {
 
     return {
       kind: 'user',
+      ...(admin.delegated && { delegated: admin.delegated }),
       userId: user.id,
       username: user.username,
       roles: [...roles].filter(isAdminRole),

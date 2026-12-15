@@ -395,6 +395,52 @@ describe('AdminAuthController', () => {
       expect(res.allRealms).toBe(true);
     });
 
+    it.each([
+      ['super-admin', 'read', false, true],
+      ['super-admin', 'write', true, true],
+      ['realm-admin', 'write', true, false],
+      ['realm-admin', 'read', false, false],
+      ['view-only', 'write', false, true],
+    ] as const)(
+      'reports the intersection for %s with %s scope',
+      async (role, scope, write, allRealms) => {
+        principals.realmNames.mockResolvedValue(['realm-a']);
+        const delegated = { scope, clientId: 'connector' };
+        const req = {
+          adminPrincipal: {
+            ...principal([role]),
+            realmIds: new Set(['a']),
+            delegated: { ...delegated, actorClientId: 'actor' },
+          },
+        } as any;
+        const result = await controller.getPermissions(req);
+        expect(result).toEqual({
+          kind: 'user',
+          scoped: false,
+          apiKey: null,
+          delegated,
+          allRealms,
+          realms: allRealms ? [] : ['realm-a'],
+          permissions: [
+            'realms',
+            'users',
+            'groups',
+            'roles',
+            'clients',
+            'sessions',
+            'events',
+          ].flatMap((resource) =>
+            write
+              ? [`${resource}:read`, `${resource}:write`]
+              : [`${resource}:read`],
+          ),
+        });
+        const me = await controller.getMe(req);
+        expect(me.delegated).toEqual(delegated);
+        expect(me.writeAllRealms).toBe(false);
+      },
+    );
+
     it('needs a resolved admin', async () => {
       await expect(controller.getPermissions({} as any)).rejects.toThrow(
         UnauthorizedException,

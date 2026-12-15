@@ -177,7 +177,11 @@ export class AuditExportService {
         `attachment; filename="${filename}"`,
       );
 
-      res.write(ADMIN_EVENT_CSV_HEADERS.join(',') + '\n');
+      const delegated = events.some((event) => event.delegation != null);
+      const headers = delegated
+        ? [...ADMIN_EVENT_CSV_HEADERS, 'delegation']
+        : ADMIN_EVENT_CSV_HEADERS;
+      res.write(headers.join(',') + '\n');
       for (const evt of events) {
         res.write(
           buildCsvRow([
@@ -191,6 +195,7 @@ export class AuditExportService {
             evt.representation,
             evt.createdAt.toISOString(),
             names.get(evt.adminUserId) ?? null,
+            ...(delegated ? [evt.delegation] : []),
           ]) + '\n',
         );
       }

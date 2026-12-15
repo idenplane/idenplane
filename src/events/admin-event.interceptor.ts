@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Observable, tap } from 'rxjs';
 import type { Request } from 'express';
+import type { AuthenticatedAdmin } from '../admin-rbac/admin-principal.service.js';
+import { delegatedActor } from './admin-event-delegation.js';
 import { EventsService } from './events.service.js';
 import { ResourceType, OperationType } from './event-types.js';
 import type { OperationTypeValue, ResourceTypeValue } from './event-types.js';
@@ -61,7 +63,24 @@ export class AdminEventInterceptor implements NestInterceptor {
   constructor(private readonly eventsService: EventsService) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    const request = context.switchToHttp().getRequest<Request>();
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { adminUser?: AuthenticatedAdmin }>();
+    const admin = request.adminUser;
+    if (!admin?.delegated) return this.record(request, next);
+
+    // Nest starts the handler on subscription. Start it in this request's
+    // context, even for routes the interceptor itself does not record.
+    const { clientId } = admin.delegated;
+    return new Observable((subscriber) =>
+      delegatedActor.run(
+        { adminUserId: admin.userId, delegation: { via: 'mcp', clientId } },
+        () => this.record(request, next).subscribe(subscriber),
+      ),
+    );
+  }
+
+  private record(request: Request, next: CallHandler): Observable<any> {
     const method = request.method;
 
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method))

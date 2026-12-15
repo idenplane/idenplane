@@ -709,12 +709,13 @@ export class TokensService {
   }
 
   /**
-   * OIDC UserInfo. `presentedCert` is the certificate the request presented
-   * (see ClientCertificateSource), read only when the token is
-   * certificate-bound: a bound token without its certificate is 401
-   * `invalid_token` (RFC 8705 §3).
+   * UserInfo and the admin API both need the signed access-token claims and
+   * the current user. Stop before applying UserInfo mappers: they describe
+   * the user to a client and must never supply the caller's authority.
+   * A resource server still checks its own issuer, audience and scopes.
+   * Only UserInfo accepts the DPoP scheme and passes a presentation here.
    */
-  async userinfo(
+  async validateUserAccessToken(
     realm: Realm,
     accessToken: string,
     presentedCert: PresentedCertificateInput = null,
@@ -780,6 +781,27 @@ export class TokensService {
       throw invalidToken('User is disabled');
     }
 
+    return { payload, user };
+  }
+
+  /**
+   * OIDC UserInfo. `presentedCert` is the certificate the request presented
+   * (see ClientCertificateSource), read only when the token is
+   * certificate-bound: a bound token without its certificate is 401
+   * `invalid_token` (RFC 8705 §3).
+   */
+  async userinfo(
+    realm: Realm,
+    accessToken: string,
+    presentedCert: PresentedCertificateInput = null,
+    presentation?: ResourceTokenPresentation,
+  ) {
+    const { payload, user } = await this.validateUserAccessToken(
+      realm,
+      accessToken,
+      presentedCert,
+      presentation,
+    );
     const scopeString = payload['scope'] as string | undefined;
     // The token's scopes were checked when it was issued: its client's own
     // client scopes count too, so their UserInfo mappers run.

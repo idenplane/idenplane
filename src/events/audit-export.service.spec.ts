@@ -221,6 +221,32 @@ describe('AuditExportService', () => {
   });
 
   describe('exportAdminEvents - CSV', () => {
+    it('keeps the verified delegation apart from a deleted resource', async () => {
+      prisma.adminEvent.findMany.mockResolvedValue([
+        {
+          id: 'event-1',
+          realmId: 'realm-1',
+          adminUserId: 'admin-1',
+          operationType: 'DELETE',
+          resourceType: 'CLIENT',
+          resourcePath: '/clients/target',
+          representation: null,
+          delegation: { via: 'mcp', clientId: 'connector' },
+          createdAt: new Date(0),
+        },
+      ]);
+      prisma.$queryRaw.mockResolvedValue([]);
+      const res = makeMockResponse();
+      await service.exportAdminEvents(
+        { realmId: 'realm-1', format: 'csv', offset: 0, limit: 100 },
+        res as any,
+      );
+      const [header, row] = (res.write as jest.Mock).mock.calls;
+      expect(header[0]).toContain('actorName,delegation');
+      expect(row[0]).toContain('""via"":""mcp""');
+      expect(row[0]).toContain('""clientId"":""connector""');
+    });
+
     it('should write header row and one data row', async () => {
       const mockEvents = [
         {

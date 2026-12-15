@@ -24,7 +24,9 @@ import {
   SCOPED_KEY_PREFIX,
   type KeyAuthentication,
 } from '../../admin-api-keys/admin-api-keys.service.js';
-import type { ApiKeyScope } from '../../admin-rbac/admin-permissions.js';
+import type { AuthenticatedAdmin } from '../../admin-rbac/admin-principal.service.js';
+import { DelegatedAdminService } from '../../admin-auth/delegated-admin.service.js';
+import { DpopTokenError } from '../../dpop/dpop-binding.js';
 
 /** Reads metadata from a handler or class; nothing for anything else. */
 function metadataOf(key: string, target: unknown): unknown {
@@ -124,6 +126,7 @@ export class AdminApiKeyGuard implements CanActivate {
     // Optional so that test modules without it keep compiling; without it,
     // every scoped key is refused.
     @Optional() private readonly scopedKeys?: AdminApiKeysService,
+    @Optional() private readonly delegatedAdmins?: DelegatedAdminService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -141,13 +144,16 @@ export class AdminApiKeyGuard implements CanActivate {
     }
 
     type AdminRequest = Request & {
-      adminUser?: { userId: string; roles: string[]; apiKey?: ApiKeyScope };
+      adminUser?: AuthenticatedAdmin;
     };
     const adminReq = request as AdminRequest;
 
     // Try Bearer token (admin JWT) first
     const authHeader = request.headers['authorization'];
     if (authHeader && authHeader.startsWith('Bearer ')) {
+      // A controller can run this guard again after authorization. Keep the
+      // delegated user's live roles and the credential we just authorized.
+      if (adminReq.adminUser?.delegated) return true;
       const token = authHeader.slice(7);
       try {
         const adminUser = await this.adminAuthService.validateAdminToken(
@@ -160,7 +166,32 @@ export class AdminApiKeyGuard implements CanActivate {
         // A certificate-bound token without its certificate is refused
         // outright with its RFC 6750 challenge (RFC 8705 §3).
         if (err instanceof CertificateBindingError) throw err;
-        // Fall through to API key check
+        // Off by default, checked anew for each request. An access token
+        // rejected here still leaves the usual API key fallback, except
+        // when a proof was required and the client did not present it.
+        if (
+          this.configService.get<string>('MCP_REMOTE_ENABLED') === 'true' &&
+          this.delegatedAdmins
+        ) {
+          if (err instanceof DpopTokenError) throw err;
+          try {
+            const admin = await this.delegatedAdmins.authenticate(
+              token,
+              request,
+            );
+            if (admin) {
+              adminReq.adminUser = admin;
+              return true;
+            }
+          } catch (error) {
+            if (
+              error instanceof CertificateBindingError ||
+              error instanceof DpopTokenError
+            ) {
+              throw error;
+            }
+          }
+        }
       }
     }
 
