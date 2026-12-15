@@ -3658,7 +3658,11 @@ describe('AuthService', () => {
           resourceIdentifier: { in: [API] },
           enabled: true,
         },
-        select: { resourceIdentifier: true },
+        select: {
+          resourceIdentifier: true,
+          registrationMetadata: true,
+          clientId: true,
+        },
       });
       // The resource alone: the token is for that API.
       expect(accessPayload()['aud']).toBe(API);

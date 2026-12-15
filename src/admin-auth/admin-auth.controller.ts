@@ -1,3 +1,4 @@
+import { remoteEnabled } from '../mcp/mcp-config.js';
 import {
   Controller,
   Post,
@@ -442,6 +443,8 @@ export class AdminAuthController {
       roles: principal.roles,
       ...delegationOf(principal),
       superAdmin,
+      ...(remoteEnabled() &&
+        !principal.delegated && { mcpRemoteEnabled: true }),
       /** Reads every realm (super-admin or view-only). */
       readAllRealms: superAdmin || principal.roles.includes(VIEW_ONLY),
       /** Changes every realm and runs server-wide operations. */

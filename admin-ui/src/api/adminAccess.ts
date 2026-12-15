@@ -9,6 +9,7 @@ export interface AdminMe {
   kind: 'user' | 'api-key';
   roles: AdminRole[];
   superAdmin: boolean;
+  mcpRemoteEnabled?: boolean;
   /** Reads every realm (super-admin or view-only). */
   readAllRealms: boolean;
   /** Changes every realm and runs server-wide operations. */
@@ -63,4 +64,26 @@ export async function setAdminRealms(
     { realms },
   );
   return data;
+}
+
+export interface ConnectedApp {
+  clientId: string;
+  name: string;
+  redirectHost: string;
+  userId: string | null;
+  username: string | null;
+  scope: string;
+  consentedAt: string | null;
+  lastUsed: string | null;
+}
+
+const connectionsPath = (all: boolean) => all ? '/mcp/connections' : '/auth/connected-apps';
+
+export async function connectedApps(all: boolean): Promise<ConnectedApp[]> {
+  const { data } = await apiClient.get<ConnectedApp[]>(connectionsPath(all));
+  return data;
+}
+
+export async function revokeApp(clientId: string, all: boolean) {
+  await apiClient.delete(`${connectionsPath(all)}/${encodeURIComponent(clientId)}`);
 }

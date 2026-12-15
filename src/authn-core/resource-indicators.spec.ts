@@ -57,8 +57,31 @@ describe('resource indicators (RFC 8707)', () => {
           resourceIdentifier: { in: [API] },
           enabled: true,
         },
-        select: { resourceIdentifier: true },
+        select: {
+          resourceIdentifier: true,
+          registrationMetadata: true,
+          clientId: true,
+        },
       });
+    });
+
+    it('does not resolve a previous MCP seed when the switch is off', async () => {
+      const env = process.env;
+      const prisma = db([]);
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          registrationMetadata: { idenplaneMcp: 'server' },
+        },
+      ]);
+      try {
+        process.env = { ...env, MCP_REMOTE_ENABLED: 'false' };
+        await expect(
+          resolveResources(prisma as never, 'master', API),
+        ).rejects.toThrow(InvalidTargetError);
+      } finally {
+        process.env = env;
+      }
     });
 
     it('asks nothing when the request names no resource', async () => {

@@ -15,6 +15,7 @@ export interface AdminPermissions {
   username: string | null;
   isApiKey: boolean;
   isSuperAdmin: boolean;
+  mcpRemoteEnabled?: boolean;
   /** Server-wide pages and actions: plugins, upgrade, system, realm create/import/export/delete, admin accounts. */
   canManageServer: boolean;
   canReadRealm: (realm: string | undefined) => boolean;
@@ -54,6 +55,7 @@ export function permissionsFrom(me: AdminMe): AdminPermissions {
     username: me.username,
     isApiKey: me.kind === 'api-key',
     isSuperAdmin,
+    ...(me.mcpRemoteEnabled && { mcpRemoteEnabled: true }),
     canManageServer: isSuperAdmin,
     canReadRealm: (realm) =>
       isSuperAdmin ||

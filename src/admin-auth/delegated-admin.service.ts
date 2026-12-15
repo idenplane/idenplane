@@ -78,8 +78,8 @@ export class DelegatedAdminService {
       payload['azp'] === undefined ? payload['client_id'] : payload['azp'];
     if (!serverClientId || azp !== serverClientId) return null;
 
-    // PR 2 makes the exchange copy the subject token's azp to mcp_client_id.
-    // Until then the audit trail names the authenticated MCP server.
+    // The exchange copies the subject token's azp. Older delegations
+    // without it still identify the authenticated MCP server.
     const app = payload['mcp_client_id'];
     const clientId = typeof app === 'string' && app ? app : serverClientId;
     const act = payload['act'];

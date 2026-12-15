@@ -271,6 +271,44 @@ describe('ClientRegistrationService', () => {
       );
     });
 
+    it('keeps the stored master policy when the switch is off and never opens another realm', async () => {
+      const env = process.env;
+      const master = {
+        ...realm,
+        name: 'master',
+        clientRegistrationEnabled: false,
+      };
+      try {
+        process.env = { ...env, MCP_REMOTE_ENABLED: 'false' };
+        const req = { redirect_uris: [REDIRECT] };
+        expect((await refusal(service.register(master, req, {}))).status).toBe(
+          403,
+        );
+        await expect(
+          service.register(
+            {
+              ...master,
+              clientRegistrationEnabled: true,
+              clientRegistrationOpen: true,
+            },
+            req,
+            {},
+          ),
+        ).resolves.toMatchObject({
+          token_endpoint_auth_method: 'client_secret_basic',
+        });
+        process.env['MCP_REMOTE_ENABLED'] = 'true';
+        expect((await refusal(service.register(realm, req, {}))).status).toBe(
+          401,
+        );
+        expect((await refusal(service.register(master, req, {}))).code).toBe(
+          'invalid_redirect_uri',
+        );
+      } finally {
+        process.env = env;
+      }
+    });
+
     it('is refused while the realm has registration off', async () => {
       const err = await refusal(
         service.register(

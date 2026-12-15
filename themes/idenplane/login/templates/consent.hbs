@@ -1,5 +1,13 @@
+{{#if mcpDenied}}
+<div class="auth-error" role="alert">{{msg "mcpDenied"}}</div>
+{{else}}
 <h2 class="auth-subtitle">{{msgArgs "consentRequestingAccess" clientName}}</h2>
 
+{{#if mcpRedirectHost}}
+<p class="consent-description">{{msg "mcpAppName"}}</p>
+<p class="consent-description"><strong>{{msgArgs "mcpRedirect" mcpRedirectHost}}</strong></p>
+<p class="consent-description">{{msg "mcpPermissions"}}</p>
+{{/if}}
 <p class="consent-description">{{msg "consentWouldLikeTo"}}</p>
 
 {{#if info}}
@@ -57,9 +65,13 @@
   </div>
   {{else}}
   <ul class="consent-scopes">
+    {{#if mcpScopes}}
+    {{#each mcpScopes}}<li>{{msg this}}</li>{{/each}}
+    {{else}}
     {{#each scopes}}
     <li>{{this}}</li>
     {{/each}}
+    {{/if}}
   </ul>
   {{/if}}
 
@@ -68,6 +80,7 @@
     <button type="submit" name="action" value="deny" class="btn-secondary">{{msg "consentDeny"}}</button>
   </div>
 </form>
+{{/if}}
 
 <style nonce="{{scriptNonce}}">
 .gdpr-consent-section {

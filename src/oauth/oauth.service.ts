@@ -1,3 +1,13 @@
+import { AdminPrincipalService } from '../admin-rbac/admin-principal.service.js';
+import { decideAdminMfa } from '../admin-rbac/admin-access-policy.js';
+import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
+import {
+  MCP_READ,
+  MCP_SCOPES,
+  mcpClientActive,
+  mcpKind,
+  remoteEnabled,
+} from '../mcp/mcp-config.js';
 import {
   Injectable,
   BadRequestException,
@@ -15,6 +25,7 @@ import {
   INVALID_TARGET,
   InvalidTargetError,
   resolveResources,
+  resourceValues,
 } from '../authn-core/resource-indicators.js';
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import type { AuthContext } from '../authn-core/auth-context.js';
@@ -68,7 +79,26 @@ export class OAuthService {
     private readonly scopesService: ScopesService,
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
     @Optional() private readonly par?: PushedAuthorizationService,
+    @Optional() private readonly principals?: AdminPrincipalService,
   ) {}
+
+  /** Check the same live roles and factor policy as the admin API. */
+  async mcpAccess(userId: string, acr?: string) {
+    if (!this.principals || !remoteEnabled()) return 'denied';
+    const principal = await this.principals.load({ userId, roles: [] });
+    if (principal.kind !== 'user' || !principal.roles.length) return 'denied';
+    const { required } = await this.principals.adminMfaPolicy();
+    const refusal = decideAdminMfa(
+      {
+        required,
+        enrolled: !!principal.mfaEnrolled,
+        tokenMfa: satisfiesAcr(acr ?? ACR_PASSWORD, ACR_MFA),
+        now: Math.floor(Date.now() / 1000),
+      },
+      { mfaExempt: null, recentMfa: false },
+    );
+    return refusal ? 'mfa' : 'allowed';
+  }
 
   /**
    * Validate the OAuth authorization request parameters and return the client.
@@ -153,6 +183,37 @@ export class OAuthService {
       );
     }
 
+    if (mcpKind(client) === 'connector') {
+      // Repeat on hosted continuations. Every value came through the browser.
+      const resources = resourceValues(params.resource);
+      const resource = process.env['MCP_PUBLIC_URL'];
+      if (!resource || resources.some((value) => value !== resource)) {
+        throw new AuthorizationRequestError(
+          'invalid_target',
+          'Only the MCP server resource is allowed',
+          'requested',
+        );
+      }
+      params.resource = resource;
+      // Connector grants already rotate refresh tokens. Accept offline_access
+      // without extending the session. Only MCP permissions go to consent.
+      const scopes = splitScopes(params.scope).filter((s) =>
+        MCP_SCOPES.includes(s),
+      );
+      if (!scopes.length) scopes.push(MCP_READ);
+      // A hosted form can be posted directly. Enforce the registration's
+      // scope ceiling before even storing a consent request.
+      const metadata = client.registrationMetadata as { scope?: string };
+      const registered = splitScopes(metadata.scope);
+      if (scopes.some((scope) => !registered.includes(scope))) {
+        throw new AuthorizationRequestError(
+          'invalid_scope',
+          'Only the MCP scopes registered for this application are allowed',
+          'requested',
+        );
+      }
+      params.scope = scopes.join(' ');
+    }
     return client;
   }
 
@@ -177,7 +238,7 @@ export class OAuthService {
     const client = await this.prisma.client.findUnique({
       where: { realmId_clientId: { realmId: realm.id, clientId } },
     });
-    if (!client?.enabled) {
+    if (!client?.enabled || !mcpClientActive(realm, client)) {
       throw new NotFoundException('Client not found');
     }
 
@@ -249,6 +310,21 @@ export class OAuthService {
       throw new BadRequestException(targets.description);
     }
     const { resources } = targets;
+    if (mcpKind(client) === 'connector') {
+      const consent = await this.prisma.userConsent.findUnique({
+        where: { userId_clientId: { userId: user.id, clientId: client.id } },
+      });
+      if (
+        !consent ||
+        !splitScopes(params.scope).every((s) => consent.scopes.includes(s)) ||
+        (await this.mcpAccess(user.id, authContext.acr)) !== 'allowed'
+      ) {
+        throw new AuthorizationRequestError(
+          'access_denied',
+          'An administrator must sign in and approve this connection',
+        );
+      }
+    }
 
     // RFC 9126 §5/§6: a client that must use PAR gets a code only for the
     // exact parameters of a request_uri the authorization endpoint used.
@@ -297,10 +373,15 @@ export class OAuthService {
       realm.id,
       requestedScopes,
     );
+    // A later default-scope assignment must never widen MCP consent.
     const effectiveScope =
-      effectiveScopes.length > 0 || params.scope !== undefined
-        ? this.scopesService.toString(effectiveScopes)
-        : undefined;
+      mcpKind(client) === 'connector'
+        ? this.scopesService.toString(
+            effectiveScopes.filter((s) => requestedScopes.includes(s)),
+          )
+        : effectiveScopes.length > 0 || params.scope !== undefined
+          ? this.scopesService.toString(effectiveScopes)
+          : undefined;
 
     const code = randomBytes(32).toString('hex');
 

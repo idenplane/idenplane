@@ -1,3 +1,8 @@
+import { MCP_REGISTRATIONS, mcpRealm } from '../mcp/mcp-config.js';
+import {
+  checkMcpCapacity,
+  validateMcpRegistration,
+} from './mcp-registration.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { withoutRemovedGrantTypes } from '../clients/grant-types.js';
 import { Prisma, type Client, type Realm } from '@prisma/client';
@@ -108,6 +113,7 @@ export class ClientRegistrationService {
     req: RegistrationRequest,
   ): Promise<Record<string, unknown>> {
     return this.audited(realm, 'register', req, undefined, async () => {
+      if (mcpRealm(realm)) return this.registerMcp(realm, body, req);
       if (!realm.clientRegistrationEnabled) throw notEnabled();
       const token = bearerToken(req.authorization);
       let initialAccessTokenId: string | null = null;
@@ -192,6 +198,65 @@ export class ClientRegistrationService {
         clientSecret: rawSecret,
       });
     });
+  }
+
+  /**
+   * Count and insert together across replicas. Unlike regular DCR there
+   * are no default scopes and no RFC 7592 management token: a callback
+   * cannot be replaced underneath an admin's existing consent.
+   */
+  private async registerMcp(
+    realm: Realm,
+    body: unknown,
+    req: RegistrationRequest,
+  ) {
+    const r = validateMcpRegistration(body);
+    const clientId = randomUUID();
+    const realmId = realm.id;
+    const client = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7204311864)`;
+      checkMcpCapacity(
+        await tx.client.count({ where: { realmId, ...MCP_REGISTRATIONS } }),
+      );
+      return tx.client.create({
+        data: {
+          realmId,
+          clientId,
+          name: r.clientName,
+          dynamicallyRegistered: true,
+          clientType: 'PUBLIC',
+          tokenEndpointAuthMethod: 'none',
+          requireConsent: true,
+          redirectUris: r.redirectUris,
+          webOrigins: [],
+          grantTypes: r.grantTypes,
+          postLogoutRedirectUris: r.postLogoutRedirectUris,
+          requirePushedAuthorizationRequests:
+            r.requirePushedAuthorizationRequests,
+          registrationMetadata: { ...r.metadata, idenplaneMcp: 'connector' },
+          optionalScopes: {
+            create: r.clientScopes.map((name) => ({
+              clientScope: { connect: { realmId_name: { realmId, name } } },
+            })),
+          },
+        },
+        select: INFO_SELECT,
+      });
+    });
+    this.recordAdminEvent(realm, OperationType.CREATE, client, req);
+    void this.events.recordLoginEvent({
+      realmId,
+      type: LoginEventType.CLIENT_REGISTER,
+      clientId,
+      ipAddress: req.ip,
+      details: {
+        open: true,
+        mcp: true,
+        grantTypes: r.grantTypes,
+        tokenEndpointAuthMethod: 'none',
+      },
+    });
+    return this.information(realm, client, {});
   }
 
   /** RFC 7592 §2.1: the client's registration. */
@@ -531,7 +596,7 @@ export class ClientRegistrationService {
   private information(
     realm: Realm,
     client: RegisteredClient,
-    extra: { registrationAccessToken: string; clientSecret?: string },
+    extra: { registrationAccessToken?: string; clientSecret?: string },
   ): Record<string, unknown> {
     const metadata = (client.registrationMetadata ??
       {}) as StoredRegistrationMetadata;
@@ -542,8 +607,10 @@ export class ClientRegistrationService {
         ? { client_secret: extra.clientSecret, client_secret_expires_at: 0 }
         : {}),
       client_id_issued_at: Math.floor(client.createdAt.getTime() / 1000),
-      registration_access_token: extra.registrationAccessToken,
-      registration_client_uri: this.configurationUrl(realm, client.clientId),
+      ...(extra.registrationAccessToken && {
+        registration_access_token: extra.registrationAccessToken,
+        registration_client_uri: this.configurationUrl(realm, client.clientId),
+      }),
       ...(client.name ? { client_name: client.name } : {}),
       redirect_uris: client.redirectUris,
       ...(client.postLogoutRedirectUris.length > 0

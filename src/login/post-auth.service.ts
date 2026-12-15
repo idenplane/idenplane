@@ -1,3 +1,4 @@
+import { mcpKind } from '../mcp/mcp-config.js';
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import {
@@ -118,9 +119,9 @@ export class PostAuthService {
     }
 
     // prompt=consent asks again even when consent was given before.
-    const forceConsent = (oauthParams['prompt'] ?? '')
-      .split(' ')
-      .includes('consent');
+    const connector = mcpKind(client) === 'connector';
+    const forceConsent =
+      connector || (oauthParams['prompt'] ?? '').split(' ').includes('consent');
     if (client.requireConsent || forceConsent) {
       const scopes = (oauthParams['scope'] ?? 'openid')
         .split(' ')
@@ -134,6 +135,9 @@ export class PostAuthService {
           userId: user.id,
           clientId: client.id,
           clientName: client.name ?? client.clientId,
+          ...(connector && {
+            mcpRedirectHost: new URL(oauthParams['redirect_uri']).host,
+          }),
           realmName: realm.name,
           scopes,
           oauthParams,

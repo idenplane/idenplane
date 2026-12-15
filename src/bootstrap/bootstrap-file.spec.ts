@@ -164,23 +164,25 @@ describe('parseBootstrapFile', () => {
       ]);
     });
 
-    it.each(['ADMIN_API_KEY', 'WEBHOOK_SECRET_KEY', 'DATABASE_URL'])(
-      'refuses the server secret %s',
-      (name) => {
-        const problems = problemsOf(
-          {
-            version: 1,
-            realms: [
-              realmDoc({
-                realm: { name: 'acme', displayName: `\${env:${name}}` },
-              }),
-            ],
-          },
-          { [name]: 'dummy-value' },
-        );
-        expect(problems[0].message).toMatch(/server secret/);
-      },
-    );
+    it.each([
+      'ADMIN_API_KEY',
+      'MCP_SERVER_CLIENT_SECRET',
+      'WEBHOOK_SECRET_KEY',
+      'DATABASE_URL',
+    ])('refuses the server secret %s', (name) => {
+      const problems = problemsOf(
+        {
+          version: 1,
+          realms: [
+            realmDoc({
+              realm: { name: 'acme', displayName: `\${env:${name}}` },
+            }),
+          ],
+        },
+        { [name]: 'dummy-value' },
+      );
+      expect(problems[0].message).toMatch(/server secret/);
+    });
 
     it('never puts a value in a message', () => {
       try {

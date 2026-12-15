@@ -55,6 +55,37 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
+    it('serves path-inserted metadata only while enabled and only extends master', async () => {
+      const saved = process.env;
+      const master = { ...realm, name: 'master' };
+      try {
+        process.env = { ...saved };
+        delete process.env['MCP_REMOTE_ENABLED'];
+        const off = await controller.discovery(master);
+        expect(off.registration_endpoint).toBeUndefined();
+        expect(off.scopes_supported).not.toContain('idenplane-mcp:read');
+        expect(() => controller.oauthMetadata(master)).toThrow();
+        const ordinary = await controller.discovery(realm);
+        process.env['MCP_REMOTE_ENABLED'] = 'true';
+        await expect(controller.oauthMetadata(realm)).resolves.toEqual(
+          ordinary,
+        );
+        const enabled = await controller.oauthMetadata(master);
+        expect(enabled.registration_endpoint).toBe(
+          'https://auth.example.com/realms/master/clients-registrations/openid-connect',
+        );
+        expect(enabled.scopes_supported).toEqual([
+          ...off.scopes_supported,
+          'idenplane-mcp:read',
+          'idenplane-mcp:write',
+        ]);
+        process.env['MCP_REMOTE_ENABLED'] = 'false';
+        await expect(controller.discovery(master)).resolves.toEqual(off);
+      } finally {
+        process.env = saved;
+      }
+    });
+
     it('advertises the response modes supported by the authorization endpoint', async () => {
       const result = await controller.discovery(realm);
       expect(result.response_modes_supported).toEqual([

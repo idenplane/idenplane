@@ -8,6 +8,8 @@ export interface ConsentRequest {
   userId: string;
   clientId: string;
   clientName: string;
+  /** Actual validated callback, kept server-side through the form post. */
+  mcpRedirectHost?: string;
   realmName: string;
   scopes: string[];
   oauthParams: Record<string, string>;
