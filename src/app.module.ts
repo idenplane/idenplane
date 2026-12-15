@@ -6,7 +6,7 @@ import { ServeStaticModule } from '@nestjs/serve-static';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { join } from 'path';
+import { ADMIN_UI_ROOT } from './common/http/admin-ui-assets.js';
 import { loggerParams } from './common/logging/startup-logger.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { CryptoModule } from './crypto/crypto.module.js';
@@ -107,7 +107,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     }),
     ScheduleModule.forRoot(),
     ServeStaticModule.forRoot({
-      rootPath: join(__dirname, 'admin-ui'),
+      rootPath: ADMIN_UI_ROOT,
       serveRoot: '/console',
     }),
     RedisModule,

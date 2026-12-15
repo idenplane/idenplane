@@ -23,6 +23,12 @@ function parseUrl(name: string, value: string, publicUrl = false): URL {
   return url;
 }
 
+/** The public base advertised to clients by either transport. */
+export function publicBaseUrl(value: string): string {
+  parseUrl('IDENPLANE_PUBLIC_URL', value, true);
+  return value.replace(/\/+$/, '');
+}
+
 function allowedOrigins(): Set<string> {
   const name = 'IDENPLANE_MCP_ALLOWED_ORIGINS';
   const origins = new Set<string>();
@@ -42,8 +48,7 @@ export function httpConfig() {
   }
   const serverUrl = setting('IDENPLANE_URL');
   parseUrl('IDENPLANE_URL', serverUrl);
-  const publicUrl = setting('IDENPLANE_PUBLIC_URL', serverUrl);
-  parseUrl('IDENPLANE_PUBLIC_URL', publicUrl, true);
+  const publicUrl = publicBaseUrl(setting('IDENPLANE_PUBLIC_URL', serverUrl));
   // Keep the configured spelling for the JWT audience and metadata resource.
   const resource = setting('IDENPLANE_MCP_PUBLIC_URL');
   const { origin, pathname } = parseUrl('IDENPLANE_MCP_PUBLIC_URL', resource, true);
@@ -67,7 +72,8 @@ export function httpConfig() {
   }
   return {
     serverUrl: serverUrl.replace(/\/+$/, ''),
-    issuer: `${publicUrl.replace(/\/+$/, '')}/realms/master`,
+    publicUrl,
+    issuer: `${publicUrl}/realms/master`,
     resource, origin, pathname, clientId, clientSecret, audience,
     port: Number(port), host,
     allowedOrigins: allowedOrigins(),

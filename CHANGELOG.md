@@ -15,6 +15,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - With remote MCP enabled, AI apps can register and request access through the master realm. Admins can review and revoke connections in the console.
 - `idenplane-mcp` can serve remote connectors such as claude.ai over Streamable HTTP with OAuth. Each admin sees the tools their permissions and approved scopes allow. Local stdio remains the default.
 - The Idenplane image runs the MCP server with the `mcp` command. Enable it with the Compose `mcp` profile or Helm's `mcp.enabled` value. The [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp) covers setup, access and revocation.
+- Idenplane serves public icons at the server root, and the MCP connector advertises them to AI apps.
 
 ### Fixed
 

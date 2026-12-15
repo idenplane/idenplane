@@ -14,10 +14,18 @@ import { type KeyAccess, ToolGate } from './access.js';
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
 
 /** Both transports expose exactly the tools this caller may use. */
-export function createMcpServer(apiClient: IdenplaneClient, access: KeyAccess): McpServer {
+export function createMcpServer(
+  apiClient: IdenplaneClient, access: KeyAccess, publicUrl?: string,
+): McpServer {
   const server = new McpServer({
     name: 'idenplane-mcp',
     version,
+    title: 'Idenplane',
+    websiteUrl: 'https://idenplane.com',
+    icons: publicUrl ? [
+      { src: `${publicUrl}/favicon.svg`, mimeType: 'image/svg+xml' },
+      { src: `${publicUrl}/apple-touch-icon.png`, mimeType: 'image/png', sizes: ['180x180'] },
+    ] : undefined,
   });
 
   const gate = new ToolGate(server, access);

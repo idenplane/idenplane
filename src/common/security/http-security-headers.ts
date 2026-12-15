@@ -34,8 +34,9 @@ export const PERMISSIONS_POLICY = [
 /**
  * Paths whose responses are meant to be embedded by other sites without
  * CORS (an <img> of a realm logo in a client app or a webmail), so their
- * Cross-Origin-Resource-Policy is `cross-origin`. Everything else is
- * `same-origin`: no other site can pull an Idenplane response into its own
+ * Cross-Origin-Resource-Policy is `cross-origin`. The public brand icons
+ * set the same header when served. Everything else is `same-origin`:
+ * no other site can pull an Idenplane response into its own
  * process with a no-cors request. CORS requests (discovery, JWKS, the token
  * endpoint called from SPAs) are not affected by CORP.
  */

@@ -69,7 +69,7 @@ function router(config: HttpConfig) {
 
     const body = await readBody(req, res);
     if (body === undefined || res.destroyed) return;
-    const server = createMcpServer(caller.client, caller.access);
+    const server = createMcpServer(caller.client, caller.access, config.publicUrl);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
