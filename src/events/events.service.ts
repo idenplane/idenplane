@@ -8,7 +8,11 @@ import { ModuleRef } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { redactAdminRepresentation } from './admin-event-redaction.js';
-import { LoginEventType } from './event-types.js';
+import { LoginEventType, OperationType, ResourceType } from './event-types.js';
+import {
+  delegatedActor,
+  type DelegatedActor,
+} from './admin-event-delegation.js';
 import { findUserByLoginName } from '../login/login-identifier.js';
 import { resolveAdminActorNames } from './admin-event-actors.js';
 import type {
@@ -45,6 +49,8 @@ export interface RecordLoginEventParams {
 export interface RecordAdminEventParams {
   realmId: string;
   adminUserId: string;
+  /** Guard refusals happen before the interceptor establishes the actor. */
+  delegation?: DelegatedActor['delegation'];
   operationType: OperationTypeValue;
   resourceType: ResourceTypeValue;
   resourcePath: string;
@@ -271,6 +277,29 @@ export class EventsService implements OnApplicationBootstrap {
     );
   }
 
+  /** Like a refused scoped key, a refused delegation is a master event. */
+  async recordDelegatedDenial(
+    actor: DelegatedActor,
+    detail: { method: string; path: string; reason: string; ipAddress: string },
+  ): Promise<void> {
+    const master = await this.prisma.realm.findUnique({
+      where: { name: 'master' },
+      select: { id: true },
+    });
+    if (!master) return;
+    const { ipAddress, ...refusal } = detail;
+    await this.recordAdminEvent({
+      realmId: master.id,
+      ...actor,
+      operationType: OperationType.UPDATE,
+      resourceType: ResourceType.ADMIN_DELEGATION,
+      resourcePath: 'admin-delegation',
+      representation: { action: 'use-denied', ...refusal },
+      ipAddress,
+      always: true,
+    });
+  }
+
   async recordAdminEvent(params: RecordAdminEventParams): Promise<void> {
     const realm = await this.prisma.realm.findUnique({
       where: { id: params.realmId },
@@ -278,6 +307,11 @@ export class EventsService implements OnApplicationBootstrap {
     });
     if (!realm) return;
     if (!realm.adminEventsEnabled && !params.always) return;
+
+    const actor = delegatedActor.getStore() ?? {
+      adminUserId: params.adminUserId,
+      ...(params.delegation && { delegation: params.delegation }),
+    };
 
     // Every writer (the admin API interceptor, SCIM, auth flows,
     // impersonation) is redacted here, so none can record a secret, in the
@@ -294,7 +328,7 @@ export class EventsService implements OnApplicationBootstrap {
     try {
       recorded = await this.chain.append({
         realmId: params.realmId,
-        adminUserId: params.adminUserId,
+        ...actor,
         operationType: params.operationType,
         resourceType: params.resourceType,
         resourcePath: params.resourcePath,
@@ -317,7 +351,7 @@ export class EventsService implements OnApplicationBootstrap {
         eventType: webhookEvent.eventType,
         payload: {
           ...webhookEvent.ids,
-          adminUserId: params.adminUserId,
+          ...actor,
           operationType: params.operationType,
           resourceType: params.resourceType,
           resourcePath: params.resourcePath,
@@ -333,7 +367,7 @@ export class EventsService implements OnApplicationBootstrap {
           eventType: e.eventType,
           payload: {
             ...e.ids,
-            adminUserId: params.adminUserId,
+            ...actor,
             resourceType: params.resourceType,
             resourcePath: params.resourcePath,
             ipAddress: params.ipAddress,
@@ -347,7 +381,7 @@ export class EventsService implements OnApplicationBootstrap {
       `admin.${params.operationType.toLowerCase()}`,
       {
         category: 'admin',
-        adminUserId: params.adminUserId,
+        ...actor,
         operationType: params.operationType,
         resourceType: params.resourceType,
         resourcePath: params.resourcePath,

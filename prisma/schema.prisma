@@ -1885,6 +1885,8 @@ model AdminEvent {
   resourceType   String   @map("resource_type")
   resourcePath   String   @map("resource_path")
   representation Json?
+  /// Verified actor metadata for a delegated request, separate from its body.
+  delegation     Json?
   ipAddress      String?  @map("ip_address")
   createdAt      DateTime @default(now()) @map("created_at")
   /// Position in the realm's tamper-evident chain (events/admin-event-chain.ts).

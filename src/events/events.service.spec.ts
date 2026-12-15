@@ -3,6 +3,8 @@ jest.mock('../crypto/jwk.service.js', () => ({
   JwkService: jest.fn(),
 }));
 
+import { defer, lastValueFrom } from 'rxjs';
+import { AdminEventInterceptor } from './admin-event.interceptor.js';
 import { EventsService } from './events.service.js';
 import {
   createMockPrismaService,
@@ -172,6 +174,62 @@ describe('EventsService', () => {
       );
       const sent = JSON.stringify(streams.dispatchToStreams.mock.calls[0][2]);
       expect(sent).not.toContain('s3cret');
+    });
+
+    it('keeps the delegated actor on service and interceptor events', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      const actor = {
+        adminUserId: 'admin-1',
+        delegation: { via: 'mcp', clientId: 'connector' },
+      };
+      const request = {
+        method: 'DELETE',
+        path: '/admin/realms/acme/clients/target',
+        realm: { id: 'realm-1' },
+        adminUser: {
+          userId: actor.adminUserId,
+          delegated: { scope: 'write', clientId: 'connector' },
+        },
+      };
+      const context = { switchToHttp: () => ({ getRequest: () => request }) };
+      const interceptor = new AdminEventInterceptor(service);
+      const record = jest.spyOn(service, 'recordAdminEvent');
+      const inner = {
+        realmId: 'realm-1',
+        adminUserId: 'system',
+        operationType: OperationType.UPDATE,
+        resourceType: ResourceType.SCIM_TOKEN,
+        resourcePath: 'scim-tokens/example',
+        representation: { delegation: { clientId: 'untrusted' } },
+      };
+      await lastValueFrom(
+        interceptor.intercept(context as never, {
+          handle: () => defer(() => service.recordAdminEvent(inner)),
+        }),
+      );
+      // The interceptor records its event without holding up the response.
+      await Promise.all(record.mock.results.map((r) => r.value));
+      expect(prisma.adminEvent.create).toHaveBeenCalledTimes(2);
+      for (const [args] of prisma.adminEvent.create.mock.calls) {
+        expect(args.data).toMatchObject(actor);
+      }
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({ ...actor, clientId: 'target' }),
+        }),
+      );
+      expect(streams.dispatchToStreams).toHaveBeenCalledWith(
+        'realm-1',
+        'admin.delete',
+        expect.objectContaining(actor),
+      );
+      await service.recordAdminEvent(inner);
+      expect(
+        prisma.adminEvent.create.mock.calls[2][0].data.delegation,
+      ).toBeUndefined();
+      expect(prisma.adminEvent.create.mock.calls[2][0].data.adminUserId).toBe(
+        'system',
+      );
     });
 
     it('sends an admin change to webhooks as its event type, redacted', async () => {

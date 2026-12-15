@@ -52,6 +52,7 @@ import {
   ADMIN_PERMISSIONS,
   READ_ONLY_PERMISSIONS,
   REALM_ADMIN_PERMISSIONS,
+  delegatedPermissions,
   impliedPermissions,
 } from '../admin-rbac/admin-permissions.js';
 import { AdminMfaService } from '../admin-mfa/admin-mfa.service.js';
@@ -66,6 +67,13 @@ type AdminRequest = Request & {
   adminUser?: AuthenticatedAdmin;
   adminPrincipal?: AdminPrincipal;
 };
+
+/** Who am I describes the client and scope, without the actor chain. */
+function delegationOf({ delegated }: AdminPrincipal) {
+  if (!delegated) return {};
+  const { scope, clientId } = delegated;
+  return { delegated: { scope, clientId } };
+}
 
 @ApiTags('Admin Auth')
 @Controller('admin/auth')
@@ -432,11 +440,12 @@ export class AdminAuthController {
       username: principal.username,
       kind: principal.kind,
       roles: principal.roles,
+      ...delegationOf(principal),
       superAdmin,
       /** Reads every realm (super-admin or view-only). */
       readAllRealms: superAdmin || principal.roles.includes(VIEW_ONLY),
       /** Changes every realm and runs server-wide operations. */
-      writeAllRealms: superAdmin,
+      writeAllRealms: superAdmin && !principal.delegated,
       /** Realms managed as a realm-admin (never master). */
       managedRealms: principal.roles.includes(REALM_ADMIN)
         ? await this.principals.realmNames(principal.realmIds)
@@ -462,7 +471,9 @@ export class AdminAuthController {
    * exactly its own scope; this is what the MCP server reads to decide
    * which tools to offer. For an admin user or the static admin API key,
    * the permissions its role amounts to (the role still decides each
-   * request).
+   * request). A delegated user gets just the part of those permissions
+   * the MCP scope covers. The client still reads the same permissions
+   * array, including the read implied by each write.
    */
   @Get('permissions')
   @AdminScope('self')
@@ -499,16 +510,23 @@ export class AdminAuthController {
     const superAdmin = principal.roles.includes(SUPER_ADMIN);
     const realmAdmin = principal.roles.includes(REALM_ADMIN);
     const viewOnly = principal.roles.includes(VIEW_ONLY);
+    const permissions = superAdmin
+      ? [...ADMIN_PERMISSIONS]
+      : impliedPermissions([
+          ...(viewOnly ? READ_ONLY_PERMISSIONS : []),
+          ...(realmAdmin ? REALM_ADMIN_PERMISSIONS : []),
+        ]);
+    const ceiling = principal.delegated
+      ? delegatedPermissions(principal.delegated.scope)
+      : null;
     return {
       kind: principal.kind,
       scoped: false,
       apiKey: null,
-      permissions: superAdmin
-        ? [...ADMIN_PERMISSIONS]
-        : impliedPermissions([
-            ...(viewOnly ? READ_ONLY_PERMISSIONS : []),
-            ...(realmAdmin ? REALM_ADMIN_PERMISSIONS : []),
-          ]),
+      ...delegationOf(principal),
+      permissions: ceiling
+        ? permissions.filter((p) => ceiling.includes(p))
+        : permissions,
       allRealms: superAdmin || viewOnly,
       realms:
         superAdmin || viewOnly
