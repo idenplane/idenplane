@@ -7,6 +7,7 @@
  * `https://api.example.com`. A `resource` value must be one of them.
  */
 import type { PrismaClient } from '@prisma/client';
+import { mcpKind, mcpServerActive } from '../mcp/mcp-config.js';
 
 /** The `error` of an unknown or malformed resource (RFC 8707 §2). */
 export const INVALID_TARGET = 'invalid_target';
@@ -74,9 +75,18 @@ export async function resolveResources(
   }
   const found = await db.client.findMany({
     where: { realmId, resourceIdentifier: { in: values }, enabled: true },
-    select: { resourceIdentifier: true },
+    select: {
+      resourceIdentifier: true,
+      registrationMetadata: true,
+      clientId: true,
+    },
   });
-  const known = new Set(found.map((c) => c.resourceIdentifier));
+  // A disabled deployment retains its seed for the next restart, but
+  // ordinary clients must not be able to name the dormant resource.
+  const active = found.filter(
+    (c) => mcpKind(c) !== 'server' || mcpServerActive(c),
+  );
+  const known = new Set(active.map((c) => c.resourceIdentifier));
   const unknown = values.filter((v) => !known.has(v));
   if (unknown.length > 0) {
     throw new InvalidTargetError(`Unknown resource: ${unknown.join(' ')}`);

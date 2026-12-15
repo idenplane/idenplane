@@ -143,6 +143,7 @@ export const ADMIN_ROUTE_RESOURCES: ReadonlyArray<
   // Server-wide.
   ['/admin/admin-accounts/**', 'admin-accounts'],
   ['/admin/admin-mfa/**', 'admin-accounts'],
+  ['/admin/mcp/connections/**', 'admin-accounts'],
   // The keys that encrypt every stored secret, and the job that re-encrypts
   // them: the strongest permission, and server-wide (a key for all realms).
   ['/admin/secrets/**', 'admin-accounts'],

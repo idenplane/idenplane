@@ -1,3 +1,10 @@
+import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
+import {
+  mcpSettings,
+  MCP_SCOPES,
+  MCP_DESCRIPTIONS,
+  mcpKind,
+} from '../mcp/mcp-config.js';
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -49,7 +56,68 @@ export class AdminSeedService implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
+    const mcp = mcpSettings();
     await this.ensureMasterRealm();
+    if (mcp) await this.seedMcp(mcp);
+  }
+
+  /** Run on upgrades too. Leave names, enabled flags and other admin settings alone. */
+  private async seedMcp({
+    resource,
+    secret,
+    server,
+    audience,
+  }: NonNullable<ReturnType<typeof mcpSettings>>) {
+    const { id: realmId } = await this.prisma.realm.findUniqueOrThrow({
+      where: { name: 'master' },
+    });
+    const hash = await this.crypto.hashSecret(secret);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7204311863)`;
+      for (const name of MCP_SCOPES) {
+        await tx.clientScope.upsert({
+          where: { realmId_name: { realmId, name } },
+          create: { realmId, name, description: MCP_DESCRIPTIONS[name] },
+          update: {},
+        });
+      }
+      // A pure resource server has no secret, no grants and no callbacks.
+      for (const clientId of [audience, server]) {
+        const isServer = clientId === server;
+        const kind = isServer ? 'server' : 'audience';
+        const where = { realmId_clientId: { realmId, clientId } };
+        const existing = await tx.client.findUnique({ where });
+        if (existing && mcpKind(existing) !== kind) {
+          throw new Error(
+            `MCP client ID '${clientId}' is already in use. Configure a different ID.`,
+          );
+        }
+        const owned = {
+          clientType: 'CONFIDENTIAL' as const,
+          clientSecret: isServer ? hash : null,
+          grantTypes: isServer ? [TOKEN_EXCHANGE_GRANT_TYPE] : [],
+          tokenExchangeAudiences: isServer ? [audience] : [],
+          resourceIdentifier: isServer ? resource : null,
+          redirectUris: [],
+          serviceAccountUserId: null,
+          tokenEndpointAuthMethod: null,
+        };
+        await tx.client.upsert({
+          where,
+          create: {
+            realmId,
+            clientId,
+            webOrigins: [],
+            registrationMetadata: { idenplaneMcp: kind },
+            ...owned,
+          },
+          update: owned,
+        });
+      }
+    });
+    this.logger.log(
+      `Ensured master MCP scopes and clients '${server}' and '${audience}' for ${resource}`,
+    );
   }
 
   /**

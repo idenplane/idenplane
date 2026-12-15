@@ -13,6 +13,11 @@ export const SCOPE_DESCRIPTIONS: Readonly<Record<string, string>> = {
 };
 
 /** The descriptions of `scopes`, in order, for a consent screen. */
-export function describeScopes(scopes: readonly string[]): string[] {
-  return scopes.map((scope) => SCOPE_DESCRIPTIONS[scope] ?? scope);
+export function describeScopes(
+  scopes: readonly string[],
+  extra: Readonly<Record<string, string>> = {},
+): string[] {
+  return scopes.map(
+    (scope) => extra[scope] ?? SCOPE_DESCRIPTIONS[scope] ?? scope,
+  );
 }

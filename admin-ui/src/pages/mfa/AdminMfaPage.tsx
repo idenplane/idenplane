@@ -1,3 +1,5 @@
+import ConnectedApps from '../../components/ConnectedApps';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { consoleReturnPath } from '../../auth/returnTo';
@@ -160,6 +162,7 @@ export default function AdminMfaPage() {
   const formatDate = (value: string | null) => (value ? format.date(value) : t('never'));
   const queryClient = useQueryClient();
   const { keepToken, logout } = useAuth();
+  const me = usePermissions();
   const { search } = useLocation();
   const destination = consoleReturnPath(new URLSearchParams(search).get('returnTo'));
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -347,6 +350,7 @@ export default function AdminMfaPage() {
               </Card>
             )}
 
+            {me.mcpRemoteEnabled && !mustEnrol && !me.isApiKey && <ConnectedApps username={me.username} />}
             {remove.isError && (
               <Alert>{getErrorMessage(remove.error, t('removeFailed'))}</Alert>
             )}

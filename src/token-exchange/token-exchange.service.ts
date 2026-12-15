@@ -1,3 +1,13 @@
+import {
+  MCP_SCOPES,
+  mcpAudience,
+  mcpClientActive,
+  mcpLifetime,
+  mcpRealm,
+  mcpServerActive,
+  remoteEnabled,
+  MCP_REGISTRATIONS,
+} from '../mcp/mcp-config.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Client, Realm } from '@prisma/client';
 import type { JWTPayload } from 'jose';
@@ -171,8 +181,15 @@ export class TokenExchangeService {
         `The client may not exchange tokens for '${audience}'`,
       );
     }
+    const admin = realm.name === 'master' && audience === mcpAudience();
+    if (admin && (!mcpRealm(realm) || !mcpServerActive(client))) {
+      throw new OAuthTokenError(
+        'invalid_target',
+        'Only the enabled MCP server may exchange for the admin API',
+      );
+    }
     const target = await this.lookups.client(realm.id, audience);
-    if (!target || !target.enabled) {
+    if (!target || !target.enabled || !mcpClientActive(realm, target)) {
       throw new OAuthTokenError(
         'invalid_target',
         `'${audience}' is not an enabled client of the realm`,
@@ -187,7 +204,13 @@ export class TokenExchangeService {
     // A client exchanges only the tokens it was given: issued to it, or for
     // it as their audience. Anything else would let any client of the realm
     // turn a token it intercepted into one for another API.
-    if (!tokenIsForClient(subject, client.clientId)) {
+    if (
+      !tokenIsForClient(
+        subject,
+        client.clientId,
+        remoteEnabled() ? client.resourceIdentifier : null,
+      )
+    ) {
       throw new OAuthTokenError(
         'invalid_request',
         'The subject_token was not issued to or for this client',
@@ -220,6 +243,49 @@ export class TokenExchangeService {
       }
       throw err;
     }
+    if (admin) {
+      // A resource indicator alone isn't consent. Require a session token
+      // from a registered connector, still approved by this user.
+      const azp = subject['azp'];
+      const audiences = Array.isArray(subject.aud)
+        ? subject.aud
+        : [subject.aud];
+      if (
+        typeof azp !== 'string' ||
+        !azp ||
+        typeof subject.exp !== 'number' ||
+        typeof subject['sid'] !== 'string' ||
+        !audiences.includes(client.resourceIdentifier!)
+      ) {
+        throw new OAuthTokenError(
+          'invalid_request',
+          'Expected an MCP access token',
+        );
+      }
+      granted = granted.filter((s) => MCP_SCOPES.includes(s));
+      const consent = await this.prisma.userConsent.findFirst({
+        where: {
+          userId: user.id,
+          client: {
+            realmId: realm.id,
+            clientId: azp,
+            enabled: true,
+            ...MCP_REGISTRATIONS,
+          },
+        },
+        select: { scopes: true },
+      });
+      if (
+        !granted.length ||
+        !consent ||
+        !granted.every((s) => consent.scopes.includes(s))
+      ) {
+        throw new OAuthTokenError(
+          'invalid_scope',
+          'No matching admin consent for this MCP scope',
+        );
+      }
+    }
     const allowedClaims = this.scopes.getClaimsForScopes(granted);
     const grants = await this.lookups.userGrants(user.id, () =>
       loadUserGrants(this.prisma, this.customAttributes, user.id),
@@ -227,6 +293,7 @@ export class TokenExchangeService {
     // Roles only where the subject token had them, and only those the user
     // still has; an explicit narrower scope without `roles` drops them.
     const withRoles =
+      !admin &&
       hasRoleClaims(subject) &&
       (body['scope'] === undefined || allowedClaims.has('realm_access'));
     const roles = withRoles
@@ -238,7 +305,7 @@ export class TokenExchangeService {
 
     const now = Math.floor(Date.now() / 1000);
     const lifetime = exchangedLifetime(
-      realm.accessTokenLifespan,
+      admin ? mcpLifetime() : realm.accessTokenLifespan,
       subject.exp,
       now,
     );
@@ -267,6 +334,7 @@ export class TokenExchangeService {
       sub: user.id,
       aud: audience,
       azp: client.clientId,
+      ...(admin && { mcp_client_id: subject['azp'] }),
       scope,
       typ: 'Bearer',
       ...(sid ? { sid } : {}),
@@ -289,6 +357,8 @@ export class TokenExchangeService {
       lifetime,
       undefined,
       key.algorithm,
+      // Key lookup can cross a second boundary. Pin the actual deadline.
+      admin ? { expiresAt: now + lifetime } : undefined,
     );
 
     void this.events.recordLoginEvent({

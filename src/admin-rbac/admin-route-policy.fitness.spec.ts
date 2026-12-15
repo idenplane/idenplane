@@ -26,6 +26,8 @@ import {
 /** Routes any admin may call. Adding one needs a deliberate review. */
 const SELF_ROUTES = [
   'GET /admin/auth/me',
+  'GET /admin/auth/connected-apps',
+  'DELETE /admin/auth/connected-apps/:clientId',
   // Who am I, in permissions (the MCP server reads it).
   'GET /admin/auth/permissions',
   'GET /admin/realms',
@@ -154,6 +156,8 @@ describe('admin route authorization (fitness)', () => {
       ['PUT', '/admin/admin-accounts/:userId/realms'],
       ['DELETE', '/admin/admin-accounts/:userId/mfa'],
       ['GET', '/admin/admin-mfa/policy'],
+      ['GET', '/admin/mcp/connections'],
+      ['DELETE', '/admin/mcp/connections/:clientId'],
       ['PUT', '/admin/admin-mfa/policy'],
       ['GET', '/admin/secrets/keys'],
       ['POST', '/admin/secrets/reencrypt'],
@@ -339,6 +343,10 @@ describe('admin route authorization (fitness)', () => {
       ['POST', '/setup-wizard/complete', 'system:write'],
       ['POST', '/admin/auth/mfa/totp', 'admin-user-only'],
       ['POST', '/admin/auth/step-up', 'admin-user-only'],
+      ['GET', '/admin/auth/connected-apps', 'admin-user-only'],
+      ['DELETE', '/admin/auth/connected-apps/:clientId', 'admin-user-only'],
+      ['GET', '/admin/mcp/connections', 'admin-accounts:read'],
+      ['DELETE', '/admin/mcp/connections/:clientId', 'admin-accounts:write'],
       ['GET', '/admin/auth/me', 'self'],
     ];
     for (const [method, path, permission] of expected) {

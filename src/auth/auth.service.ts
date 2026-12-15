@@ -1,3 +1,4 @@
+import { MCP_SCOPES, mcpKind, mcpLifetime } from '../mcp/mcp-config.js';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { Injectable, Logger, Optional, HttpStatus } from '@nestjs/common';
 import { OAuthTokenError } from './oauth-token-error.js';
@@ -17,7 +18,11 @@ import {
 } from '../client-auth/client-certificate-resolver.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { InvalidScopeError, isBuiltInScope } from '../scopes/scope-names.js';
+import {
+  InvalidScopeError,
+  splitScopes,
+  isBuiltInScope,
+} from '../scopes/scope-names.js';
 import {
   accessTokenAudiences,
   ProtocolMapperExecutor,
@@ -1803,10 +1808,31 @@ export class AuthService {
 
     // An empty scope on an authorization code means none were granted.
     // Keep it distinct from the default used when the request omitted scope.
-    const effectiveScopes =
+    let effectiveScopes =
       scope === ''
         ? []
         : await this.grantedScopes(realm, clientId, scope, offlineAccess);
+    const connector = client && mcpKind(client) === 'connector';
+    const lifetime = connector ? mcpLifetime() : realm.accessTokenLifespan;
+    if (connector) {
+      // General grants add openid and client defaults. Neither is part of
+      // the admin's approval. The same ceiling applies after rotation.
+      const approved = splitScopes(scope);
+      const narrowed = effectiveScopes.filter(
+        (s) => approved.includes(s) && MCP_SCOPES.includes(s),
+      );
+      if (
+        !narrowed.length ||
+        resources.length !== 1 ||
+        resources[0] !== process.env['MCP_PUBLIC_URL']
+      ) {
+        throw new OAuthTokenError(
+          'invalid_grant',
+          'The MCP grant is no longer valid',
+        );
+      }
+      effectiveScopes = narrowed;
+    }
     const validatedScope = this.scopesService.toString(effectiveScopes);
     // The ID token's key, resolved before anything is written: a missing key
     // fails the request (server_error) rather than leave a session behind.
@@ -1904,6 +1930,8 @@ export class AuthService {
       // assurance decisions from the bearer token without needing the id_token.
       // Only user grants have an authentication context. Default those to password.
       ...(session === null ? {} : { acr: acr ?? ACR_PASSWORD }),
+      ...(connector &&
+        authTime && { auth_time: Math.floor(authTime.getTime() / 1000) }),
       ...(amr && amr.length > 0 ? { amr } : {}),
       // RFC 8705 §3.1, RFC 9449 §6.1. Protected, so withProtectedClaims
       // restores it after mappers and plugins: none of them can rebind or
@@ -1942,7 +1970,7 @@ export class AuthService {
       enrichedPayload,
       signingKey.privateKey,
       signingKey.kid,
-      realm.accessTokenLifespan,
+      lifetime,
       undefined,
       signingKey.algorithm,
     );
@@ -1951,7 +1979,7 @@ export class AuthService {
       return {
         access_token: accessToken,
         token_type: tokenType(dpop),
-        expires_in: realm.accessTokenLifespan,
+        expires_in: lifetime,
         scope: validatedScope,
       };
     }
@@ -2102,7 +2130,7 @@ export class AuthService {
     return {
       access_token: accessToken,
       token_type: tokenType(dpop),
-      expires_in: realm.accessTokenLifespan,
+      expires_in: lifetime,
       refresh_token: rawRefreshToken,
       scope: validatedScope,
       session_state: sessionId,

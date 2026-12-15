@@ -1,3 +1,4 @@
+import { mcpKind } from '../mcp/mcp-config.js';
 import { rememberMfaRestart } from './hosted-oauth.js';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -154,6 +155,9 @@ export class LoginFlowService {
       !!client?.requiredAcr && satisfiesAcr(client.requiredAcr, ACR_MFA);
     const mfaRequired =
       clientRequiresMfa ||
+      (client &&
+        mcpKind(client) === 'connector' &&
+        (await this.oauthService.mcpAccess(user.id)) === 'mfa') ||
       essentialRequiresMfa ||
       (await this.mfaService.isMfaRequired(realm, user.id));
     const mfaEnabled = await this.mfaService.isMfaEnabled(user.id);

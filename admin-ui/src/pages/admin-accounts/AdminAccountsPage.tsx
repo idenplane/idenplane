@@ -1,3 +1,4 @@
+import ConnectedApps from '../../components/ConnectedApps';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -167,6 +168,7 @@ export default function AdminAccountsPage() {
       <MfaRequirement
         withoutFactor={accounts.data?.filter((a) => a.enabled && !a.mfa.enrolled).length ?? 0}
       />
+      {me.mcpRemoteEnabled && me.isSuperAdmin && <ConnectedApps all username={me.username} />}
       {reset.isError && (
         <Alert>{getErrorMessage(reset.error, t('reset.failed'))}</Alert>
       )}

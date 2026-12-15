@@ -1,3 +1,4 @@
+import { mcpKind } from '../mcp/mcp-config.js';
 import {
   BadRequestException,
   Body,
@@ -361,6 +362,7 @@ export class OAuthController {
       );
     }
 
+    const connector = mcpKind(client) === 'connector';
     const prompts = (query['prompt'] ?? '').split(/\s+/).filter(Boolean);
     const silent = prompts.includes('none');
     const badPrompt = promptProblem(query['prompt']);
@@ -449,6 +451,31 @@ export class OAuthController {
         const sessionAcr = loginSession
           ? await this.stepUpService.getLoginSessionAcr(loginSession)
           : ACR_PASSWORD;
+
+        // A weak SSO session needs the hosted challenge (or enrolment),
+        // even if the connector did not ask for a particular ACR.
+        if (
+          connector &&
+          (await this.oauthService.mcpAccess(user.id, sessionAcr)) === 'mfa'
+        ) {
+          if (silent)
+            return this.redirectWithError(
+              res,
+              realm,
+              query,
+              'interaction_required',
+              'Administrator MFA is required',
+            );
+          if (boundFlow)
+            return this.flowRuntime.beginFromAuthorize(
+              realm,
+              boundFlow,
+              query,
+              req,
+              res,
+            );
+          return this.handlePromptLogin(res, realm.name, query);
+        }
 
         // A client bound to a flow is only served by a session at least as
         // strong as that flow requires of this user (its conditions evaluated
@@ -587,11 +614,12 @@ export class OAuthController {
         };
 
         // Check if client requires consent
-        if (client.requireConsent || prompts.includes('consent')) {
+        if (connector || client.requireConsent || prompts.includes('consent')) {
           const scopes = (query['scope'] ?? 'openid')
             .split(' ')
             .filter(Boolean);
           const hasConsent =
+            !connector &&
             !prompts.includes('consent') &&
             (await this.consentService.hasConsent(user.id, client.id, scopes));
 
@@ -609,6 +637,9 @@ export class OAuthController {
               userId: user.id,
               clientId: client.id,
               clientName: client.name ?? client.clientId,
+              ...(connector && {
+                mcpRedirectHost: new URL(query['redirect_uri']).host,
+              }),
               realmName: realm.name,
               scopes,
               oauthParams: query,

@@ -1,3 +1,4 @@
+import { MCP_WRITE, MCP_DESCRIPTIONS } from '../mcp/mcp-config.js';
 import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
 import {
   authorizationResponse,
@@ -142,7 +143,7 @@ import {
 import { RegistrationService } from '../registration/registration.service.js';
 import { findUserByEmail } from './login-identifier.js';
 import { mfaRestartParams } from './hosted-oauth.js';
-import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
+import { describeScopes } from '../consent/scope-descriptions.js';
 
 /** The second-factor page's forms, in the order one is picked by default. */
 const MAIL_RESUME_COOKIE = 'IDENPLANE_MAIL_RESUME';
@@ -1525,8 +1526,19 @@ export class LoginController {
         : null;
     if (!consentReq) return this.consentExpired(realm, req, res);
 
-    const scopeDescriptions = consentReq.scopes.map(
-      (s) => SCOPE_DESCRIPTIONS[s] ?? s,
+    if (
+      consentReq.mcpRedirectHost &&
+      (await this.oauthService.mcpAccess(
+        consentReq.userId,
+        consentReq.satisfiedAcr,
+      )) !== 'allowed'
+    ) {
+      return this.mcpConsentDenied(realm, req, res);
+    }
+    // Themes without connector-specific markup still show plain descriptions.
+    const scopeDescriptions = describeScopes(
+      consentReq.scopes,
+      consentReq.mcpRedirectHost ? MCP_DESCRIPTIONS : undefined,
     );
 
     const csrfToken = this.csrfService.formToken(realm.name, req, res);
@@ -1538,6 +1550,12 @@ export class LoginController {
       {
         pageTitle: serverText('pageTitleGrantAccess'),
         clientName: consentReq.clientName,
+        ...(consentReq.mcpRedirectHost && {
+          mcpRedirectHost: consentReq.mcpRedirectHost,
+          mcpScopes: consentReq.scopes.map((scope) =>
+            scope === MCP_WRITE ? 'mcpScopeWrite' : 'mcpScopeRead',
+          ),
+        }),
         scopes: scopeDescriptions,
         authReqId: reqId,
         error: req.query?.['error'] ?? '',
@@ -1599,11 +1617,22 @@ export class LoginController {
       );
     }
 
+    if (
+      consentReq.mcpRedirectHost &&
+      (await this.oauthService.mcpAccess(user.id, consentReq.satisfiedAcr)) !==
+        'allowed'
+    ) {
+      return this.mcpConsentDenied(realm, req, res);
+    }
     await this.consentService.grantConsent(
       realm.id,
       consentReq.userId,
       consentReq.clientId,
       consentReq.scopes,
+      undefined,
+      consentReq.mcpRedirectHost
+        ? { metadata: { redirectHost: consentReq.mcpRedirectHost } }
+        : undefined,
     );
 
     const result = await this.oauthService.authorizeWithUser(
@@ -1622,6 +1651,21 @@ export class LoginController {
     );
 
     sendAuthorizationResponse(res, realm, this.themeRender, result);
+  }
+
+  private mcpConsentDenied(realm: Realm, req: Request, res: Response) {
+    res.status(403);
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'consent',
+      {
+        pageTitle: serverText('pageTitleAccessDenied'),
+        mcpDenied: true,
+      },
+      req,
+    );
   }
 
   private consentUser(realm: Realm, req: Request) {

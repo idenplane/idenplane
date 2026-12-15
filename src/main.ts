@@ -58,18 +58,10 @@ import {
 } from './common/http/deployment-warnings.js';
 import { registerAdminApiV1Alias } from './common/http/admin-api-v1.js';
 import { RequestInputPipe } from './common/pipes/request-input.pipe.js';
-
-/** Known-insecure / placeholder values that must never reach production. */
-const INSECURE_ADMIN_API_KEY_VALUES = new Set([
-  'REPLACE_ME_WITH_A_STRONG_RANDOM_SECRET',
-  'dev-admin-key-change-in-production',
-  'changeme',
-  'secret',
-  'admin',
-  'password',
-]);
-
-const MIN_ADMIN_API_KEY_LENGTH = 32;
+import {
+  INSECURE_ADMIN_API_KEY_VALUES,
+  MIN_ADMIN_API_KEY_LENGTH,
+} from './common/security/secret-requirements.js';
 
 function validateAdminApiKey(): void {
   const isProduction = process.env['NODE_ENV'] === 'production';
