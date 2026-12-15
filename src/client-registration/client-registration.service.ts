@@ -58,6 +58,20 @@ const notEnabled = () =>
 const invalidToken = (description: string) =>
   new RegistrationError('invalid_token', description, 401);
 
+/** Policy errors can quote a callback (including credentials) or arbitrary JSON. */
+function registrationLogDescription(description: string): string {
+  if (description.startsWith('jwks_uri:'))
+    return 'jwks_uri: key set check failed';
+  return description
+    .replace(
+      /^(token_endpoint_auth_method|id_token_signed_response_alg) (?!"[\w-]{1,64}" ).* is not /s,
+      '$1 [redacted] is not ',
+    )
+    .replace(/'.*'/s, "'[redacted]'")
+    .replace(/\.kid ".*" is used twice/s, '.kid is used twice')
+    .replace(/[\r\n]/g, ' ');
+}
+
 /** The client columns a client information response is built from. */
 const INFO_SELECT = {
   id: true,
@@ -213,6 +227,11 @@ export class ClientRegistrationService {
     const r = validateMcpRegistration(body);
     const clientId = randomUUID();
     const realmId = realm.id;
+    const isPublic = r.tokenEndpointAuthMethod === 'none';
+    const clientSecret = isPublic ? undefined : this.crypto.generateSecret();
+    const secretHash = clientSecret
+      ? await this.crypto.hashSecret(clientSecret)
+      : null;
     const client = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(7204311864)`;
       checkMcpCapacity(
@@ -224,8 +243,9 @@ export class ClientRegistrationService {
           clientId,
           name: r.clientName,
           dynamicallyRegistered: true,
-          clientType: 'PUBLIC',
-          tokenEndpointAuthMethod: 'none',
+          clientType: isPublic ? 'PUBLIC' : 'CONFIDENTIAL',
+          clientSecret: secretHash,
+          tokenEndpointAuthMethod: r.tokenEndpointAuthMethod,
           requireConsent: true,
           redirectUris: r.redirectUris,
           webOrigins: [],
@@ -253,10 +273,10 @@ export class ClientRegistrationService {
         open: true,
         mcp: true,
         grantTypes: r.grantTypes,
-        tokenEndpointAuthMethod: 'none',
+        tokenEndpointAuthMethod: r.tokenEndpointAuthMethod,
       },
     });
-    return this.information(realm, client, {});
+    return this.information(realm, client, { clientSecret });
   }
 
   /** RFC 7592 §2.1: the client's registration. */
@@ -445,6 +465,11 @@ export class ClientRegistrationService {
       return await run();
     } catch (err) {
       if (err instanceof RegistrationError) {
+        if (operation === 'register') {
+          this.logger.warn(
+            `Registration refused in realm ${realm.name}: error=${err.code} error_description=${registrationLogDescription(err.description)}`,
+          );
+        }
         void this.events.recordLoginEvent({
           realmId: realm.id,
           type: LoginEventType.CLIENT_REGISTER_ERROR,

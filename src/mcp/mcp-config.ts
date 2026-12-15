@@ -8,6 +8,10 @@ import {
 export const MCP_READ = 'idenplane-mcp:read';
 export const MCP_WRITE = 'idenplane-mcp:write';
 export const MCP_SCOPES = [MCP_READ, MCP_WRITE];
+export const MCP_SECRET_AUTH_METHODS = [
+  'client_secret_post',
+  'client_secret_basic',
+];
 export const MCP_DESCRIPTIONS: Record<string, string> = {
   [MCP_READ]:
     'See users, groups, roles, applications, sessions and events in your realms',
@@ -63,7 +67,11 @@ export function mcpClientActive(
   if (!mcpRealm(realm)) return false;
   if (kind === 'server') return mcpServerActive(client);
   if (kind === 'audience') return client.clientId === mcpAudience();
-  return kind === 'connector' && client.clientType === 'PUBLIC';
+  return (
+    kind === 'connector' &&
+    (client.clientType === 'PUBLIC' ||
+      MCP_SECRET_AUTH_METHODS.includes(client.tokenEndpointAuthMethod ?? ''))
+  );
 }
 
 /** Validate before first-boot seeding writes anything. */

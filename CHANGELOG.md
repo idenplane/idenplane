@@ -16,6 +16,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - `idenplane-mcp` can serve remote connectors such as claude.ai over Streamable HTTP with OAuth. Each admin sees the tools their permissions and approved scopes allow. Local stdio remains the default.
 - The Idenplane image runs the MCP server with the `mcp` command. Enable it with the Compose `mcp` profile or Helm's `mcp.enabled` value. The [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp) covers setup, access and revocation.
 
+### Fixed
+
+- claude.ai can now register the remote MCP connector: registration accepts `client_secret_post` and `client_secret_basic`, PKCE still required.
+
 ## [1.2.0] - 2026-12-15
 
 A minor release:

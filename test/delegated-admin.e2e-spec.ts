@@ -29,6 +29,8 @@ describe('Delegated admin API (e2e)', () => {
   };
   const saved = new Map(Object.keys(env).map((key) => [key, process.env[key]]));
   let appId: string;
+  let claudeId: string;
+  let adminBrowser: Browser;
   let admin: string;
   let refresh: string;
   let ctx: TestContext;
@@ -43,11 +45,11 @@ describe('Delegated admin API (e2e)', () => {
   async function authorize(
     browser: Browser,
     scope: string,
-    includeResource = true,
+    { includeResource = true, connectorId = appId } = {},
   ) {
     const verifier = randomUUID() + randomUUID();
     const query = new URLSearchParams({
-      client_id: appId,
+      client_id: connectorId,
       redirect_uri: redirect,
       response_type: 'code',
       scope,
@@ -66,7 +68,7 @@ describe('Delegated admin API (e2e)', () => {
     const { auth, verifier } = await authorize(
       browser,
       'idenplane-mcp:write offline_access openid',
-      includeResource,
+      { includeResource },
     );
     const login = await browser.get(auth.headers.location as string);
     const form: Record<string, string> = {
@@ -84,15 +86,15 @@ describe('Delegated admin API (e2e)', () => {
     return { browser, challenge, verifier };
   }
 
-  async function approve(
+  async function consentCode(
     browser: Browser,
     location: string,
-    verifier: string,
     scope: string,
+    name: string,
   ) {
     expect(location).toContain('/realms/master/consent?req=');
     const consent = await browser.get(location);
-    expect(consent.text).toContain('Example assistant');
+    expect(consent.text).toContain(name);
     expect(consent.text).toContain('send you back to claude.ai');
     expect(consent.text).not.toContain('offline_access');
     expect(consent.text).toContain(
@@ -108,13 +110,30 @@ describe('Delegated admin API (e2e)', () => {
     const callback = new URL(approved.headers.location as string);
     expect(callback.origin + callback.pathname).toBe(redirect);
     expect(callback.searchParams.get('state')).toBe(suffix);
+    const code = callback.searchParams.get('code');
+    expect(code).toBeTruthy();
+    return code!;
+  }
+
+  async function approve(
+    browser: Browser,
+    location: string,
+    verifier: string,
+    scope: string,
+  ) {
+    const code = await consentCode(
+      browser,
+      location,
+      scope,
+      'Example assistant',
+    );
     const tokens = await http()
       .post(`${protocol}/token`)
       .type('form')
       .send({
         client_id: appId,
         grant_type: 'authorization_code',
-        code: callback.searchParams.get('code'),
+        code,
         redirect_uri: redirect,
         code_verifier: verifier,
         resource,
@@ -140,6 +159,20 @@ describe('Delegated admin API (e2e)', () => {
       expect(claims).not.toHaveProperty(claim);
     }
     return tokens;
+  }
+
+  function exchangeForAdmin(subjectToken: string) {
+    return http()
+      .post(`${protocol}/token`)
+      .auth(clientId, secret)
+      .type('form')
+      .send({
+        grant_type: grant,
+        subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+        subject_token: subjectToken,
+        audience,
+      })
+      .expect(200);
   }
 
   beforeAll(async () => {
@@ -226,6 +259,7 @@ describe('Delegated admin API (e2e)', () => {
     );
     appId = registered.body.client_id as string;
     const { browser, challenge, verifier } = await signIn(user.username);
+    adminBrowser = browser;
     expect(challenge.headers.location).toBe('/realms/master/totp');
     const otp = await browser.get('/realms/master/totp');
     const authenticated = await browser.post('/realms/master/totp', {
@@ -285,17 +319,7 @@ describe('Delegated admin API (e2e)', () => {
     refresh = rotated.body.refresh_token as string;
     expect(refresh).not.toBe(tokens.body.refresh_token);
 
-    const exchange = await http()
-      .post('/realms/master/protocol/openid-connect/token')
-      .auth(clientId, secret)
-      .type('form')
-      .send({
-        grant_type: grant,
-        subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
-        subject_token: subject,
-        audience,
-      })
-      .expect(200);
+    const exchange = await exchangeForAdmin(subject);
     token = exchange.body.access_token as string;
     const delegated = decodeJwt(token);
     expect(delegated).not.toHaveProperty('department');
@@ -327,12 +351,112 @@ describe('Delegated admin API (e2e)', () => {
       await ctx.prisma.client.deleteMany({
         where: {
           realmId: masterId,
-          clientId: { in: [clientId, audience, appId].filter(Boolean) },
+          clientId: {
+            in: [clientId, audience, appId, claudeId].filter(Boolean),
+          },
         },
       });
     }
     if (userId) await ctx.prisma.user.delete({ where: { id: userId } });
     await ctx.cleanup();
+  });
+
+  it('requires both S256 PKCE and the registered Claude client secret', async () => {
+    const registered = await http()
+      .post(registration)
+      .send({
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: 'client_secret_post',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        client_name: 'Claude',
+        scope: 'idenplane-mcp:read idenplane-mcp:write offline_access',
+        application_type: 'web',
+      })
+      .expect(201);
+    claudeId = registered.body.client_id as string;
+    expect(registered.body).toMatchObject({
+      client_secret: expect.any(String),
+      client_secret_expires_at: 0,
+      token_endpoint_auth_method: 'client_secret_post',
+      scope: 'idenplane-mcp:read idenplane-mcp:write offline_access',
+    });
+    expect(registered.body.registration_access_token).toBeUndefined();
+    expect(registered.body.registration_client_uri).toBeUndefined();
+    const clientSecret = registered.body.client_secret as string;
+    const scope = 'idenplane-mcp:read';
+    const refused = await http()
+      .get(`${protocol}/auth`)
+      .query({
+        client_id: claudeId,
+        redirect_uri: redirect,
+        response_type: 'code',
+        scope,
+        resource,
+      })
+      .expect(400);
+    expect(refused.text).toContain('code_challenge');
+
+    const { auth, verifier } = await authorize(adminBrowser, scope, {
+      connectorId: claudeId,
+    });
+    const code = await consentCode(
+      adminBrowser,
+      auth.headers.location as string,
+      scope,
+      'Claude',
+    );
+    async function redeemWithSecret(fields: Record<string, string>) {
+      const body = { client_id: claudeId, ...fields };
+      const missing = await http()
+        .post(`${protocol}/token`)
+        .type('form')
+        .send(body)
+        .expect(401);
+      expect(missing.body.error).toBe('invalid_client');
+      return http()
+        .post(`${protocol}/token`)
+        .type('form')
+        .send({ ...body, client_secret: clientSecret })
+        .expect(200);
+    }
+    const tokens = await redeemWithSecret({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirect,
+      code_verifier: verifier,
+      resource,
+    });
+    expect(decodeJwt(tokens.body.access_token)).toMatchObject({
+      azp: claudeId,
+      aud: resource,
+      scope,
+    });
+    const rotated = await redeemWithSecret({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.body.refresh_token as string,
+    });
+    expect(rotated.body.refresh_token).toEqual(expect.any(String));
+    expect(rotated.body.refresh_token).not.toBe(tokens.body.refresh_token);
+    const exchange = await exchangeForAdmin(
+      rotated.body.access_token as string,
+    );
+    expect(decodeJwt(exchange.body.access_token)).toMatchObject({
+      mcp_client_id: claudeId,
+      sub: userId,
+      scope,
+    });
+    const apps = await http()
+      .get('/admin/auth/connected-apps')
+      .auth(admin, { type: 'bearer' })
+      .expect(200);
+    expect(apps.body).toContainEqual(
+      expect.objectContaining({ clientId: claudeId, name: 'Claude', scope }),
+    );
+    await http()
+      .delete(`/admin/mcp/connections/${claudeId}`)
+      .auth(admin, { type: 'bearer' })
+      .expect(204);
   });
 
   it('shows a denial without a consent form to a master user without an admin role', async () => {

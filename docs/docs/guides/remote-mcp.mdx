@@ -11,7 +11,7 @@ You can add Idenplane as a connector in claude.ai or another MCP client that sup
 ## How it works
 
 1. **Discovery.** The client contacts your MCP URL. The MCP server points it to a public document that identifies the Idenplane master realm as the place to sign in.
-2. **Registration.** The client registers its callback URL with the master realm. Idenplane checks the redirect host and the access the client requests.
+2. **Registration.** The client registers its callback URL with the master realm. Idenplane checks the redirect host and the access the client requests. Connectors can register as public clients or as confidential clients with a client secret, and both must use PKCE with S256.
 3. **Sign-in and consent.** You sign in to Idenplane, complete any required second factor and review the app's name, callback host and requested access. The app chooses its own name, so check the host before approving.
 4. **Token for the MCP URL.** The client redeems an authorization code for a short-lived token. That token works only at the MCP URL you configured.
 5. **Token for the admin API.** The MCP server verifies the token and exchanges it for a separate admin API token. It asks Idenplane for your permissions and offers the corresponding tools.
@@ -172,7 +172,7 @@ Delegated permission refusals appear in the master realm under `ADMIN_DELEGATION
 |---|---|
 | Repeated `401` after sign-in | Compare the connector URL, `MCP_PUBLIC_URL` and `IDENPLANE_MCP_PUBLIC_URL` character for character. Check the public issuer and synchronize the clocks on both hosts. |
 | “This action is not allowed through an AI connector” | Check the resource, realm, approved access and your current admin role. Even write consent cannot grant access to the master realm or excluded resources. |
-| Registration refused | Check the actual callback hostname against `MCP_REDIRECT_HOSTS`. Choose automatic registration and use a public client with PKCE. |
+| Registration refused | The Idenplane server logs the reason for the refusal. Check the callback hostname against `MCP_REDIRECT_HOSTS` and choose automatic registration. |
 | `invalid_scope` | The client requested an extra scope such as `offline_access`. Connectors accept only `idenplane-mcp:read` and `idenplane-mcp:write`. |
 | Consent denied | Sign in with an active admin account and satisfy the admin MFA policy. Enrol a factor in the console if needed. |
 | `502` during authentication | Check that the MCP container can reach `IDENPLANE_URL` and fetch the master realm's signing keys. Verify the exchange client ID and shared secret on both sides. A rejected secret can also cause repeated `401` responses. |
