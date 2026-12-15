@@ -28,7 +28,7 @@ Before 1.0 the server was at `0.MINOR.PATCH`, and a minor release (0.8.0 → 0.9
 
 ### SDKs and other packages
 
-The SDKs and tools are released separately from the server, each from its own git tag (see [Releasing](/contributing/releasing)). Most are past 1.0, for example `idenplane-sdk` 1.2.0 and `idenplane-java-core` 1.1.0. They follow ordinary SemVer: a patch fixes bugs, a minor adds API or moves a dependency that consumers inherit, and a major breaks consumers of that package.
+The SDKs and tools are released separately from the server, each from its own git tag (see [Releasing](/contributing/releasing)). Most are past 1.0, for example `idenplane-sdk` 2.3.0 and `idenplane-java-core` 1.3.0. They follow ordinary SemVer: a patch fixes bugs, a minor adds API or moves a dependency that consumers inherit, and a major breaks consumers of that package.
 
 The SDKs speak standard OAuth 2.0 and OpenID Connect to the server. They are not tied to a server version.
 

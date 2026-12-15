@@ -28,7 +28,7 @@ In a new project directory, run `go mod init example.com/idenplane-demo` first.
 go get github.com/idenplane/idenplane/packages/idenplane-go
 ```
 
-The admin examples use `AdminAPIKey` and the corrected password reset body. For these examples on releases through v1.1.0, install the SDK from `dev` with `go get github.com/idenplane/idenplane/packages/idenplane-go@dev`.
+The admin examples use `AdminAPIKey` and the corrected password reset body. They need Go SDK v1.2.0 or later, which is what `go get` installs.
 
 After adding the SDK import in `main.go`, run `go mod tidy` to record the SDK as a direct dependency. Run the example with `go run .`.
 
