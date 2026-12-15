@@ -1135,7 +1135,7 @@ jobs:
           grep -q 'MCP_REMOTE_ENABLED: "true"' <<< "$out"
           grep -q 'MCP_PUBLIC_URL: "https://auth.example.com/mcp"' <<< "$out"
           grep -q 'MCP_SERVER_CLIENT_ID: "idenplane-mcp-server"' <<< "$out"
-          grep -q 'MCP_REDIRECT_HOSTS: "claude.ai,claude.com"' <<< "$out"
+          grep -q 'MCP_REDIRECT_HOSTS: "claude.ai,claude.com,chatgpt.com"' <<< "$out"
           grep -q 'MCP_ACCESS_TOKEN_TTL: "600"' <<< "$out"
           grep -A1 'name: IDENPLANE_URL$' <<< "$out" | grep -q 'value: "http://idenplane:3100"'
           grep -A1 'name: IDENPLANE_PUBLIC_URL$' <<< "$out" | grep -q 'value: "https://auth.example.com"'

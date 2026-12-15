@@ -93,7 +93,7 @@ services:
       MCP_SERVER_CLIENT_ID: ${MCP_SERVER_CLIENT_ID:-idenplane-mcp-server}
       MCP_SERVER_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-}
       MCP_ADMIN_API_AUDIENCE: ${MCP_ADMIN_API_AUDIENCE:-idenplane-admin-api}
-      MCP_REDIRECT_HOSTS: ${MCP_REDIRECT_HOSTS-claude.ai,claude.com}
+      MCP_REDIRECT_HOSTS: ${MCP_REDIRECT_HOSTS-claude.ai,claude.com,chatgpt.com}
       MCP_ACCESS_TOKEN_TTL: ${MCP_ACCESS_TOKEN_TTL:-600}
       REDIS_URL: redis://redis:6379
       # nginx-proxy is the only thing forwarding requests here — trust its

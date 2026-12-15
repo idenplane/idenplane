@@ -17,7 +17,9 @@ export function checkMcpCapacity(count: number) {
 
 /** Open registration never inherits the realm's grant or built-in scope allowances. */
 export function validateMcpRegistration(body: unknown) {
-  const hosts = (process.env['MCP_REDIRECT_HOSTS'] ?? 'claude.ai,claude.com')
+  const hosts = (
+    process.env['MCP_REDIRECT_HOSTS'] ?? 'claude.ai,claude.com,chatgpt.com'
+  )
     .split(',')
     .map((host) => host.trim())
     .filter(Boolean);
