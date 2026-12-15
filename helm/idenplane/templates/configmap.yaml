@@ -15,6 +15,13 @@ data:
   {{- range $key, $value := $env }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}
+  {{- if .Values.mcp.enabled }}
+  MCP_REMOTE_ENABLED: "true"
+  MCP_PUBLIC_URL: {{ include "idenplane.mcpPublicUrl" . | quote }}
+  MCP_SERVER_CLIENT_ID: {{ .Values.mcp.clientId | quote }}
+  MCP_REDIRECT_HOSTS: {{ .Values.mcp.redirectHosts | quote }}
+  MCP_ACCESS_TOKEN_TTL: {{ .Values.mcp.accessTokenTtl | int | quote }}
+  {{- end }}
   {{- with .Values.tracing }}
   {{- if .enabled }}
   # OpenTelemetry tracing to an OTLP/HTTP collector.

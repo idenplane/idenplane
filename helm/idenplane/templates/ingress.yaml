@@ -31,6 +31,17 @@ spec:
     - host: {{ .host | quote }}
       http:
         paths:
+          {{- if $.Values.mcp.enabled }}
+          {{- range list "/mcp" "/.well-known/oauth-protected-resource" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "idenplane.mcpName" $ }}
+                port:
+                  number: 8080
+          {{- end }}
+          {{- end }}
           {{- range .paths }}
           - path: {{ .path }}
             pathType: {{ .pathType }}

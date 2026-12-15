@@ -1,6 +1,12 @@
 #!/bin/sh
 set -e
 
+# The connector only talks to the server over HTTP. It has no database access.
+if [ "${1:-}" = "mcp" ]; then
+  export IDENPLANE_MCP_TRANSPORT="${IDENPLANE_MCP_TRANSPORT:-http}"
+  exec node /app/mcp/dist/index.js
+fi
+
 # ── NODE_ENV ───────────────────────────────────────────────────────────────────
 # Default to production when the variable is absent so that the application
 # never starts in an unintentionally permissive mode.

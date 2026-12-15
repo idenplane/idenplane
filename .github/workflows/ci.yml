@@ -1003,6 +1003,20 @@ jobs:
               | grep -q " ${v}\." || { echo "::error::pg_dump ${v} missing from the image"; exit 1; }
           done
 
+      - name: Start the MCP listener without server credentials or a database
+        run: |
+          container=$(docker run -d -p 127.0.0.1::8080 \
+            -e IDENPLANE_URL=http://app:3000 \
+            -e IDENPLANE_PUBLIC_URL=https://auth.example.com \
+            -e IDENPLANE_MCP_PUBLIC_URL=https://auth.example.com/mcp \
+            -e IDENPLANE_MCP_CLIENT_SECRET="$(openssl rand -hex 32)" idenplane:ci mcp)
+          trap 'docker logs "$container"; docker rm -f "$container"' EXIT
+          url="http://$(docker port "$container" 8080/tcp)"
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 "$url/healthz" | grep -qx ok
+          curl -fsS "$url/.well-known/oauth-protected-resource/mcp" | \
+            jq -e '.resource == "https://auth.example.com/mcp" and .authorization_servers == ["https://auth.example.com/realms/master"]'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url/mcp")" = 401
+
       # The forward-auth demo, run for real against this image: Traefik in
       # front, a browser-style sign-in, and the protected app must receive the
       # identity. v0.5.0 shipped with this broken at five points (two in the
@@ -1093,6 +1107,51 @@ jobs:
           test "${before[1]}" = "${config[1]}"
           test "${before[0]}" = "${secret[0]}"
           test "${before[1]}" != "${secret[1]}"
+
+      - name: Check remote MCP is opt-in and routes only connector traffic
+        run: |
+          chart=helm/idenplane
+          out=$(helm template idenplane "$chart" --set ingress.enabled=true,networkPolicy.enabled=true)
+          if grep -Eq 'idenplane-mcp|MCP_|path: /mcp|oauth-protected-resource' <<< "$out"; then
+            echo "::error::Remote MCP rendered while disabled"
+            exit 1
+          fi
+
+          out=$(helm template idenplane "$chart" -f "$chart/values.production.yaml" \
+            --set mcp.enabled=true,mcp.readOnly=true,networkPolicy.enabled=true \
+            --set 'networkPolicy.ingress.from[0].namespaceSelector.matchLabels.team=edge' \
+            --set 'imagePullSecrets[0].name=registry' --set service.port=3100)
+          for kind in Deployment Service Secret NetworkPolicy; do
+            grep -A2 "^kind: $kind$" <<< "$out" | grep -q '^  name: idenplane-mcp$'
+          done
+          for path in /mcp /.well-known/oauth-protected-resource; do
+            grep -F -A4 -- "- path: $path" <<< "$out" | grep -q 'name: idenplane-mcp$'
+          done
+          grep -Fq 'args: ["mcp"]' <<< "$out"
+          test "$(grep -c 'name: registry$' <<< "$out")" -eq 2
+          test "$(grep -c 'team: edge$' <<< "$out")" -eq 2
+          test "$(grep -c 'path: /healthz' <<< "$out")" -eq 2
+          grep -q '^  MCP_SERVER_CLIENT_SECRET: "' <<< "$out"
+          grep -q 'MCP_REMOTE_ENABLED: "true"' <<< "$out"
+          grep -q 'MCP_PUBLIC_URL: "https://auth.example.com/mcp"' <<< "$out"
+          grep -q 'MCP_SERVER_CLIENT_ID: "idenplane-mcp-server"' <<< "$out"
+          grep -q 'MCP_REDIRECT_HOSTS: "claude.ai,claude.com"' <<< "$out"
+          grep -q 'MCP_ACCESS_TOKEN_TTL: "600"' <<< "$out"
+          grep -A1 'name: IDENPLANE_URL$' <<< "$out" | grep -q 'value: "http://idenplane:3100"'
+          grep -A1 'name: IDENPLANE_PUBLIC_URL$' <<< "$out" | grep -q 'value: "https://auth.example.com"'
+          grep -A1 'name: IDENPLANE_MCP_PUBLIC_URL$' <<< "$out" | grep -q 'value: "https://auth.example.com/mcp"'
+          grep -A1 'name: IDENPLANE_MCP_CLIENT_ID$' <<< "$out" | grep -q 'value: "idenplane-mcp-server"'
+          grep -A1 'name: IDENPLANE_MCP_READ_ONLY$' <<< "$out" | grep -q 'value: "true"'
+          test "$(grep -c 'key: MCP_SERVER_CLIENT_SECRET$' <<< "$out")" -eq 2
+
+          out=$(helm template idenplane "$chart" --set mcp.enabled=true \
+            --set mcp.publicUrl=https://connector.example.com/mcp,mcp.existingSecret=connector-key)
+          test "$(grep -c 'name: connector-key$' <<< "$out")" -eq 2
+          test "$(grep -c '"https://connector.example.com/mcp"' <<< "$out")" -eq 2
+          if grep -q 'MCP_SERVER_CLIENT_SECRET:' <<< "$out"; then
+            echo "::error::Generated an MCP secret despite mcp.existingSecret"
+            exit 1
+          fi
 
       - name: Render with NetworkPolicy
         run: |

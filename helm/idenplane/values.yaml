@@ -102,6 +102,38 @@ ingress:
   #    hosts:
   #      - idenplane.example.com
 
+# ── Remote MCP ────────────────────────────────────────────────────────────────
+mcp:
+  # Run a separate connector from the app image and enable OAuth on the server.
+  enabled: false
+  # Number of stateless MCP pods.
+  replicaCount: 1
+  # Public connector URL. Empty uses https://<first ingress host>/mcp.
+  # Set it explicitly if an external proxy handles ingress.
+  publicUrl: ''
+  # Master-realm client the MCP process uses for token exchange.
+  clientId: idenplane-mcp-server
+  # Comma-separated HTTPS callback hosts. Desktop loopback is always allowed.
+  redirectHosts: claude.ai,claude.com
+  # Offer only read tools, even when an admin approves writes.
+  readOnly: false
+  # Connector access token lifetime in seconds.
+  accessTokenTtl: 600
+  # Shared random secret (at least 32 characters). Empty generates one on
+  # install and reuses it on upgrades.
+  clientSecret: ''
+  # Existing Secret with MCP_SERVER_CLIENT_SECRET. Overrides clientSecret.
+  # Use this for GitOps renders that cannot look up generated secrets.
+  existingSecret: ''
+  # CPU and memory requests and limits per MCP pod.
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
 # ── Resources ─────────────────────────────────────────────────────────────────
 resources:
   requests:

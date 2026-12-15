@@ -55,7 +55,10 @@
       "type": "array",
       "description": "List of secrets for pulling images from a private registry.",
       "items": {
-        "type": "string"
+        "oneOf": [
+          { "type": "string" },
+          { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+        ]
       },
       "default": []
     },
@@ -327,6 +330,23 @@
             }
           }
         }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "description": "Remote MCP connector and master-realm OAuth settings.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "replicaCount": { "type": "integer", "minimum": 0, "default": 1 },
+        "publicUrl": { "type": "string", "pattern": "^$|^https://[^/?#@ ]+(/[^?# ]*)?$" },
+        "clientId": { "type": "string", "minLength": 1 },
+        "redirectHosts": { "type": "string" },
+        "readOnly": { "type": "boolean", "default": false },
+        "accessTokenTtl": { "type": "integer", "minimum": 1, "default": 600 },
+        "clientSecret": { "type": "string", "anyOf": [{ "maxLength": 0 }, { "minLength": 32 }] },
+        "existingSecret": { "type": "string" },
+        "resources": { "type": "object" }
       }
     },
     "resources": {
