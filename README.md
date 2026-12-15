@@ -51,7 +51,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 
 | Feature | Description |
 |---------|-------------|
-| **OAuth 2.0 / OpenID Connect** | Authorization Code (with PKCE), Client Credentials, Password, Refresh Token, and Device Authorization grants |
+| **OAuth 2.0 / OpenID Connect** | Authorization Code (with PKCE), Client Credentials, Refresh Token, and Device Authorization grants |
 | **SAML 2.0** | Identity Provider for SAML service providers: SP-initiated SSO, signed assertions and metadata. Users can also sign in through upstream SAML identity providers (see Social Login) |
 | **WebAuthn / Passkeys** | FIDO2 passwordless authentication with credential registration, biometric support, and platform authenticators |
 | **Multi-Factor Authentication** | TOTP (with QR provisioning) and SMS one-time codes, WebAuthn as a second factor, recovery codes, and brute-force protection |
@@ -460,7 +460,7 @@ sequenceDiagram
 
 | Standard | Support |
 |----------|---------|
-| OAuth 2.0 (RFC 6749) | Authorization Code, Client Credentials, Password, Refresh Token |
+| OAuth 2.0 (RFC 6749) | Authorization Code, Client Credentials, Refresh Token |
 | PKCE (RFC 7636) | S256 method |
 | OpenID Connect Core 1.0 | ID tokens, UserInfo, Discovery, Backchannel Logout |
 | Device Authorization (RFC 8628) | Full device code flow with user verification |

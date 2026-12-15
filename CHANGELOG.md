@@ -233,7 +233,7 @@ SDKs, CLI and MCP:
 - **`idenplane-mcp` 0.2.0** needs this release: on 1.1.0, `set_user_password` with `temporary` sets a permanent password and `list_role_members` returns 404.
 - **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
 
-## [1.1.0] - 2026-12-10
+## [1.1.0] - 2026-12-12
 
 A minor release:
 - **Security profile and SDKs:**
