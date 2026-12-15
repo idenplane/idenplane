@@ -9,18 +9,35 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
+A minor release: **remote MCP**. Admins can add Idenplane as a connector in claude.ai, ChatGPT or Codex CLI, sign in with their own admin account and approve what the assistant may do. No API key is handed to the assistant.
+- Off by default. Turn it on with `MCP_REMOTE_ENABLED=true` and run the MCP server from the same image (Compose `mcp` profile or Helm `mcp.enabled`).
+- The assistant never gets more than the admin's current role, only manages realms, users, groups, roles, clients, sessions and events, and never touches the master realm.
+- Tested on a real deployment with claude.ai, ChatGPT and Codex CLI.
+
+One database migration runs at startup: read _Before you upgrade_.
+
 ### Added
 
-- Groundwork for remote MCP: the admin API can accept an access token an admin delegated to the Idenplane MCP server. It never allows more than the admin's current role, and only reads or changes realms, users, groups, roles, clients, sessions and events, never in the master realm. Requests made this way are recorded in admin events with the AI client. Off by default (`MCP_REMOTE_ENABLED`). Adds the `20270326110000_admin_event_delegation` migration.
-- With remote MCP enabled, AI apps can register and request access through the master realm. Admins can review and revoke connections in the console.
-- `idenplane-mcp` can serve remote connectors such as claude.ai over Streamable HTTP with OAuth. Each admin sees the tools their permissions and approved scopes allow. Local stdio remains the default.
-- ChatGPT is allowed as a remote MCP connector by default (`chatgpt.com` added to `MCP_REDIRECT_HOSTS`). Tested with claude.ai, ChatGPT and Codex CLI.
-- The Idenplane image runs the MCP server with the `mcp` command. Enable it with the Compose `mcp` profile or Helm's `mcp.enabled` value. The [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp) covers setup, access and revocation.
-- Idenplane serves public icons at the server root, and the MCP connector advertises them to AI apps.
+- **Remote MCP connectors.** With `MCP_REMOTE_ENABLED=true`, AI apps register through the master realm with dynamic client registration and sign in with PKCE. The admin approves each app on a consent page that shows its callback host and the requested access, read or read and write. Access tokens last 10 minutes (`MCP_ACCESS_TOKEN_TTL`). The [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp) covers setup, access and revocation.
+- **Delegated admin access with a ceiling.** The MCP server exchanges the admin's token for one the admin API accepts. Each request is limited to the admin's current role and the approved scope. It only reaches realms, users, groups, roles, clients, sessions and events, never the master realm. Refused requests answer 403 "not allowed through an AI connector".
+- **Audit of AI actions.** Admin events made through a connector record `delegation` with the AI app's client, and refused attempts are recorded too.
+- **Connected AI apps.** Admins can see and revoke the apps they approved in the admin console. Server admins can list and remove every connection.
+- **`idenplane-mcp` 0.3.0 serves remote connectors** over Streamable HTTP with OAuth. Each admin sees only the tools their permissions and approved scope allow. Local stdio with a scoped API key remains the default.
+- **The image runs the MCP server.** `docker run … mcp`, the Compose `mcp` profile (Traefik and nginx) and Helm `mcp.enabled` deploy it next to the server.
+- **Allowed callback hosts.** `MCP_REDIRECT_HOSTS` defaults to `claude.ai,claude.com,chatgpt.com`. Loopback callbacks for local tools such as Codex CLI are always allowed.
+- **Public icons.** The server serves `/favicon.ico`, `/favicon.svg`, `/favicon-32x32.png` and `/apple-touch-icon.png`, and the MCP server advertises the Idenplane title and icons to AI apps.
 
 ### Fixed
 
-- claude.ai can now register the remote MCP connector: registration accepts `client_secret_post` and `client_secret_basic`, PKCE still required.
+- **claude.ai can register the connector.** claude.ai registers as a confidential client (`client_secret_post`). Registration now accepts `client_secret_post` and `client_secret_basic` as well as public clients, and PKCE stays required for every connector.
+- **Refused registrations are logged** with the realm, the error code and a redacted reason.
+
+### Before you upgrade
+
+- One additive migration runs at startup: `20270326110000_admin_event_delegation` adds the nullable `admin_events.delegation` column.
+- Nothing changes unless you set `MCP_REMOTE_ENABLED=true`. To try remote MCP, follow the [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp). It needs a public HTTPS URL that AI apps can reach.
 
 ## [1.2.0] - 2026-12-15
 
@@ -2168,7 +2185,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/idenplane/idenplane/releases/tag/v1.3.0
 [1.2.0]: https://github.com/idenplane/idenplane/releases/tag/v1.2.0
 [1.1.0]: https://github.com/idenplane/idenplane/releases/tag/v1.1.0
 [1.0.1]: https://github.com/idenplane/idenplane/releases/tag/v1.0.1

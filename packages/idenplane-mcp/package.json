@@ -1,6 +1,6 @@
 {
   "name": "idenplane-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server for Idenplane IAM — manage identities in natural language",
   "type": "module",
   "bin": {
