@@ -87,6 +87,14 @@ services:
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: https://${DOMAIN:?Set DOMAIN to your public hostname}
+      # Remote MCP also needs --profile mcp and a shared random secret.
+      MCP_REMOTE_ENABLED: ${MCP_REMOTE_ENABLED:-false}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-https://${DOMAIN}/mcp}
+      MCP_SERVER_CLIENT_ID: ${MCP_SERVER_CLIENT_ID:-idenplane-mcp-server}
+      MCP_SERVER_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-}
+      MCP_ADMIN_API_AUDIENCE: ${MCP_ADMIN_API_AUDIENCE:-idenplane-admin-api}
+      MCP_REDIRECT_HOSTS: ${MCP_REDIRECT_HOSTS-claude.ai,claude.com,chatgpt.com}
+      MCP_ACCESS_TOKEN_TTL: ${MCP_ACCESS_TOKEN_TTL:-600}
       REDIS_URL: redis://redis:6379
       # nginx-proxy is the only thing forwarding requests here — trust its
       # X-Forwarded-For unconditionally within this compose network.
@@ -104,6 +112,38 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  mcp:
+    profiles: ["mcp"]
+    image: islamawad/idenplane:latest
+    command: mcp
+    expose:
+      - "8080"
+    environment:
+      IDENPLANE_MCP_TRANSPORT: http
+      IDENPLANE_URL: http://app:3000
+      IDENPLANE_PUBLIC_URL: https://${DOMAIN}
+      IDENPLANE_MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-https://${DOMAIN}/mcp}
+      IDENPLANE_MCP_CLIENT_ID: ${MCP_SERVER_CLIENT_ID:-idenplane-mcp-server}
+      IDENPLANE_MCP_CLIENT_SECRET: ${MCP_SERVER_CLIENT_SECRET:-}
+      IDENPLANE_MCP_ADMIN_AUDIENCE: ${MCP_ADMIN_API_AUDIENCE:-idenplane-admin-api}
+      IDENPLANE_MCP_ALLOWED_ORIGINS: ${IDENPLANE_MCP_ALLOWED_ORIGINS:-}
+      IDENPLANE_MCP_READ_ONLY: ${IDENPLANE_MCP_READ_ONLY:-false}
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      # nginx-proxy 1.6 accepts a regex location. Keep both paths intact.
+      VIRTUAL_HOST: ${DOMAIN}
+      VIRTUAL_PORT: "8080"
+      VIRTUAL_PATH: '~^/(mcp|\.well-known/oauth-protected-resource)(/|$$)'
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 volumes:

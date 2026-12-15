@@ -1,5 +1,13 @@
+import { MCP_SCOPES, mcpRealm, remoteEnabled } from '../mcp/mcp-config.js';
 import { RESPONSE_MODES } from '../oauth/authorization-response.js';
-import { Controller, Get, Inject, Optional, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Optional,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Realm } from '@prisma/client';
@@ -32,7 +40,7 @@ import {
 } from '../rate-limit/rate-limit.guard.js';
 
 @ApiTags('OIDC Discovery')
-@Controller('realms/:realmName')
+@Controller()
 @SkipThrottle()
 @UseGuards(RealmGuard, RateLimitGuard)
 @RateLimitByIp()
@@ -83,7 +91,16 @@ export class WellKnownController {
     };
   }
 
-  @Get('.well-known/openid-configuration')
+  // RFC 8414 allows additional metadata. Share the whole document so
+  // clients trying both paths get the same issuer and capabilities.
+  @Get('.well-known/oauth-authorization-server/realms/:realmName')
+  @ApiOperation({ summary: 'OAuth authorization server metadata' })
+  oauthMetadata(@CurrentRealm() realm: Realm) {
+    if (!remoteEnabled()) throw new NotFoundException();
+    return this.discovery(realm);
+  }
+
+  @Get('realms/:realmName/.well-known/openid-configuration')
   @ApiOperation({ summary: 'OpenID Connect discovery document' })
   @ApiResponse({
     status: 200,
@@ -105,9 +122,30 @@ export class WellKnownController {
     ];
     const clientAuthAlgs = [...CLIENT_ASSERTION_ALGORITHMS];
     // The built-in OIDC scopes, then the realm's own client scopes.
-    const scopesSupported = this.scopes
+    let scopesSupported = this.scopes
       ? await this.scopes.realmScopeNames(realm.id)
       : SUPPORTED_SCOPES;
+
+    if (mcpRealm(realm)) {
+      scopesSupported = [...new Set([...scopesSupported, ...MCP_SCOPES])];
+    } else if (
+      realm.name === 'master' &&
+      scopesSupported.some((s) => MCP_SCOPES.includes(s))
+    ) {
+      // Hide a previous seed when switched off. Leave pre-existing realms
+      // that happen to use these scope names alone.
+      const seeded = await this.prisma.client.findFirst({
+        where: {
+          realmId: realm.id,
+          registrationMetadata: { path: ['idenplaneMcp'], equals: 'server' },
+        },
+        select: { id: true },
+      });
+      if (seeded)
+        scopesSupported = scopesSupported.filter(
+          (s) => !MCP_SCOPES.includes(s),
+        );
+    }
 
     return {
       issuer: realmUrl,
@@ -120,7 +158,7 @@ export class WellKnownController {
       end_session_endpoint: `${protocolUrl}/logout`,
       // Dynamic client registration (RFC 7591 §3, RFC 8414 §2), only where
       // the realm turned it on.
-      ...(realm.clientRegistrationEnabled
+      ...(realm.clientRegistrationEnabled || mcpRealm(realm)
         ? {
             registration_endpoint: `${realmUrl}/clients-registrations/openid-connect`,
           }
@@ -208,7 +246,7 @@ export class WellKnownController {
     return algorithms.length > 0 ? algorithms : [DEFAULT_SIGNING_ALGORITHM];
   }
 
-  @Get('protocol/openid-connect/certs')
+  @Get('realms/:realmName/protocol/openid-connect/certs')
   @ApiOperation({ summary: 'JSON Web Key Set (JWKS)' })
   @ApiResponse({ status: 200, description: 'JSON Web Key Set' })
   @ApiResponse({ status: 404, description: 'Realm not found' })

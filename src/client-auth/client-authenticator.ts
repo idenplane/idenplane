@@ -1,3 +1,4 @@
+import { mcpClientActive } from '../mcp/mcp-config.js';
 import {
   Inject,
   Injectable,
@@ -333,7 +334,7 @@ export class ClientAuthenticator {
     if (!clientId) throw new ClientAuthError('missing_client_id');
 
     const client = await this.lookups.client(input.realm.id, clientId);
-    if (!client || !client.enabled) {
+    if (!client || !client.enabled || !mcpClientActive(input.realm, client)) {
       throw new ClientAuthError('unknown_client');
     }
 

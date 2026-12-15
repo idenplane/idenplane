@@ -45,6 +45,18 @@ export function envFlag(value: string | undefined): boolean {
   return ['true', '1', 'yes'].includes((value ?? '').trim().toLowerCase());
 }
 
+/** Delegated callers require an explicit permissions response, even on a 404. */
+export async function loadAccess(client: IdenplaneClient, readOnly: boolean): Promise<KeyAccess> {
+  const res = await client.get<PermissionsResponse>('/admin/auth/permissions');
+  return {
+    permissions: new Set(res.permissions),
+    readOnly,
+    allRealms: res.allRealms,
+    source: 'server',
+    keyName: res.scoped ? res.apiKey?.name : undefined,
+  };
+}
+
 /**
  * Reads the key's own permissions from the server, once at startup.
  *
@@ -58,14 +70,7 @@ export async function loadKeyAccess(
   readOnly: boolean,
 ): Promise<KeyAccess> {
   try {
-    const res = await client.get<PermissionsResponse>('/admin/auth/permissions');
-    return {
-      permissions: new Set(res.permissions),
-      readOnly,
-      allRealms: res.allRealms,
-      source: 'server',
-      keyName: res.scoped ? res.apiKey?.name : undefined,
-    };
+    return await loadAccess(client, readOnly);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       return { permissions: new Set(LEGACY_FULL_ACCESS), readOnly, allRealms: true, source: 'legacy-server' };

@@ -49,6 +49,7 @@ describe('TokenExchangeService', () => {
   let events: { recordLoginEvent: jest.Mock };
   let metrics: { authTokenIssuedTotal: { inc: jest.Mock } };
   let service: TokenExchangeService;
+  const consent = jest.fn();
 
   beforeAll(async () => {
     key = await jwk.generateRsaKeyPair();
@@ -102,7 +103,7 @@ describe('TokenExchangeService', () => {
     };
     service = new TokenExchangeService(
       lookups as never,
-      {} as never,
+      { userConsent: { findFirst: consent } } as never,
       jwk,
       scopes as never,
       blacklist as never,
@@ -454,5 +455,74 @@ describe('TokenExchangeService', () => {
     const claims = decodeJwt(res.access_token);
     expect(claims['cnf']).toEqual({ 'x5t#S256': 'thumb' });
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBeLessThanOrEqual(120);
+  });
+
+  it('binds admin exchange to an approved connector and caps both scope and expiry', async () => {
+    const env = process.env;
+    const uri = 'https://auth.example.com/mcp';
+    const server = { ...gateway, resourceIdentifier: uri };
+    const master = { ...realm, name: 'master' };
+    const run = async (life = 300) => {
+      const subject = await accessToken(
+        {
+          iss: BASE_URL + '/realms/master',
+          aud: [uri],
+          azp: 'assistant',
+          scope: 'openid idenplane-mcp:read',
+          auth_time: 1234,
+        },
+        { lifetime: life },
+      );
+      return service.exchange(
+        master,
+        server,
+        {},
+        {
+          audience: 'orders-api',
+          subject_token: subject,
+          subject_token_type: ACCESS_TOKEN_TYPE,
+        },
+      );
+    };
+    try {
+      process.env = {
+        ...env,
+        MCP_REMOTE_ENABLED: 'true',
+        MCP_SERVER_CLIENT_ID: 'gateway',
+        MCP_ADMIN_API_AUDIENCE: 'orders-api',
+        MCP_PUBLIC_URL: uri,
+        MCP_ACCESS_TOKEN_TTL: '90',
+      };
+      consent.mockResolvedValue({ scopes: ['idenplane-mcp:read'] });
+      const res = await run();
+      expect(res.expires_in).toBe(90);
+      expect(decodeJwt(res.access_token)).toMatchObject({
+        mcp_client_id: 'assistant',
+        azp: 'gateway',
+        aud: 'orders-api',
+        sub: user.id,
+        scope: 'idenplane-mcp:read',
+        acr: 'urn:idenplane:acr:mfa',
+        amr: ['pwd', 'otp'],
+        auth_time: 1234,
+      });
+      expect((await run(40)).expires_in).toBeLessThanOrEqual(40);
+      consent.mockResolvedValue(null);
+      expect((await refused(run())).code).toBe('invalid_scope');
+      process.env['MCP_REMOTE_ENABLED'] = 'false';
+      expect((await refused(run())).code).toBe('invalid_target');
+      expect(
+        (
+          await refused(
+            exchange(
+              { subject_token: await accessToken({ aud: uri, azp: 'app' }) },
+              server,
+            ),
+          )
+        ).code,
+      ).toBe('invalid_request');
+    } finally {
+      process.env = env;
+    }
   });
 });

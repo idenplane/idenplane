@@ -28,5 +28,18 @@
   "reset.button": "Reset MFA",
   "reset.failed": "Could not reset the second factors",
   "reset.title": "Reset {{username}}'s second factors?",
-  "reset.message": "This removes their authenticator app, passkeys and recovery codes. They sign in with their password next and set up a new factor. Do this only after confirming who is asking. It is recorded as an admin event."
+  "reset.message": "This removes their authenticator app, passkeys and recovery codes. They sign in with their password next and set up a new factor. Do this only after confirming who is asking. It is recorded as an admin event.",
+  "apps.title": "Connected AI apps",
+  "apps.loadFailed": "Could not load connected apps.",
+  "apps.revokeFailed": "Could not revoke access.",
+  "apps.empty": "No connected AI apps.",
+  "apps.write": "Read and change",
+  "apps.read": "Read only",
+  "apps.approved": "Approved {{date}}",
+  "apps.used": "Last used {{date}}",
+  "apps.unused": "Registered without any approvals",
+  "apps.remove": "Remove app",
+  "apps.revoke": "Revoke",
+  "apps.confirmAll": "This will remove the app and end its access for every admin.",
+  "apps.confirm": "This will end the app’s access to your account and sign it out."
 }

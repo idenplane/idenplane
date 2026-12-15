@@ -8,7 +8,11 @@ import {
 } from './admin-route-inventory.js';
 import { accessMatrix, accessMatrixMarkdown } from './admin-access-matrix.js';
 import { accessForMethod } from './admin-access-policy.js';
-import { KEY_SELF_ROUTES, routePermission } from './admin-permissions.js';
+import {
+  decideDelegatedAccess,
+  KEY_SELF_ROUTES,
+  routePermission,
+} from './admin-permissions.js';
 
 /*
  * Fitness test: every admin route the application mounts has an
@@ -22,6 +26,8 @@ import { KEY_SELF_ROUTES, routePermission } from './admin-permissions.js';
 /** Routes any admin may call. Adding one needs a deliberate review. */
 const SELF_ROUTES = [
   'GET /admin/auth/me',
+  'GET /admin/auth/connected-apps',
+  'DELETE /admin/auth/connected-apps/:clientId',
   // Who am I, in permissions (the MCP server reads it).
   'GET /admin/auth/permissions',
   'GET /admin/realms',
@@ -150,6 +156,8 @@ describe('admin route authorization (fitness)', () => {
       ['PUT', '/admin/admin-accounts/:userId/realms'],
       ['DELETE', '/admin/admin-accounts/:userId/mfa'],
       ['GET', '/admin/admin-mfa/policy'],
+      ['GET', '/admin/mcp/connections'],
+      ['DELETE', '/admin/mcp/connections/:clientId'],
       ['PUT', '/admin/admin-mfa/policy'],
       ['GET', '/admin/secrets/keys'],
       ['POST', '/admin/secrets/reencrypt'],
@@ -222,6 +230,27 @@ describe('admin route authorization (fitness)', () => {
       .map(key)
       .sort();
     expect(anyKey).toEqual([...KEY_SELF_ROUTES].sort());
+  });
+
+  it('keeps console session and factor routes out of delegated access', () => {
+    const reachable = routes
+      .filter((r) => r.policy.scope.kind === 'self')
+      .filter(
+        (r) =>
+          decideDelegatedAccess(
+            'write',
+            routePermission(r.method, r.paths, r.policy.scope),
+            accessForMethod(r.method, r.policy),
+            r.paths,
+          ).allowed,
+      )
+      .map(key)
+      .sort();
+    expect(reachable).toEqual([
+      'GET /admin/auth/me',
+      'GET /admin/auth/permissions',
+      'GET /admin/realms',
+    ]);
   });
 
   it('maps sensitive routes to the expected permission', () => {
@@ -314,6 +343,10 @@ describe('admin route authorization (fitness)', () => {
       ['POST', '/setup-wizard/complete', 'system:write'],
       ['POST', '/admin/auth/mfa/totp', 'admin-user-only'],
       ['POST', '/admin/auth/step-up', 'admin-user-only'],
+      ['GET', '/admin/auth/connected-apps', 'admin-user-only'],
+      ['DELETE', '/admin/auth/connected-apps/:clientId', 'admin-user-only'],
+      ['GET', '/admin/mcp/connections', 'admin-accounts:read'],
+      ['DELETE', '/admin/mcp/connections/:clientId', 'admin-accounts:write'],
       ['GET', '/admin/auth/me', 'self'],
     ];
     for (const [method, path, permission] of expected) {

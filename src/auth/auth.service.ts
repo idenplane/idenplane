@@ -1,3 +1,4 @@
+import { MCP_SCOPES, mcpKind, mcpLifetime } from '../mcp/mcp-config.js';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { Injectable, Logger, Optional, HttpStatus } from '@nestjs/common';
 import { OAuthTokenError } from './oauth-token-error.js';
@@ -17,7 +18,11 @@ import {
 } from '../client-auth/client-certificate-resolver.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { InvalidScopeError, isBuiltInScope } from '../scopes/scope-names.js';
+import {
+  InvalidScopeError,
+  splitScopes,
+  isBuiltInScope,
+} from '../scopes/scope-names.js';
 import {
   accessTokenAudiences,
   ProtocolMapperExecutor,
@@ -1284,16 +1289,17 @@ export class AuthService {
       );
     }
 
-    // PKCE enforcement: public clients must always use PKCE (OAuth 2.1 / RFC
-    // 7636), and so must a server-side client, for which PKCE stands in for
-    // the client secret it does not present.
+    // MCP connectors need PKCE even when they also authenticate with a secret.
+    // For an internal server client PKCE stands in for the secret.
     if (
-      (client.clientType === 'PUBLIC' || opts.serverClient === true) &&
+      (client.clientType === 'PUBLIC' ||
+        mcpKind(client) === 'connector' ||
+        opts.serverClient === true) &&
       !authCode.codeChallenge
     ) {
       throw new OAuthTokenError(
         'invalid_request',
-        'PKCE (code_challenge) is required for public clients',
+        'PKCE (code_challenge) is required for this client',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -1803,10 +1809,31 @@ export class AuthService {
 
     // An empty scope on an authorization code means none were granted.
     // Keep it distinct from the default used when the request omitted scope.
-    const effectiveScopes =
+    let effectiveScopes =
       scope === ''
         ? []
         : await this.grantedScopes(realm, clientId, scope, offlineAccess);
+    const connector = client && mcpKind(client) === 'connector';
+    const lifetime = connector ? mcpLifetime() : realm.accessTokenLifespan;
+    if (connector) {
+      // General grants add openid and client defaults. Neither is part of
+      // the admin's approval. The same ceiling applies after rotation.
+      const approved = splitScopes(scope);
+      const narrowed = effectiveScopes.filter(
+        (s) => approved.includes(s) && MCP_SCOPES.includes(s),
+      );
+      if (
+        !narrowed.length ||
+        resources.length !== 1 ||
+        resources[0] !== process.env['MCP_PUBLIC_URL']
+      ) {
+        throw new OAuthTokenError(
+          'invalid_grant',
+          'The MCP grant is no longer valid',
+        );
+      }
+      effectiveScopes = narrowed;
+    }
     const validatedScope = this.scopesService.toString(effectiveScopes);
     // The ID token's key, resolved before anything is written: a missing key
     // fails the request (server_error) rather than leave a session behind.
@@ -1829,7 +1856,11 @@ export class AuthService {
         loadUserGrants(this.prisma, this.customAttributesService, user.id),
       ),
     );
-    const userClaims = resolveUserClaims(user, allowedClaims, attributeClaims);
+    // Custom OIDC attributes normally bypass the scope filter. A connector
+    // gets the subject and authentication context below, without a profile.
+    const userClaims = connector
+      ? {}
+      : resolveUserClaims(user, allowedClaims, attributeClaims);
 
     // Include roles by default (backward compat) or when 'roles' scope is granted
     const includeRoles =
@@ -1904,6 +1935,8 @@ export class AuthService {
       // assurance decisions from the bearer token without needing the id_token.
       // Only user grants have an authentication context. Default those to password.
       ...(session === null ? {} : { acr: acr ?? ACR_PASSWORD }),
+      ...(connector &&
+        authTime && { auth_time: Math.floor(authTime.getTime() / 1000) }),
       ...(amr && amr.length > 0 ? { amr } : {}),
       // RFC 8705 §3.1, RFC 9449 §6.1. Protected, so withProtectedClaims
       // restores it after mappers and plugins: none of them can rebind or
@@ -1942,7 +1975,7 @@ export class AuthService {
       enrichedPayload,
       signingKey.privateKey,
       signingKey.kid,
-      realm.accessTokenLifespan,
+      lifetime,
       undefined,
       signingKey.algorithm,
     );
@@ -1951,7 +1984,7 @@ export class AuthService {
       return {
         access_token: accessToken,
         token_type: tokenType(dpop),
-        expires_in: realm.accessTokenLifespan,
+        expires_in: lifetime,
         scope: validatedScope,
       };
     }
@@ -2102,7 +2135,7 @@ export class AuthService {
     return {
       access_token: accessToken,
       token_type: tokenType(dpop),
-      expires_in: realm.accessTokenLifespan,
+      expires_in: lifetime,
       refresh_token: rawRefreshToken,
       scope: validatedScope,
       session_state: sessionId,

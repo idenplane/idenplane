@@ -1,3 +1,30 @@
+{{/* The app and MCP both need DNS and access to the app Service. */}}
+{{- define "idenplane.dnsEgress" -}}
+{{- $dns := .dns | default dict }}
+{{- if not (and (hasKey $dns "enabled") (not $dns.enabled)) }}
+# DNS
+- ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  {{- with $dns.to }}
+  to:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+
+{{- define "idenplane.appEgress" -}}
+- ports:
+    - protocol: TCP
+      port: http
+  to:
+    - podSelector:
+        matchLabels:
+          {{- include "idenplane.selectorLabels" . | nindent 10 }}
+{{- end }}
+
 {{- if .Values.networkPolicy.enabled }}
 {{- /*
 NetworkPolicy for the Idenplane pods (not the bundled PostgreSQL or Redis).
@@ -45,25 +72,18 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "idenplane.selectorLabels" . | nindent 14 }}
+        {{- if .Values.mcp.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "idenplane.componentSelectorLabels" (dict "context" . "component" "mcp") | nindent 14 }}
+        {{- end }}
     {{- end }}
     {{- with $ingress.extraRules }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- if $egressEnabled }}
   egress:
-    {{- $dns := $egress.dns | default dict }}
-    {{- if not (and (hasKey $dns "enabled") (not $dns.enabled)) }}
-    # DNS
-    - ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
-      {{- with $dns.to }}
-      to:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-    {{- end }}
+    {{- include "idenplane.dnsEgress" $egress | nindent 4 }}
     # PostgreSQL
     {{- $pg := $egress.postgresql | default dict }}
     {{- if .Values.postgresql.enabled }}
@@ -93,17 +113,44 @@ spec:
             matchLabels:
               {{- include "idenplane.componentSelectorLabels" (dict "context" . "component" "redis") | nindent 14 }}
     {{- end }}
-    # This release's own pods (the `helm test` pod reaches the app through
-    # its Service).
-    - ports:
-        - protocol: TCP
-          port: http
-      to:
-        - podSelector:
-            matchLabels:
-              {{- include "idenplane.selectorLabels" . | nindent 14 }}
+    {{- include "idenplane.appEgress" . | nindent 4 }}
     {{- with $egress.extraRules }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
   {{- end }}
+
+{{- if .Values.mcp.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "idenplane.mcpName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "idenplane.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "idenplane.componentSelectorLabels" (dict "context" . "component" "mcp") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    {{- if $egressEnabled }}
+    - Egress
+    {{- end }}
+  ingress:
+    # Same ingress controller as the app, on the MCP pod's HTTP port.
+    - ports:
+        - protocol: TCP
+          port: http
+      {{- with $ingress.from }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if $egressEnabled }}
+  egress:
+    {{- include "idenplane.dnsEgress" $egress | nindent 4 }}
+    {{- include "idenplane.appEgress" . | nindent 4 }}
+  {{- end }}
+{{- end }}
 {{- end }}

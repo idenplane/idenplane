@@ -2,9 +2,9 @@
 
 First-party MCP (Model Context Protocol) server for [Idenplane](https://idenplane.com) — manage identity in natural language from Claude Desktop, Claude Code, or Cursor.
 
-`idenplane-mcp` 0.2.0 needs Idenplane 1.2.0 or later. On 1.1.0, `set_user_password` with `temporary` sets a permanent password, because the server ignores the flag, and `list_role_members` returns 404.
+`idenplane-mcp` 0.3.0 runs over stdio against Idenplane 1.2.0 or later. Remote HTTP mode (OAuth connectors for claude.ai, ChatGPT and Codex CLI) needs Idenplane 1.3.0 or later with `MCP_REMOTE_ENABLED=true`. On 1.1.0, `set_user_password` with `temporary` sets a permanent password, because the server ignores the flag, and `list_role_members` returns 404.
 
-## Use a scoped admin API key
+## Use a scoped admin API key with local stdio
 
 **Do not give an AI agent the server's `ADMIN_API_KEY`**: it can do everything, in every realm. Since Idenplane 0.24.0 a super-admin creates a [scoped admin API key](https://docs.idenplane.com/security/scoped-admin-api-keys) in the admin console (**Admin API Keys**), limited to some permissions and realms, with an optional expiry and address allow-list:
 
@@ -71,13 +71,38 @@ Client secrets must stay out of the model's context. MCP offers no tool to retri
 
 The admin API key limit is 60 requests per minute. On HTTP `429`, the MCP server retries up to three times, waiting `Retry-After` seconds between attempts (two seconds if the header is missing or invalid). If the next wait would bring the total wait over 30 seconds, or the retries run out, the tool asks the caller to slow down. Other HTTP errors are returned immediately.
 
-## Configuration
+## Local configuration
 
 | Variable | Description |
 |---|---|
 | `IDENPLANE_URL` | Base URL of your Idenplane server (e.g. `http://localhost:3000`) |
 | `IDENPLANE_ADMIN_TOKEN` | A scoped admin API key (`iak_…`, see above). `ADMIN_API_KEY` also works, with every tool, but do not hand it to an agent. |
 | `IDENPLANE_MCP_READ_ONLY` | `true`: offer only the read tools, whatever the key allows. |
+
+## Remote (HTTP) mode
+
+Run `idenplane-mcp` as a stateless Streamable HTTP server for remote connectors. Each admin signs in through the master realm and approves read or write access. The connector exchanges the admin's MCP token for a separate admin API token and offers tools based on `GET /admin/auth/permissions`.
+
+On the Idenplane server, enable `MCP_REMOTE_ENABLED=true` and configure the matching values below. On the MCP process, **unset `IDENPLANE_ADMIN_TOKEN`** or startup will fail. Both public URLs require HTTPS except on `localhost` or `127.0.0.1`.
+
+| MCP process variable | Value |
+|---|---|
+| `IDENPLANE_MCP_TRANSPORT` | Set to `http`. Defaults to `stdio`. |
+| `IDENPLANE_URL` | Required Idenplane base URL reachable from this process. May be internal. |
+| `IDENPLANE_PUBLIC_URL` | Idenplane's public `BASE_URL`. Defaults to `IDENPLANE_URL`. The issuer appends `/realms/master`. |
+| `IDENPLANE_MCP_PUBLIC_URL` | Required. Must exactly match `MCP_PUBLIC_URL`, e.g. `https://auth.example.com/mcp`. |
+| `IDENPLANE_MCP_CLIENT_ID` | Match `MCP_SERVER_CLIENT_ID`. Defaults to `idenplane-mcp-server`. |
+| `IDENPLANE_MCP_CLIENT_SECRET` | Required secret matching `MCP_SERVER_CLIENT_SECRET`. Keep it on the servers. |
+| `IDENPLANE_MCP_ADMIN_AUDIENCE` | Match `MCP_ADMIN_API_AUDIENCE`. Defaults to `idenplane-admin-api`. |
+| `HOST` / `PORT` | Listen address and port. Defaults to `0.0.0.0` and `8080`. |
+| `IDENPLANE_MCP_ALLOWED_ORIGINS` | Comma-separated origins. Empty by default. Requests without an `Origin` header are allowed. |
+| `IDENPLANE_MCP_READ_ONLY` | Set to `true` to hide write tools even with write consent. Defaults to off. |
+
+For the example URL, send MCP requests to `POST /mcp` with a bearer token in the Authorization header. The public metadata endpoints are `GET /.well-known/oauth-protected-resource` and `GET /.well-known/oauth-protected-resource/mcp`. The MCP path and metadata suffix follow the configured URL. `GET /healthz` returns `ok`.
+
+The MCP process caches exchanged credentials and permissions until 30 seconds before either token expires, whichever comes first. Revoking consent takes effect within the token lifetime. The admin API still checks each call against the admin's current role and realms.
+
+In **claude.ai → Settings → Connectors → Add custom connector**, enter the full MCP public URL. Connect, sign in and review the requested access. For Docker, Helm and reverse proxy setup, see the [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp).
 
 ## Claude Desktop
 

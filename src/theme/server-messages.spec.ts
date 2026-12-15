@@ -1,3 +1,7 @@
+import { MCP_DESCRIPTIONS, MCP_READ, MCP_WRITE } from '../mcp/mcp-config.js';
+import { ThemeMessageService } from './theme-message.service.js';
+import { themeHandlebars } from './theme-handlebars.js';
+import { registerHandlebarsHelpers } from './handlebars-helpers.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { SUPPORTED_LOCALES } from './i18n.service.js';
@@ -136,6 +140,49 @@ describe('server messages in the theme bundles', () => {
 });
 
 describe('message keys used by the templates', () => {
+  it.each(THEMES)(
+    'shows the real redirect host on %s consent, with English fallback',
+    (theme) => {
+      registerHandlebarsHelpers();
+      const service = new ThemeMessageService({
+        getInheritanceChain: () => [theme],
+        getThemeRoot: () => join(ROOT, 'themes'),
+      } as never);
+      const render = themeHandlebars.compile(
+        readFileSync(
+          join(ROOT, 'themes', theme, 'login/templates/consent.hbs'),
+          'utf8',
+        ),
+      );
+      for (const locale of SUPPORTED_LOCALES) {
+        const messages = service.getMessages(theme, 'login', locale);
+        const html = render({
+          _messages: messages,
+          mcpRedirectHost: 'claude.ai',
+          clientName: 'Unverified <name>',
+          mcpScopes: ['mcpScopeRead', 'mcpScopeWrite'],
+        });
+        expect(html).toContain('claude.ai');
+        expect(html).not.toContain('<name>');
+        if (locale === 'ar') {
+          expect(html).toContain('بصلاحياتك الإدارية');
+          expect(html).toContain('عرض المستخدمين');
+        } else {
+          expect(html).toContain('send you back to claude.ai');
+          expect(html).toContain('own admin permissions');
+          expect(html).toContain(MCP_DESCRIPTIONS[MCP_READ]);
+          expect(html).toContain(MCP_DESCRIPTIONS[MCP_WRITE]);
+        }
+        expect(render({ _messages: messages, mcpDenied: true })).not.toContain(
+          '<form',
+        );
+        expect(
+          render({ _messages: messages, scopes: ['Profile'] }),
+        ).not.toContain('own admin permissions');
+      }
+    },
+  );
+
   it.each(THEMES.flatMap((theme) => PAGE_TYPES.map((type) => [theme, type])))(
     'every key a %s/%s template uses is in all ten languages',
     (theme, type) => {
@@ -154,7 +201,15 @@ describe('message keys used by the templates', () => {
       expect(used.size).toBeGreaterThan(0);
       for (const locale of SUPPORTED_LOCALES) {
         const messages = bundle(theme, type, locale);
-        const missing = [...used].filter((key) => !(key in messages));
+        // Connector text ships in English and Arabic. Other locales use
+        // ThemeMessageService's English fallback until translated.
+        const fallback =
+          type === 'login' && !['en', 'ar'].includes(locale)
+            ? ['mcpAppName', 'mcpRedirect', 'mcpPermissions', 'mcpDenied']
+            : [];
+        const missing = [...used].filter(
+          (key) => !(key in messages) && !fallback.includes(key),
+        );
         expect([locale, missing]).toEqual([locale, []]);
       }
     },

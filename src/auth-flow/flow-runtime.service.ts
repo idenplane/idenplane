@@ -1,3 +1,4 @@
+import { mcpKind } from '../mcp/mcp-config.js';
 import { randomBytes } from 'node:crypto';
 import {
   HttpException,
@@ -1451,6 +1452,9 @@ export class FlowRuntimeService {
       !!client?.requiredAcr && satisfiesAcr(client.requiredAcr, ACR_MFA);
     const mfaRequired =
       clientRequiresMfa ||
+      (client &&
+        mcpKind(client) === 'connector' &&
+        (await this.oauthService.mcpAccess(user.id)) === 'mfa') ||
       (await this.mfaService.isMfaRequired(realm, user.id));
     // An essential `acr` in the claims parameter is mandatory with
     // ENFORCE_ACR_ON_FRESH_LOGIN, as on the built-in sign-in.

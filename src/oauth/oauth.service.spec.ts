@@ -654,4 +654,124 @@ describe('OAuthService', () => {
       expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('master realm connectors', () => {
+    const env = process.env;
+    const resource = 'https://auth.example.org/mcp';
+    const master = { ...mockRealm, name: 'master' };
+    const connector = (method = 'none') => ({
+      ...mockClient,
+      clientType: method === 'none' ? 'PUBLIC' : 'CONFIDENTIAL',
+      tokenEndpointAuthMethod: method,
+      registrationMetadata: {
+        idenplaneMcp: 'connector',
+        scope: 'idenplane-mcp:read',
+      },
+    });
+    const request = (): AuthorizeParams => ({
+      ...validParams,
+      scope: undefined,
+      code_challenge_method: 'S256',
+      code_challenge: 'a'.repeat(43),
+    });
+    beforeEach(() => {
+      process.env = {
+        ...env,
+        MCP_REMOTE_ENABLED: 'true',
+        MCP_PUBLIC_URL: resource,
+      };
+      prisma.client.findUnique.mockResolvedValue(connector());
+    });
+    afterEach(() => {
+      process.env = env;
+    });
+
+    it.each(['none', 'client_secret_post', 'client_secret_basic'])(
+      'defaults the resource and read scope and requires S256 with %s',
+      async (method) => {
+        prisma.client.findUnique.mockResolvedValue(connector(method));
+        const params = request();
+        await service.validateAuthRequest(master, params);
+        expect(params).toMatchObject({ resource, scope: 'idenplane-mcp:read' });
+        for (const extra of [
+          { code_challenge: undefined },
+          { code_challenge_method: 'plain' },
+        ]) {
+          await expect(
+            service.validateAuthRequest(master, { ...request(), ...extra }),
+          ).rejects.toMatchObject({ oauthError: 'invalid_request' });
+        }
+      },
+    );
+
+    it.each([
+      'openid',
+      'offline_access',
+      'openid profile email roles orders:read',
+      'idenplane-mcp:read offline_access openid',
+    ])('keeps only read for consent when asked for %s', async (scope) => {
+      const params = { ...request(), scope };
+      await service.validateAuthRequest(master, params);
+      expect(params.scope).toBe('idenplane-mcp:read');
+    });
+
+    it('refuses a different or additional audience and unregistered MCP permissions', async () => {
+      for (const other of [
+        'https://other.org',
+        [resource, 'https://other.org'],
+      ]) {
+        await expect(
+          service.validateAuthRequest(master, {
+            ...request(),
+            resource: other,
+          }),
+        ).rejects.toMatchObject({ oauthError: 'invalid_target' });
+      }
+      for (const scope of [
+        'idenplane-mcp:write',
+        'openid idenplane-mcp:write offline_access',
+      ]) {
+        await expect(
+          service.validateAuthRequest(master, { ...request(), scope }),
+        ).rejects.toMatchObject({ oauthError: 'invalid_scope' });
+      }
+    });
+
+    it('leaves ordinary requests alone and blocks old registrations when disabled', async () => {
+      delete process.env['MCP_REMOTE_ENABLED'];
+      await expect(
+        service.validateAuthRequest(master, request()),
+      ).rejects.toThrow(NotFoundException);
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      const params = request();
+      await service.validateAuthRequest(master, params);
+      expect(params).toEqual(request());
+    });
+
+    it('uses live admin roles, enrolment and the admin MFA requirement', async () => {
+      const principals = {
+        load: jest.fn(),
+        adminMfaPolicy: jest.fn().mockResolvedValue({ required: true }),
+      };
+      const oauth = new OAuthService(
+        prisma as never,
+        mockScopesService as never,
+        undefined,
+        undefined,
+        principals as never,
+      );
+      principals.load.mockResolvedValue({ kind: 'user', roles: [] });
+      expect(await oauth.mcpAccess('user')).toBe('denied');
+      const admin = { kind: 'user', roles: ['realm-admin'] };
+      principals.load.mockResolvedValue(admin);
+      expect(await oauth.mcpAccess('admin')).toBe('mfa');
+      principals.adminMfaPolicy.mockResolvedValue({ required: false });
+      expect(await oauth.mcpAccess('admin')).toBe('allowed');
+      principals.load.mockResolvedValue({ ...admin, mfaEnrolled: true });
+      expect(await oauth.mcpAccess('admin')).toBe('mfa');
+      expect(await oauth.mcpAccess('admin', 'urn:idenplane:acr:mfa')).toBe(
+        'allowed',
+      );
+    });
+  });
 });

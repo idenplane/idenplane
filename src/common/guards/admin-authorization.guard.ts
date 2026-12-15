@@ -17,12 +17,15 @@ import {
   type AdminRoutePolicy,
 } from '../../admin-rbac/admin-route-policy.js';
 import {
+  decideDelegatedAccess,
   decideKeyAccess,
   routePermission,
   type ApiKeyScope,
   type RoutePermission,
 } from '../../admin-rbac/admin-permissions.js';
 import { AdminApiKeysService } from '../../admin-api-keys/admin-api-keys.service.js';
+import { EventsService } from '../../events/events.service.js';
+import { redactAdminResourcePath } from '../../events/admin-event-redaction.js';
 import { resolveClientIp } from '../utils/proxy-ip.util.js';
 import {
   accessForMethod,
@@ -79,6 +82,7 @@ export class AdminAuthorizationGuard implements CanActivate {
     // Optional so that test modules without it keep compiling; it only
     // records refused uses of scoped keys.
     @Optional() private readonly scopedKeys?: AdminApiKeysService,
+    @Optional() private readonly events?: EventsService,
   ) {}
 
   private policyFor(controller: object, handler: object): AdminRoutePolicy {
@@ -166,6 +170,41 @@ export class AdminAuthorizationGuard implements CanActivate {
     return true;
   }
 
+  /**
+   * A guard refusal never reaches the admin event interceptor. Record it
+   * here, including when the user lost a role or now needs a second factor.
+   * Failure to write the audit record must not change a refusal into a 500.
+   */
+  private async refuseDelegation(
+    request: AuthorizedAdminRequest,
+    clientId: string,
+    reason: string,
+    code = 'admin_delegation_scope',
+  ): Promise<never> {
+    const adminUserId = request.adminUser!.userId;
+    const method = request.method;
+    const path = redactAdminResourcePath(request.path);
+    this.logger.warn(
+      `Admin ${adminUserId} via MCP client ${clientId} refused ${method} ${path}: ${reason}`,
+    );
+    try {
+      await this.events?.recordDelegatedDenial(
+        { adminUserId, delegation: { via: 'mcp', clientId } },
+        { method, path, reason, ipAddress: resolveClientIp(request) },
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not record a delegation refusal: ${(err as Error).message}`,
+      );
+    }
+    throw new ForbiddenException({
+      statusCode: 403,
+      error: 'Forbidden',
+      code,
+      message: 'This action is not allowed through an AI connector',
+    });
+  }
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     // Only HTTP admin routes exist: there is no GraphQL or RPC admin API, and
     // /ws/events is a raw WebSocket for end users, not a Nest gateway. Anything else that ever reaches a guard is refused until
@@ -221,24 +260,66 @@ export class AdminAuthorizationGuard implements CanActivate {
       );
     }
 
+    const delegated = principal.delegated;
+    // A connector cannot even read master. Resolve the target for a
+    // delegated super-admin too, including global routes like exports
+    // that name a realm. A realm-scoped handler may take an id or a name.
+    const target =
+      policy.scope.kind === 'realm'
+        ? policy.scope
+        : delegated &&
+            policy.scope.kind === 'global' &&
+            request.params?.['realmName']
+          ? { param: 'realmName', lookup: 'name' as const }
+          : null;
     let realm: ResolvedRealm | null = null;
-    if (policy.scope.kind === 'realm' && !isSuperAdmin(principal)) {
-      const raw: unknown = request.params?.[policy.scope.param];
+    if (target && (delegated || !isSuperAdmin(principal))) {
+      const raw: unknown = request.params?.[target.param];
       const value = Array.isArray(raw) ? (raw[0] as unknown) : raw;
       realm =
         typeof value === 'string' && value.length > 0
-          ? await this.principals.resolveRealm(value, policy.scope.lookup)
+          ? await this.principals.resolveRealm(value, target.lookup)
           : null;
     }
 
     const decision = decideAdminAccess(principal, policy, access, realm);
     if (!decision.allowed) {
+      if (delegated) {
+        return this.refuseDelegation(
+          request,
+          delegated.clientId,
+          decision.reason,
+        );
+      }
       this.logger.warn(
         `Admin ${principal.userId} refused ${request.method} ${request.path}: ${decision.reason}`,
       );
       throw new ForbiddenException(
         'Your admin role does not allow this action',
       );
+    }
+
+    if (delegated) {
+      const route = this.permissionFor(
+        controller,
+        handler,
+        request.method ?? 'POST',
+        policy,
+      );
+      const ceiling = decideDelegatedAccess(
+        delegated.scope,
+        route,
+        access,
+        route.kind === 'self' ? fullRoutePaths(controller, handler) : [],
+        realm?.name,
+      );
+      if (!ceiling.allowed) {
+        return this.refuseDelegation(
+          request,
+          delegated.clientId,
+          ceiling.reason,
+        );
+      }
     }
 
     // Admin console MFA (docs/docs/security/admin-mfa.md), for an admin user
@@ -258,9 +339,19 @@ export class AdminAuthorizationGuard implements CanActivate {
             ? false
             : (await this.principals.adminMfaPolicy()).required,
         },
-        policy,
+        // The console can read /me to learn it needs to enrol or step
+        // up. A connector can do neither and gets no enrolment exemption.
+        delegated ? { ...policy, mfaExempt: null } : policy,
       );
       if (refusal) {
+        if (delegated) {
+          return this.refuseDelegation(
+            request,
+            delegated.clientId,
+            refusal,
+            refusal,
+          );
+        }
         this.logger.warn(
           `Admin ${principal.userId} refused ${request.method} ${request.path}: ${refusal}`,
         );

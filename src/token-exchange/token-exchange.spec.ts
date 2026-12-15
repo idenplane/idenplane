@@ -125,4 +125,14 @@ describe('token exchange rules', () => {
     expect(exchangedLifetime(300, 1100, 1000)).toBe(100);
     expect(exchangedLifetime(300, 900, 1000)).toBe(0);
   });
+
+  it('matches the RFC 8707 resource in aud, never in azp alone', () => {
+    const uri = 'https://auth.example.com/mcp';
+    expect(tokenIsForClient({ aud: ['another', uri] }, 'server', uri)).toBe(
+      true,
+    );
+    expect(tokenIsForClient({ aud: uri }, 'server', uri)).toBe(true);
+    expect(tokenIsForClient({ azp: uri }, 'server', uri)).toBe(false);
+    expect(tokenIsForClient({ aud: uri }, 'server')).toBe(false);
+  });
 });

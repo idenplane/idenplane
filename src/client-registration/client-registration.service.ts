@@ -1,3 +1,8 @@
+import { MCP_REGISTRATIONS, mcpRealm } from '../mcp/mcp-config.js';
+import {
+  checkMcpCapacity,
+  validateMcpRegistration,
+} from './mcp-registration.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { withoutRemovedGrantTypes } from '../clients/grant-types.js';
 import { Prisma, type Client, type Realm } from '@prisma/client';
@@ -52,6 +57,20 @@ const notEnabled = () =>
   );
 const invalidToken = (description: string) =>
   new RegistrationError('invalid_token', description, 401);
+
+/** Policy errors can quote a callback (including credentials) or arbitrary JSON. */
+function registrationLogDescription(description: string): string {
+  if (description.startsWith('jwks_uri:'))
+    return 'jwks_uri: key set check failed';
+  return description
+    .replace(
+      /^(token_endpoint_auth_method|id_token_signed_response_alg) (?!"[\w-]{1,64}" ).* is not /s,
+      '$1 [redacted] is not ',
+    )
+    .replace(/'.*'/s, "'[redacted]'")
+    .replace(/\.kid ".*" is used twice/s, '.kid is used twice')
+    .replace(/[\r\n]/g, ' ');
+}
 
 /** The client columns a client information response is built from. */
 const INFO_SELECT = {
@@ -108,6 +127,7 @@ export class ClientRegistrationService {
     req: RegistrationRequest,
   ): Promise<Record<string, unknown>> {
     return this.audited(realm, 'register', req, undefined, async () => {
+      if (mcpRealm(realm)) return this.registerMcp(realm, body, req);
       if (!realm.clientRegistrationEnabled) throw notEnabled();
       const token = bearerToken(req.authorization);
       let initialAccessTokenId: string | null = null;
@@ -192,6 +212,71 @@ export class ClientRegistrationService {
         clientSecret: rawSecret,
       });
     });
+  }
+
+  /**
+   * Count and insert together across replicas. Unlike regular DCR there
+   * are no default scopes and no RFC 7592 management token: a callback
+   * cannot be replaced underneath an admin's existing consent.
+   */
+  private async registerMcp(
+    realm: Realm,
+    body: unknown,
+    req: RegistrationRequest,
+  ) {
+    const r = validateMcpRegistration(body);
+    const clientId = randomUUID();
+    const realmId = realm.id;
+    const isPublic = r.tokenEndpointAuthMethod === 'none';
+    const clientSecret = isPublic ? undefined : this.crypto.generateSecret();
+    const secretHash = clientSecret
+      ? await this.crypto.hashSecret(clientSecret)
+      : null;
+    const client = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7204311864)`;
+      checkMcpCapacity(
+        await tx.client.count({ where: { realmId, ...MCP_REGISTRATIONS } }),
+      );
+      return tx.client.create({
+        data: {
+          realmId,
+          clientId,
+          name: r.clientName,
+          dynamicallyRegistered: true,
+          clientType: isPublic ? 'PUBLIC' : 'CONFIDENTIAL',
+          clientSecret: secretHash,
+          tokenEndpointAuthMethod: r.tokenEndpointAuthMethod,
+          requireConsent: true,
+          redirectUris: r.redirectUris,
+          webOrigins: [],
+          grantTypes: r.grantTypes,
+          postLogoutRedirectUris: r.postLogoutRedirectUris,
+          requirePushedAuthorizationRequests:
+            r.requirePushedAuthorizationRequests,
+          registrationMetadata: { ...r.metadata, idenplaneMcp: 'connector' },
+          optionalScopes: {
+            create: r.clientScopes.map((name) => ({
+              clientScope: { connect: { realmId_name: { realmId, name } } },
+            })),
+          },
+        },
+        select: INFO_SELECT,
+      });
+    });
+    this.recordAdminEvent(realm, OperationType.CREATE, client, req);
+    void this.events.recordLoginEvent({
+      realmId,
+      type: LoginEventType.CLIENT_REGISTER,
+      clientId,
+      ipAddress: req.ip,
+      details: {
+        open: true,
+        mcp: true,
+        grantTypes: r.grantTypes,
+        tokenEndpointAuthMethod: r.tokenEndpointAuthMethod,
+      },
+    });
+    return this.information(realm, client, { clientSecret });
   }
 
   /** RFC 7592 §2.1: the client's registration. */
@@ -380,6 +465,11 @@ export class ClientRegistrationService {
       return await run();
     } catch (err) {
       if (err instanceof RegistrationError) {
+        if (operation === 'register') {
+          this.logger.warn(
+            `Registration refused in realm ${realm.name}: error=${err.code} error_description=${registrationLogDescription(err.description)}`,
+          );
+        }
         void this.events.recordLoginEvent({
           realmId: realm.id,
           type: LoginEventType.CLIENT_REGISTER_ERROR,
@@ -531,7 +621,7 @@ export class ClientRegistrationService {
   private information(
     realm: Realm,
     client: RegisteredClient,
-    extra: { registrationAccessToken: string; clientSecret?: string },
+    extra: { registrationAccessToken?: string; clientSecret?: string },
   ): Record<string, unknown> {
     const metadata = (client.registrationMetadata ??
       {}) as StoredRegistrationMetadata;
@@ -542,8 +632,10 @@ export class ClientRegistrationService {
         ? { client_secret: extra.clientSecret, client_secret_expires_at: 0 }
         : {}),
       client_id_issued_at: Math.floor(client.createdAt.getTime() / 1000),
-      registration_access_token: extra.registrationAccessToken,
-      registration_client_uri: this.configurationUrl(realm, client.clientId),
+      ...(extra.registrationAccessToken && {
+        registration_access_token: extra.registrationAccessToken,
+        registration_client_uri: this.configurationUrl(realm, client.clientId),
+      }),
       ...(client.name ? { client_name: client.name } : {}),
       redirect_uris: client.redirectUris,
       ...(client.postLogoutRedirectUris.length > 0

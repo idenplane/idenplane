@@ -143,6 +143,7 @@ export const ADMIN_ROUTE_RESOURCES: ReadonlyArray<
   // Server-wide.
   ['/admin/admin-accounts/**', 'admin-accounts'],
   ['/admin/admin-mfa/**', 'admin-accounts'],
+  ['/admin/mcp/connections/**', 'admin-accounts'],
   // The keys that encrypt every stored secret, and the job that re-encrypts
   // them: the strongest permission, and server-wide (a key for all realms).
   ['/admin/secrets/**', 'admin-accounts'],
@@ -380,4 +381,88 @@ export function decideKeyAccess(
   return keyCoversRealm(key, realm)
     ? { allowed: true }
     : { allowed: false, reason: 'realm not in the key scope', permission };
+}
+
+/**
+ * What an MCP scope can cover, even for a super-admin. Keep this a positive
+ * list: adding a resource to the admin API never delegates it by accident.
+ * Use the same set for the guard and for the permissions the caller sees.
+ */
+const MCP_RESOURCES: readonly AdminPermissionResource[] = [
+  'realms',
+  'users',
+  'groups',
+  'roles',
+  'clients',
+  'sessions',
+  'events',
+];
+
+const MCP_PERMISSIONS: Record<AdminAccess, readonly AdminPermission[]> = {
+  read: MCP_RESOURCES.map((r) => `${r}:read` as const),
+  write: impliedPermissions(MCP_RESOURCES.map((r) => `${r}:write`)),
+};
+
+export function delegatedPermissions(
+  scope: AdminAccess,
+): readonly AdminPermission[] {
+  return MCP_PERMISSIONS[scope];
+}
+
+/**
+ * An additional limit on a user's access. The usual role, realm and MFA
+ * checks still apply. The caller supplies accessForMethod's answer, so a
+ * GET that reveals a secret needs the write scope too.
+ *
+ * A scoped key can reach more self routes than a connector can. Look at
+ * every declared path of a self handler, never the URL the caller sent.
+ * routePermission only returns 'self' for the reviewed GETs above.
+ */
+export function decideDelegatedAccess(
+  scope: AdminAccess,
+  route: RoutePermission,
+  access: AdminAccess,
+  paths: readonly string[] = [],
+  realmName?: string | null,
+): KeyDecision {
+  // Master holds the admin accounts. Even a users read there would
+  // disclose those accounts, whatever the caller's role and MCP scope.
+  if (realmName === MASTER_REALM) {
+    return {
+      allowed: false,
+      reason: 'master realm unavailable to a connector',
+    };
+  }
+  if (
+    route.kind === 'self' &&
+    access === 'read' &&
+    paths.length > 0 &&
+    paths.every(
+      (p) => p === '/admin/auth/me' || p === '/admin/auth/permissions',
+    )
+  ) {
+    return { allowed: true };
+  }
+  // The realm list is marked self because the handler filters it through
+  // canReadRealm. For a connector charge it as the mapped realms read.
+  // The other list a key can call (themes) has no such permission.
+  if (
+    route.kind === 'self' &&
+    access === 'read' &&
+    paths.length === 1 &&
+    paths[0] === '/admin/realms'
+  ) {
+    route = routePermission('GET', paths, { kind: 'global' });
+  }
+  if (route.kind !== 'permission') {
+    return { allowed: false, reason: 'route unavailable to a connector' };
+  }
+  const permission: AdminPermission = `${route.resource}:${access}`;
+  return delegatedPermissions(scope).includes(permission)
+    ? { allowed: true }
+    : {
+        allowed: false,
+        reason: `scope does not cover ${permission}`,
+        permission,
+      };
 }

@@ -14,6 +14,15 @@ export type AdminRole = (typeof ADMIN_ROLES)[number];
 /** The realm that holds the admin accounts. Never in a realm-admin's scope. */
 export const MASTER_REALM = 'master';
 
+/** The authority the user delegated to an MCP client (RFC 8693). */
+export interface AdminDelegation {
+  scope: AdminAccess;
+  /** The AI application's client id, falling back to the MCP server's. */
+  clientId: string;
+  /** The subject of an explicitly supplied actor token, when present. */
+  actorClientId?: string;
+}
+
 /**
  * Who is calling, as the authorization step sees it. Built per request from
  * the database (roles and realm assignments), not from the token.
@@ -44,6 +53,8 @@ export interface AdminPrincipal {
    * (`decideKeyAccess`), not roles. `roles` is empty for one.
    */
   apiKey?: ApiKeyScope;
+  /** A user acting through MCP. Its scope can only narrow the live roles. */
+  delegated?: AdminDelegation;
 }
 
 export type AdminAccess = 'read' | 'write';
@@ -96,6 +107,7 @@ export function canReadRealm(
   principal: AdminPrincipal,
   realm: ResolvedRealm,
 ): boolean {
+  if (principal.delegated && realm.name === MASTER_REALM) return false;
   if (principal.apiKey) return keyCoversRealm(principal.apiKey, realm);
   if (isSuperAdmin(principal)) return true;
   if (realm.id === null) return false;
@@ -108,6 +120,7 @@ export function canWriteRealm(
   principal: AdminPrincipal,
   realm: ResolvedRealm,
 ): boolean {
+  if (principal.delegated && realm.name === MASTER_REALM) return false;
   if (isSuperAdmin(principal)) return true;
   if (realm.id === null || realm.name === MASTER_REALM) return false;
   return (

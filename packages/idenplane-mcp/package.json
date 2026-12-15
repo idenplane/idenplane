@@ -1,6 +1,6 @@
 {
   "name": "idenplane-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server for Idenplane IAM — manage identities in natural language",
   "type": "module",
   "bin": {
@@ -13,11 +13,12 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/integration.mjs",
-    "test:smoke": "node --test tests/smoke.mjs tests/path-traversal.mjs tests/tool-filter.mjs",
-    "test:all": "node --test tests/smoke.mjs tests/path-traversal.mjs tests/tool-filter.mjs tests/integration.mjs"
+    "test:smoke": "node --test tests/smoke.mjs tests/path-traversal.mjs tests/tool-filter.mjs tests/http.mjs",
+    "test:all": "node --test tests/smoke.mjs tests/path-traversal.mjs tests/tool-filter.mjs tests/http.mjs tests/integration.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.15.0",
+    "jose": "^6.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

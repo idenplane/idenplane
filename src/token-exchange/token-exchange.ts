@@ -85,11 +85,21 @@ export function intersectRoles(
   return { realmRoles, resourceAccess };
 }
 
-/** Whether a token was issued to (`azp`) or for (`aud`) the client. */
-export function tokenIsForClient(payload: JWTPayload, clientId: string) {
+/**
+ * A token issued to the client (azp) or for it (aud). As for introspection,
+ * RFC 8707 can name the resource server by URI instead of by client_id.
+ */
+export function tokenIsForClient(
+  payload: JWTPayload,
+  clientId: string,
+  resourceIdentifier?: string | null,
+) {
   if (payload['azp'] === clientId) return true;
-  const aud = payload.aud;
-  return Array.isArray(aud) ? aud.includes(clientId) : aud === clientId;
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  return (
+    aud.includes(clientId) ||
+    (!!resourceIdentifier && aud.includes(resourceIdentifier))
+  );
 }
 
 /** RFC 8693 §4.1: who acts, and the actors before it (nested `act`). */

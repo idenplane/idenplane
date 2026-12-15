@@ -28,6 +28,26 @@ WORKDIR /app/admin-ui
 COPY admin-ui/package.json admin-ui/package-lock.json ./
 RUN npm ci
 
+# Stage 1c: MCP dependencies. Keep the sibling layout for the local package.
+# Only the build tools are platform-specific.
+FROM --platform=$BUILDPLATFORM node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS mcp-deps
+WORKDIR /app/packages/idenplane-http-internal
+COPY packages/idenplane-http-internal/package*.json ./
+RUN npm ci
+WORKDIR /app/packages/idenplane-mcp
+COPY packages/idenplane-mcp/package*.json ./
+RUN npm ci
+
+# tsup inlines http-internal. Keep the SDK, jose and the other runtime
+# dependencies alongside the ESM package, separate from the server's modules.
+FROM mcp-deps AS mcp-build
+COPY packages/idenplane-http-internal ../idenplane-http-internal/
+RUN npm --prefix ../idenplane-http-internal run build
+COPY packages/idenplane-mcp ./
+RUN npm run build \
+    && npm prune --omit=dev --ignore-scripts \
+    && find node_modules -type f \( -name '*.map' -o -name '*.d.ts' \) -delete
+
 # Stage 2: Build
 FROM node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS build
 WORKDIR /app
@@ -115,6 +135,9 @@ RUN rm prisma.config.ts
 
 COPY --from=build /app/dist ./dist
 COPY --from=build --chown=node:node /app/themes ./themes
+COPY --from=mcp-build /app/packages/idenplane-mcp/package.json ./mcp/
+COPY --from=mcp-build /app/packages/idenplane-mcp/dist ./mcp/dist
+COPY --from=mcp-build /app/packages/idenplane-mcp/node_modules ./mcp/node_modules
 
 # Use the existing 'node' user (UID 1000, GID 1000) from the base image
 # instead of creating a new group/user that conflicts with the pre-existing GID

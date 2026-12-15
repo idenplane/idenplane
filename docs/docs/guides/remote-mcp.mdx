@@ -1,0 +1,195 @@
+---
+id: remote-mcp
+title: Remote MCP
+description: Run the Idenplane MCP server, connect an assistant with OAuth, and review or revoke its access.
+---
+
+# Remote MCP
+
+You can add Idenplane as a connector in claude.ai, ChatGPT, Codex CLI or another MCP client that supports remote servers with OAuth. You sign in with your own Idenplane admin account and approve what the assistant can do within your permissions. You don't give the assistant an API key. For a local client, you can still run [idenplane-mcp over stdio with a scoped API key](https://github.com/idenplane/idenplane/blob/main/packages/idenplane-mcp/README.md#use-a-scoped-admin-api-key-with-local-stdio).
+
+## How it works
+
+1. **Discovery.** The client contacts your MCP URL. The MCP server points it to a public document that identifies the Idenplane master realm as the place to sign in.
+2. **Registration.** The client registers its callback URL with the master realm. Idenplane checks the redirect host and the access the client requests. Connectors can register as public clients or as confidential clients with a client secret, and both must use PKCE with S256.
+3. **Sign-in and consent.** You sign in to Idenplane, complete any required second factor and review the app's name, callback host and requested access. The app chooses its own name, so check the host before approving.
+4. **Token for the MCP URL.** The client redeems an authorization code for a short-lived token. That token works only at the MCP URL you configured.
+5. **Token for the admin API.** The MCP server verifies the token and exchanges it for a separate admin API token. It asks Idenplane for your permissions and offers the corresponding tools.
+
+The flow uses RFCs 9728 and 8414 for discovery, 7591 for registration, 7636 for code protection, 8707 for the resource URL and 8693 for token exchange.
+
+## What an assistant can and cannot do
+
+The assistant can work with **realms, users, groups, roles, clients, sessions and events**. With **Read only** access it can, for example, list a group's members. With **Read and change** access it can also make changes such as adding a user to that group. If the client requests no scope, Idenplane defaults to read access.
+
+Your current role and realm assignments still apply on every API call. Approving writes as a read-only admin grants no extra permissions. The same admin MFA policy applies as in the console. You can also limit the whole MCP process to read tools.
+
+Even for a super-admin, the assistant cannot read or change the **master realm**, admin accounts, API keys, server settings, identity providers, authentication flows, authorization policies or organizations. It cannot impersonate users. Signing in through the master realm gives the assistant no access to its contents.
+
+## Turn it on
+
+Remote MCP is off by default. Run a second container from the **same Idenplane image** as the app, with the command `mcp`. Use an image that includes the command. The examples use `https://auth.example.com` for Idenplane and `https://auth.example.com/mcp` for the connector. Both must be reachable over HTTPS from the client.
+
+### Docker Compose with Traefik
+
+1. Start with your usual `docker-compose.production.yml` settings in `.env`, including `DOMAIN=auth.example.com`. Replace the example host with yours.
+2. Run `openssl rand -hex 32` once. Save the result as `MCP_SERVER_CLIENT_SECRET` in the same private `.env` file and set `MCP_REMOTE_ENABLED=true`. Keep this secret out of source control and the client's settings. For a read-only deployment, also set `IDENPLANE_MCP_READ_ONLY=true`.
+3. Start the stack with the MCP profile.
+
+```bash
+docker compose -f docker-compose.production.yml --profile mcp up -d
+```
+
+Compose derives the connector URL from `DOMAIN`, passes the shared secret to both processes and routes the MCP paths through Traefik. If you override `MCP_PUBLIC_URL`, keep the same host and `/mcp` path for these routes.
+
+### Docker Compose with nginx-proxy
+
+Use the same `.env` settings. [nginx-proxy 1.6 supports a regular expression in `VIRTUAL_PATH`](https://github.com/nginx-proxy/nginx-proxy/blob/1.6.0/docs/README.md#path-based-routing), so both paths share the app's host and certificate. You don't need a second DNS record.
+
+```bash
+docker compose -f docker-compose.nginx.yml --profile mcp up -d
+```
+
+### Helm
+
+For an [existing Helm deployment](../deployment/kubernetes.mdx) with HTTPS ingress, keep your normal values, including `env.BASE_URL` and the ingress hosts and TLS settings. Save this overlay as `mcp.yaml`.
+
+```yaml
+mcp:
+  enabled: true
+  readOnly: true
+  redirectHosts: claude.ai,claude.com,chatgpt.com
+  accessTokenTtl: 600
+```
+
+```bash
+helm upgrade --install idenplane ./helm/idenplane --namespace idenplane \
+  -f my-values.yaml -f mcp.yaml
+```
+
+Use your release name, namespace and existing values file in place of the examples. This overlay starts with read tools only. Set `mcp.readOnly: false` to allow writes with consent. Helm prints the connector URL after installation. It defaults to `https://<first ingress host>/mcp`. Without chart-managed ingress, set `mcp.publicUrl` explicitly and configure the proxy yourself.
+
+Helm generates the exchange secret on install and looks it up on upgrades. You can supply a random `mcp.clientSecret` instead. For GitOps or offline rendering, set `mcp.existingSecret` to a Secret in the same namespace with the key `MCP_SERVER_CLIENT_SECRET`. This takes precedence over `mcp.clientSecret`. Restart both deployments after rotating an externally managed secret.
+
+### Environment variables for other setups
+
+Run the server as usual. Put the MCP process settings in a separate private file outside the repository. The MCP process needs no database credentials or admin API key. For example, if the app and proxy share a Docker network called `idenplane`, start the connector on that network.
+
+```bash
+docker run -d --name mcp --network idenplane --env-file /etc/idenplane/mcp.env \
+  --health-cmd='wget -q -O /dev/null http://127.0.0.1:8080/healthz' \
+  islamawad/idenplane mcp
+```
+
+**Idenplane server**
+
+| Variable | Default | What to set |
+|---|---|---|
+| `BASE_URL` | `http://localhost:3000` | Public HTTPS URL of Idenplane, without a trailing slash. |
+| `MCP_REMOTE_ENABLED` | `false` | Set to `true` to allow connector sign-in and delegated access. |
+| `MCP_PUBLIC_URL` | Unset | Required when enabled. Use the exact public connector URL, including `/mcp`. |
+| `MCP_SERVER_CLIENT_ID` | `idenplane-mcp-server` | Client ID used by the MCP server for exchange. |
+| `MCP_SERVER_CLIENT_SECRET` | Unset | Required when enabled. Generate a fresh random secret of at least 32 characters. |
+| `MCP_ADMIN_API_AUDIENCE` | `idenplane-admin-api` | Audience of exchanged tokens. Must differ from the exchange client ID. |
+| `MCP_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Comma-separated hosts allowed for HTTPS callbacks at registration. Use hostnames without schemes or paths. |
+| `MCP_ACCESS_TOKEN_TTL` | `600` | Positive lifetime in seconds. Exchange cannot extend it. |
+
+**MCP process**
+
+Leave `IDENPLANE_ADMIN_TOKEN` **unset**. Even an empty value prevents HTTP mode from starting.
+
+| Variable | Default | What to set |
+|---|---|---|
+| `IDENPLANE_MCP_TRANSPORT` | `http` with the image's `mcp` command, otherwise `stdio` | Use `http` for remote clients. |
+| `IDENPLANE_URL` | Unset | Required. Idenplane URL reachable from this process, e.g. `http://app:3000` on the Compose network. |
+| `IDENPLANE_PUBLIC_URL` | `IDENPLANE_URL` | Match the server's public `BASE_URL`. The issuer adds `/realms/master`. |
+| `IDENPLANE_MCP_PUBLIC_URL` | Unset | Required. Match `MCP_PUBLIC_URL` exactly, including the path and any trailing slash. |
+| `IDENPLANE_MCP_CLIENT_ID` | `idenplane-mcp-server` | Match `MCP_SERVER_CLIENT_ID`. |
+| `IDENPLANE_MCP_CLIENT_SECRET` | Unset | Required. Use the same secret as `MCP_SERVER_CLIENT_SECRET`. |
+| `IDENPLANE_MCP_ADMIN_AUDIENCE` | `idenplane-admin-api` | Match `MCP_ADMIN_API_AUDIENCE`. |
+| `HOST` | `0.0.0.0` | Listen address. |
+| `PORT` | `8080` | HTTP port. |
+| `IDENPLANE_MCP_ALLOWED_ORIGINS` | Empty | Comma-separated origins such as `https://client.example.com`. Requests without an `Origin` header are allowed. Those with one require a match. |
+| `IDENPLANE_MCP_READ_ONLY` | `false` | Set to `true` to offer read tools only. |
+
+### Reverse proxy
+
+Forward these requests unchanged. Preserve `Authorization`, `Origin`, MCP headers and the `WWW-Authenticate` response header.
+
+| Path | Destination |
+|---|---|
+| `/mcp` | MCP container, port 8080 |
+| `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | MCP container, port 8080 |
+| `/.well-known/oauth-authorization-server/realms/master`, `/realms/master/...` and everything else | Idenplane server |
+
+Keep `GET /healthz` internal. It returns `200 ok` on the MCP port and checks only that the listener is running.
+
+To check routing, run these commands against your public host. The first should return `401` with a link to the resource metadata. The second should name the MCP URL and the master issuer.
+
+```bash
+curl -i -X POST https://auth.example.com/mcp
+curl -fsS https://auth.example.com/.well-known/oauth-protected-resource/mcp
+```
+
+## Connect from claude.ai
+
+1. Open **Settings → Connectors → Add custom connector**. Menu names may change. Some versions use **Customize → Connectors → Add → Custom → Web**. See [Claude's connector instructions](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+2. Enter a name and paste the full URL, for example `https://auth.example.com/mcp`. If asked, select **OAuth** and **Automatic registration (DCR)**.
+3. Add the connector, select **Connect** and sign in with your Idenplane admin account.
+4. Review the redirect host and requested access. Approve only if both match what you expect. Try asking the assistant to list the groups in one of your realms.
+
+## Connect from ChatGPT
+
+1. In ChatGPT, open **Settings → Apps & Connectors → Advanced settings** and turn on **Developer mode**. Menu names and plan availability may change.
+2. Select **Create**, enter a name, paste the full URL (for example `https://auth.example.com/mcp`) and choose **OAuth**.
+3. Sign in with your Idenplane admin account and approve the requested access.
+
+## Connect from Codex CLI or another local client
+
+Local clients such as Codex CLI register with a loopback redirect, which is always allowed:
+
+```bash
+codex mcp add idenplane --url https://auth.example.com/mcp
+codex mcp login idenplane
+```
+
+Other MCP clients can use remote OAuth with dynamic registration, with loopback redirects allowed for desktop tools and callback hosts listed in `MCP_REDIRECT_HOSTS` for other web clients.
+
+The connector advertises the Idenplane icon, and the server serves it at `/favicon.ico` and `/favicon.svg`. ChatGPT shows a generic icon for apps added in developer mode, so this is expected there.
+
+## See and revoke connections
+
+- On your **Two-factor authentication** (MFA) page in the admin console, open **Connected AI apps**. Select **Revoke** to remove your consent and end the app's sessions and refresh tokens for your account.
+- Super-admins can open **Admin accounts → Connected AI apps** and select **Remove app** to delete a registration and end access for every admin who used it.
+
+The MCP process caches exchanged tokens and permissions. After revocation, cached access can last up to the access token lifetime (10 minutes by default). The admin API still checks current roles on every call.
+
+To stop all remote MCP access, set `MCP_REMOTE_ENABLED=false` and apply it to every Idenplane server, or upgrade Helm with `mcp.enabled=false`. Once disabled, the server refuses even cached delegated tokens. Disabling leaves the registrations in the database.
+
+With Compose, edit `.env`, recreate the app with the changed setting and stop the connector. Substitute `docker-compose.nginx.yml` if you use nginx-proxy.
+
+```bash
+docker compose -f docker-compose.production.yml up -d app
+docker compose -f docker-compose.production.yml --profile mcp stop mcp
+```
+
+## Audit
+
+In the affected realm, open **Events → Admin events**. When admin events are enabled, recorded changes show the admin as the actor. Look in the JSON export or `GET /admin/realms/{realm}/admin-events` for `delegation: {via: "mcp", clientId}`. The client ID identifies the registered AI app. To find these events in a downloaded export, run the following command.
+
+```bash
+jq '.[] | select(.delegation.via == "mcp")' admin-events.json
+```
+
+Delegated permission refusals appear in the master realm under `ADMIN_DELEGATION`. Ordinary successful reads do not generate an admin event for each tool call.
+
+## Troubleshooting
+
+| Symptom | Likely cause and what to check |
+|---|---|
+| Repeated `401` after sign-in | Compare the connector URL, `MCP_PUBLIC_URL` and `IDENPLANE_MCP_PUBLIC_URL` character for character. Check the public issuer and synchronize the clocks on both hosts. |
+| “This action is not allowed through an AI connector” | Check the resource, realm, approved access and your current admin role. Even write consent cannot grant access to the master realm or excluded resources. |
+| Registration refused | The Idenplane server logs the reason for the refusal. Check the callback hostname against `MCP_REDIRECT_HOSTS` and choose automatic registration. |
+| `invalid_scope` | The client requested an extra scope such as `offline_access`. Connectors accept only `idenplane-mcp:read` and `idenplane-mcp:write`. |
+| Consent denied | Sign in with an active admin account and satisfy the admin MFA policy. Enrol a factor in the console if needed. |
+| `502` during authentication | Check that the MCP container can reach `IDENPLANE_URL` and fetch the master realm's signing keys. Verify the exchange client ID and shared secret on both sides. A rejected secret can also cause repeated `401` responses. |

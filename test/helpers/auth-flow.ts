@@ -176,8 +176,11 @@ export async function createClient(
 }
 
 export interface Totp {
-  /** A fresh code: used codes are forgotten first (replay protection). */
-  code(): Promise<string>;
+  /**
+   * A fresh code: used codes are forgotten first (replay protection).
+   * `step` -1 or 1 gives the previous or next period's code.
+   */
+  code(step?: number): Promise<string>;
 }
 
 /** Enrols an authenticator app for the user, as the account page does. */
@@ -199,9 +202,12 @@ export async function enrolTotp(
   });
   await mfa.verifyAndActivateTotp(userId, totp.generate());
   return {
-    async code() {
+    async code(step = 0) {
       await prisma.usedTotpCode.deleteMany({ where: { userId } });
-      return totp.generate();
+      // `step` picks a neighbouring period (the server accepts one either
+      // side): a second sign-in within the same period needs another code,
+      // because the server also remembers used codes in memory.
+      return totp.generate({ timestamp: Date.now() + step * 30_000 });
     },
   };
 }

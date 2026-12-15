@@ -195,6 +195,10 @@ describe('admin event hash chain', () => {
         .update(`${GENESIS_HASH}\n${canonicalRow(row)}`)
         .digest('hex');
       expect(chainHash(GENESIS_HASH, row)).toBe(expected);
+      // The nullable column must not change a pre-migration hash.
+      expect(chainHash(GENESIS_HASH, { ...row, delegation: null })).toBe(
+        expected,
+      );
       // Every field counts.
       expect(chainHash(GENESIS_HASH, { ...row, resourcePath: '/d' })).not.toBe(
         expected,
@@ -251,6 +255,18 @@ describe('admin event hash chain', () => {
         anchor: { seq: 0, hash: GENESIS_HASH },
         head: { seq: 5, hash: db.rows[4]!.hash },
         firstBreak: null,
+      });
+    });
+
+    it('detects a removed delegation in a chain with ordinary events', async () => {
+      const delegation = { via: 'mcp', clientId: 'connector' } as const;
+      await store.append({ ...event(6), delegation });
+      expect(db.rows[5].delegation).toEqual(delegation);
+      expect((await store.verify('r1')).ok).toBe(true);
+      db.rows[5].delegation = null;
+      expect((await store.verify('r1')).firstBreak).toMatchObject({
+        seq: 6,
+        reason: 'modified',
       });
     });
 

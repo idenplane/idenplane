@@ -411,4 +411,84 @@ describe('AdminSeedService', () => {
       );
     });
   });
+
+  it('seeds the same master resources on upgrades and preserves admin edits on restart', async () => {
+    const saved = process.env;
+    const resource = 'https://auth.example.org/mcp';
+    type Upsert<T> = { create: T; update: Record<string, unknown> };
+    const clients = new Map<string, Record<string, unknown>>();
+    const scopes = new Map<string, Record<string, unknown>>();
+    const db = {
+      realm: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'master' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'master' }),
+      },
+      client: {
+        findUnique: jest.fn(
+          ({ where }: { where: { realmId_clientId: { clientId: string } } }) =>
+            clients.get(where.realmId_clientId.clientId),
+        ),
+        upsert: jest.fn(({ create, update }: Upsert<{ clientId: string }>) => {
+          const row = clients.get(create.clientId);
+          clients.set(create.clientId, row ? { ...row, ...update } : create);
+        }),
+      },
+      clientScope: {
+        upsert: jest.fn(({ create, update }: Upsert<{ name: string }>) => {
+          const row = scopes.get(create.name);
+          scopes.set(create.name, row ? { ...row, ...update } : create);
+        }),
+      },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn(),
+    };
+    db.$transaction.mockImplementation((fn) => fn(db));
+    const hashSecret = jest.fn().mockResolvedValue('hash');
+    const seed = new AdminSeedService(
+      db as never,
+      { hashSecret } as never,
+      jwkService as never,
+      config as never,
+      scopeSeedService as never,
+    );
+    try {
+      process.env = { ...saved, MCP_REMOTE_ENABLED: 'false' };
+      await seed.onApplicationBootstrap();
+      expect(db.$transaction).not.toHaveBeenCalled();
+      Object.assign(process.env, {
+        MCP_REMOTE_ENABLED: 'true',
+        MCP_PUBLIC_URL: resource,
+        MCP_SERVER_CLIENT_SECRET: 'x'.repeat(32),
+        MCP_SERVER_CLIENT_ID: 'server',
+        MCP_ADMIN_API_AUDIENCE: 'api',
+      });
+      await seed.onApplicationBootstrap();
+      clients.get('server')!['name'] = 'Local name';
+      hashSecret.mockResolvedValue('rotated');
+      await seed.onApplicationBootstrap();
+      expect(clients.size).toBe(2);
+      expect(clients.get('server')).toMatchObject({
+        name: 'Local name',
+        clientSecret: 'rotated',
+        realmId: 'master',
+        clientType: 'CONFIDENTIAL',
+        grantTypes: ['urn:ietf:params:oauth:grant-type:token-exchange'],
+        resourceIdentifier: resource,
+        tokenExchangeAudiences: ['api'],
+        redirectUris: [],
+        serviceAccountUserId: null,
+      });
+      expect(clients.get('api')).toMatchObject({
+        clientSecret: null,
+        grantTypes: [],
+        redirectUris: [],
+      });
+      expect([...scopes.keys()]).toEqual([
+        'idenplane-mcp:read',
+        'idenplane-mcp:write',
+      ]);
+    } finally {
+      process.env = saved;
+    }
+  });
 });

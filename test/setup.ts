@@ -19,6 +19,7 @@ import cookieParser from 'cookie-parser';
 import { applySecurityHeaders } from '../src/common/security/http-security-headers';
 import { RequestInputPipe } from '../src/common/pipes/request-input.pipe';
 import { registerAdminApiV1Alias } from '../src/common/http/admin-api-v1';
+import { serveBrandIcons } from '../src/common/http/admin-ui-assets';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { GlobalExceptionFilter } from '../src/common/filters/http-exception.filter';
@@ -116,6 +117,7 @@ export async function createTestApp(
   // /api/v1/admin/... served as /admin/... (mirrors main.ts).
   registerAdminApiV1Alias(app);
   applySecurityHeaders(app);
+  app.use(serveBrandIcons);
   registerBodyParsers(app as NestExpressApplication);
   registerFormBodyParser(app as NestExpressApplication);
   app.use(cookieParser());

@@ -98,6 +98,8 @@ export const ResourceType = {
   CLIENT_INITIAL_ACCESS: 'CLIENT_INITIAL_ACCESS',
   /** Scoped admin API keys: created, revoked, and refused uses. */
   ADMIN_API_KEY: 'ADMIN_API_KEY',
+  /** Refused uses of a delegated admin token. */
+  ADMIN_DELEGATION: 'ADMIN_DELEGATION',
 } as const;
 
 export type ResourceTypeValue =

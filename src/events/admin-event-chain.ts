@@ -1,5 +1,6 @@
 import { hash as digest, randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
+import type { DelegatedActor } from './admin-event-delegation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -59,6 +60,7 @@ export interface ChainedRow {
   resourceType: string;
   resourcePath: string;
   representation: unknown;
+  delegation?: unknown;
   ipAddress: string | null;
   createdAt: Date;
 }
@@ -104,6 +106,9 @@ export function canonicalRow(row: ChainedRow): string {
     asStoredJson(row.representation),
     row.ipAddress ?? null,
     row.createdAt.toISOString(),
+    // Old events must still verify byte for byte. Only a delegated event
+    // adds a field, so changing or dropping its attribution breaks the link.
+    ...(row.delegation == null ? [] : [asStoredJson(row.delegation)]),
   ]);
 }
 
@@ -124,6 +129,7 @@ export interface NewAdminEvent {
   resourceType: string;
   resourcePath: string;
   representation?: unknown;
+  delegation?: DelegatedActor['delegation'];
   ipAddress?: string | null;
 }
 
@@ -166,12 +172,15 @@ type Tx = Prisma.TransactionClient;
  * An admin event row as the API returns it: `seq` is a BIGINT, which JSON
  * cannot carry, so it becomes a number.
  */
-export function adminEventJson<T extends { seq: bigint | null }>(
-  row: T,
-): Omit<T, 'seq'> & { seq: number | null } {
-  return typeof row.seq === 'bigint'
-    ? { ...row, seq: Number(row.seq) }
-    : (row as Omit<T, 'seq'> & { seq: null });
+export function adminEventJson<
+  T extends { seq: bigint | null; delegation?: unknown },
+>(row: T) {
+  const { seq, delegation, ...event } = row;
+  return {
+    ...event,
+    seq: typeof seq === 'bigint' ? Number(seq) : seq,
+    ...(delegation == null ? {} : { delegation }),
+  };
 }
 
 const ROW_SELECT = {
@@ -182,6 +191,7 @@ const ROW_SELECT = {
   resourceType: true,
   resourcePath: true,
   representation: true,
+  delegation: true,
   ipAddress: true,
   createdAt: true,
   seq: true,
@@ -208,7 +218,7 @@ export class AdminEventChainStore {
     return this.prisma.$transaction(async (tx) => {
       const chain = await this.lock(tx, event.realmId);
       const seq = chain.lastSeq + 1n;
-      const row: ChainedRow = {
+      const row = {
         seq,
         id: randomUUID(),
         realmId: event.realmId,
@@ -217,9 +227,10 @@ export class AdminEventChainStore {
         resourceType: event.resourceType,
         resourcePath: event.resourcePath,
         representation: asStoredJson(event.representation),
+        delegation: event.delegation,
         ipAddress: event.ipAddress ?? null,
         createdAt: new Date(),
-      };
+      } satisfies ChainedRow;
       // Hashed now unless older rows of the realm still wait for the backfill.
       const caughtUp =
         chain.sealedSeq === chain.lastSeq && chain.legacyNext > chain.legacyEnd;

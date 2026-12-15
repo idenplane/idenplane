@@ -3,6 +3,7 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   READ_ONLY_PERMISSIONS,
   REALM_ADMIN_PERMISSIONS,
+  decideDelegatedAccess,
   decideKeyAccess,
   holdsPermission,
   impliedPermissions,
@@ -12,6 +13,7 @@ import {
   routePermission,
   type ApiKeyScope,
 } from './admin-permissions.js';
+import { accessForMethod } from './admin-access-policy.js';
 import type { AdminRouteScope } from './admin-route-policy.js';
 
 const REALM_A = { id: 'id-a', name: 'realm-a' };
@@ -295,5 +297,89 @@ describe('admin permissions', () => {
     expect(keyCoversRealm(key(), REALM_B)).toBe(false);
     expect(keyCoversRealm(key(), MASTER)).toBe(false);
     expect(keyCoversRealm(key({ allRealms: true }), MASTER)).toBe(true);
+  });
+});
+
+describe('decideDelegatedAccess', () => {
+  const resources = [
+    'realms',
+    'users',
+    'groups',
+    'roles',
+    'clients',
+    'sessions',
+    'events',
+  ];
+  it.each(ADMIN_PERMISSION_RESOURCES)(
+    'limits both scopes on %s',
+    (resource) => {
+      const route = { kind: 'permission', resource } as const;
+      const covered = resources.includes(resource);
+      expect(decideDelegatedAccess('read', route, 'read').allowed).toBe(
+        covered,
+      );
+      expect(decideDelegatedAccess('read', route, 'write').allowed).toBe(false);
+      expect(decideDelegatedAccess('write', route, 'read').allowed).toBe(
+        covered,
+      );
+      expect(decideDelegatedAccess('write', route, 'write').allowed).toBe(
+        covered,
+      );
+    },
+  );
+
+  it.each([
+    ['GET', '/admin/auth/me', true],
+    ['GET', '/admin/auth/permissions', true],
+    ['GET', '/admin/realms', true],
+    ['GET', '/admin/realms/themes', false],
+    ['GET', '/admin/auth/mfa', false],
+    ['GET', '/admin/auth/refresh', false],
+    ['POST', '/admin/auth/login-with-api-key', false],
+    ['POST', '/admin/auth/step-up', false],
+    ['POST', '/admin/auth/step-up/passkey', false],
+    ['POST', '/admin/auth/me', false],
+    ['GET', '/admin/auth/new', false],
+  ] as const)('%s %s', (method, path, allowed) => {
+    const route = routePermission(method, [path], { kind: 'self' });
+    const access = accessForMethod(method, { sensitiveRead: false });
+    for (const scope of ['read', 'write'] as const) {
+      expect(decideDelegatedAccess(scope, route, access, [path]).allowed).toBe(
+        allowed,
+      );
+    }
+  });
+
+  it('fails closed on missing or ambiguous mappings', () => {
+    const unmapped = { kind: 'unmapped', reason: 'new route' } as const;
+    expect(decideDelegatedAccess('write', unmapped, 'read').allowed).toBe(
+      false,
+    );
+    const self = { kind: 'self' } as const;
+    expect(decideDelegatedAccess('write', self, 'read').allowed).toBe(false);
+    expect(
+      decideDelegatedAccess('write', self, 'read', [
+        '/admin/auth/me',
+        '/admin/realms/themes',
+      ]).allowed,
+    ).toBe(false);
+  });
+
+  it.each([
+    ['read', 'master', 'read', false],
+    ['write', 'master', 'read', false],
+    ['write', 'master', 'write', false],
+    ['read', 'realm-a', 'read', true],
+    ['write', 'realm-a', 'write', true],
+  ] as const)('%s scope in %s for a %s', (scope, realm, access, allowed) => {
+    expect(decideDelegatedAccess(scope, users, access, [], realm).allowed).toBe(
+      allowed,
+    );
+  });
+
+  it('counts a secret read as a write', () => {
+    const access = accessForMethod('GET', { sensitiveRead: true });
+    expect(decideDelegatedAccess('read', users, access).allowed).toBe(false);
+    expect(decideDelegatedAccess('write', users, access).allowed).toBe(true);
   });
 });
