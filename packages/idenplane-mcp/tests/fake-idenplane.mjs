@@ -7,6 +7,27 @@
 
 import { createServer } from 'node:http';
 
+const OIDC = '/realms/master/protocol/openid-connect';
+
+/** Match the entire RFC 8693 request without recording any credentials. */
+function exchange(req, body, oauth) {
+  const credentials = `${encodeURIComponent(oauth.clientId)}:${encodeURIComponent(oauth.clientSecret)}`;
+  if (req.headers.authorization !== `Basic ${Buffer.from(credentials).toString('base64')}`) {
+    return { status: 401 };
+  }
+  const form = new URLSearchParams(body);
+  const grant = oauth.grants.get(form.get('subject_token'));
+  if (
+    req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/x-www-form-urlencoded') ||
+    [...form].length !== 4 || form.get('audience') !== oauth.audience ||
+    form.get('grant_type') !== 'urn:ietf:params:oauth:grant-type:token-exchange' ||
+    form.get('subject_token_type') !== 'urn:ietf:params:oauth:token-type:access_token' || !grant
+  ) return { status: 400 };
+  if (grant.status) return { status: grant.status, body: { error_description: 'private exchange detail' } };
+  grant.issued = true;
+  return { status: 200, body: { access_token: grant.token, token_type: 'Bearer' } };
+}
+
 /** Every permission a full-access key reports. */
 export const ALL_PERMISSIONS = [
   'realms', 'users', 'groups', 'roles', 'clients', 'sessions', 'events',
@@ -15,7 +36,7 @@ export const ALL_PERMISSIONS = [
 ].flatMap((r) => [`${r}:read`, `${r}:write`]);
 
 /**
- * @param {{ status?: number, permissions?: string[], name?: string, allRealms?: boolean, respond?: Function }} [answer]
+ * @param {{ status?: number, permissions?: string[], name?: string, allRealms?: boolean, respond?: Function, oauth?: object }} [answer]
  *   What `/admin/auth/permissions` returns (default: 200 with every permission),
  *   and an optional responder for the other routes.
  */
@@ -25,20 +46,41 @@ export async function startFakeIdenplane(answer = {}) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const request = { method: req.method, url: req.url, key: req.headers['x-admin-api-key'] };
-    if (chunks.length) request.body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(request);
     res.setHeader('content-type', 'application/json');
+    const { oauth } = answer;
+    let grant;
+    if (oauth) {
+      if (req.method === 'GET' && req.url === OIDC + '/certs') {
+        res.end(JSON.stringify(oauth.jwks));
+        return;
+      }
+      if (req.url === OIDC + '/token') {
+        const reply = exchange(req, Buffer.concat(chunks).toString(), oauth);
+        res.writeHead(reply.status).end(JSON.stringify(reply.body ?? {}));
+        return;
+      }
+      // Only an exchanged token is accepted, including for the permissions lookup.
+      grant = [...oauth.grants.values()].find((g) => g.issued && req.headers.authorization === `Bearer ${g.token}`);
+      request.delegated = !!grant && request.key === undefined;
+      if (!request.delegated) {
+        res.writeHead(401).end('{}');
+        return;
+      }
+      request.grantId = grant.id;
+    }
+    if (chunks.length) request.body = JSON.parse(Buffer.concat(chunks).toString());
     if (req.method === 'GET' && req.url === '/admin/auth/permissions') {
-      const status = answer.status ?? 200;
+      const status = grant?.permissionsStatus ?? answer.status ?? 200;
       res.statusCode = status;
       res.end(
         JSON.stringify(
           status === 200
             ? {
-                kind: 'api-key',
-                scoped: true,
-                apiKey: { id: 'k1', name: answer.name ?? 'test-key', expiresAt: null, allowedIps: [] },
-                permissions: answer.permissions ?? ALL_PERMISSIONS,
+                kind: grant ? 'user' : 'api-key',
+                scoped: !grant,
+                apiKey: grant ? null : { id: 'k1', name: answer.name ?? 'test-key', expiresAt: null, allowedIps: [] },
+                permissions: grant?.permissions ?? answer.permissions ?? ALL_PERMISSIONS,
                 allRealms: answer.allRealms ?? true,
                 realms: [],
               }
