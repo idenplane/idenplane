@@ -35,6 +35,22 @@ info:
 servers: []
 tags: []
 paths:
+  /.well-known/oauth-authorization-server/realms/{realmName}:
+    get:
+      operationId: WellKnownController_oauthMetadata
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+      summary: OAuth authorization server metadata
+      tags:
+        - OIDC Discovery
   /realms/{realmName}/.well-known/openid-configuration:
     get:
       operationId: WellKnownController_discovery
@@ -3342,6 +3358,107 @@ paths:
       summary: Pushed authorization request endpoint (RFC 9126)
       tags:
         - OAuth
+  /api/v1/admin/admin-accounts:
+    get:
+      operationId: AdminAccountsController_list
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        '400':
+          description: Invalid first or max
+        '403':
+          description: The super-admin role is required
+      security:
+        - bearer: []
+        - admin-api-key: []
+      summary: List admin accounts with their roles and realm assignments
+      tags:
+        - Admin Accounts
+  /api/v1/admin/admin-accounts/{userId}/realms:
+    get:
+      operationId: AdminAccountsController_getRealms
+      parameters:
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        '400':
+          description: Invalid first or max
+        '403':
+          description: The super-admin role is required
+        '404':
+          description: Admin account not found
+      security:
+        - bearer: []
+        - admin-api-key: []
+      summary: Realms a realm-admin manages
+      tags:
+        - Admin Accounts
+    put:
+      description: The admin must hold the realm-admin role. The master realm cannot be assigned.
+      operationId: AdminAccountsController_setRealms
+      parameters:
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetAdminRealmsDto'
+      responses:
+        '400':
+          description: Unknown realm or master realm
+        '403':
+          description: The super-admin role is required
+        '404':
+          description: Admin account not found
+        '409':
+          description: The admin is not a realm-admin
+      security:
+        - bearer: []
+        - admin-api-key: []
+      summary: Replace the realms a realm-admin manages
+      tags:
+        - Admin Accounts
   /api/v1/admin/realms/{realm}/risk-assessments:
     get:
       operationId: RiskAssessmentController_listAssessments
@@ -6601,107 +6718,64 @@ paths:
       summary: The caller's admin permissions and realms
       tags:
         - Admin Auth
-  /api/v1/admin/admin-accounts:
+  /api/v1/admin/auth/connected-apps:
     get:
-      operationId: AdminAccountsController_list
-      parameters:
-        - name: first
-          required: false
-          in: query
-          description: How many results to skip (offset).
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 2147483647
-            default: 0
-        - name: max
-          required: false
-          in: query
-          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 1000
+      operationId: ConnectedAppsController_mine
+      parameters: []
       responses:
-        '400':
-          description: Invalid first or max
-        '403':
-          description: The super-admin role is required
+        '200':
+          description: ''
       security:
         - bearer: []
-        - admin-api-key: []
-      summary: List admin accounts with their roles and realm assignments
+      summary: My connected AI apps
       tags:
-        - Admin Accounts
-  /api/v1/admin/admin-accounts/{userId}/realms:
-    get:
-      operationId: AdminAccountsController_getRealms
+        - Connected AI apps
+  /api/v1/admin/auth/connected-apps/{clientId}:
+    delete:
+      operationId: ConnectedAppsController_revokeMine
       parameters:
-        - name: userId
+        - name: clientId
           required: true
           in: path
           schema:
             type: string
-        - name: first
-          required: false
-          in: query
-          description: How many results to skip (offset).
-          schema:
-            type: integer
-            minimum: 0
-            maximum: 2147483647
-            default: 0
-        - name: max
-          required: false
-          in: query
-          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 1000
       responses:
-        '400':
-          description: Invalid first or max
-        '403':
-          description: The super-admin role is required
-        '404':
-          description: Admin account not found
+        '204':
+          description: ''
       security:
         - bearer: []
-        - admin-api-key: []
-      summary: Realms a realm-admin manages
+      summary: Revoke my consent and sessions for an AI app
       tags:
-        - Admin Accounts
-    put:
-      description: The admin must hold the realm-admin role. The master realm cannot be assigned.
-      operationId: AdminAccountsController_setRealms
+        - Connected AI apps
+  /api/v1/admin/mcp/connections:
+    get:
+      operationId: ConnectedAppsController_all
+      parameters: []
+      responses:
+        '200':
+          description: ''
+      security:
+        - bearer: []
+      summary: List registered AI apps and the admins who approved them
+      tags:
+        - Connected AI apps
+  /api/v1/admin/mcp/connections/{clientId}:
+    delete:
+      operationId: ConnectedAppsController_remove
       parameters:
-        - name: userId
+        - name: clientId
           required: true
           in: path
           schema:
             type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetAdminRealmsDto'
       responses:
-        '400':
-          description: Unknown realm or master realm
-        '403':
-          description: The super-admin role is required
-        '404':
-          description: Admin account not found
-        '409':
-          description: The admin is not a realm-admin
+        '204':
+          description: ''
       security:
         - bearer: []
-        - admin-api-key: []
-      summary: Replace the realms a realm-admin manages
+      summary: Remove an AI app and revoke it for every admin
       tags:
-        - Admin Accounts
+        - Connected AI apps
   /api/v1/admin/auth/mfa:
     get:
       operationId: AdminMfaController_status
@@ -19828,6 +19902,19 @@ components:
           description: Theme ID to associate assets with
       required:
         - files
+    SetAdminRealmsDto:
+      type: object
+      properties:
+        realms:
+          example:
+            - acme-demo
+            - example-shop
+          description: Names of the realms this realm-admin manages. Replaces the current set. The master realm is not allowed.
+          type: array
+          items:
+            type: string
+      required:
+        - realms
     MagicLinkRequestDto:
       type: object
       properties:
@@ -20581,19 +20668,6 @@ components:
           description: Admin API key
       required:
         - apiKey
-    SetAdminRealmsDto:
-      type: object
-      properties:
-        realms:
-          example:
-            - acme-demo
-            - example-shop
-          description: Names of the realms this realm-admin manages. Replaces the current set. The master realm is not allowed.
-          type: array
-          items:
-            type: string
-      required:
-        - realms
     ActivateAdminTotpDto:
       type: object
       properties:

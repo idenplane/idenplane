@@ -64,7 +64,8 @@ describe('Delegated admin API (e2e)', () => {
     for (const [, name, value] of login.text.matchAll(
       /<input type="hidden" name="([^"]+)" value="([^"]*)">/g,
     )) {
-      form[name] = value.replaceAll('&amp;', '&').replaceAll('&#x3D;', '=');
+      // Decode `&amp;` last, so `&amp;#x3D;` stays the literal text `&#x3D;`.
+      form[name] = value.replaceAll('&#x3D;', '=').replaceAll('&amp;', '&');
     }
     const challenge = await browser.post('/realms/master/login', form);
     return { browser, challenge, verifier };
