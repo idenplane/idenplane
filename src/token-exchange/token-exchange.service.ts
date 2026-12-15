@@ -321,7 +321,9 @@ export class TokenExchangeService {
     const sid = typeof subject['sid'] === 'string' ? subject['sid'] : null;
     const scope = this.scopes.toString(granted);
     const payload: JWTPayload = {
-      ...resolveUserClaims(user, allowedClaims, grants.attributeClaims),
+      // Do not add the user's mapped OIDC attributes back during MCP exchange.
+      ...(!admin &&
+        resolveUserClaims(user, allowedClaims, grants.attributeClaims)),
       ...(roles
         ? {
             realm_access: { roles: roles.realmRoles },

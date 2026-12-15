@@ -1855,7 +1855,11 @@ export class AuthService {
         loadUserGrants(this.prisma, this.customAttributesService, user.id),
       ),
     );
-    const userClaims = resolveUserClaims(user, allowedClaims, attributeClaims);
+    // Custom OIDC attributes normally bypass the scope filter. A connector
+    // gets the subject and authentication context below, without a profile.
+    const userClaims = connector
+      ? {}
+      : resolveUserClaims(user, allowedClaims, attributeClaims);
 
     // Include roles by default (backward compat) or when 'roles' scope is granted
     const includeRoles =

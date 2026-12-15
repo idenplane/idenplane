@@ -40,21 +40,34 @@ describe('Delegated admin API (e2e)', () => {
   const get = (path: string) =>
     http().get(path).set('authorization', `Bearer ${token}`);
 
-  async function signIn(username: string, includeResource = true) {
+  async function authorize(
+    browser: Browser,
+    scope: string,
+    includeResource = true,
+  ) {
     const verifier = randomUUID() + randomUUID();
     const query = new URLSearchParams({
       client_id: appId,
       redirect_uri: redirect,
       response_type: 'code',
-      scope: 'idenplane-mcp:read',
+      scope,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
       state: suffix,
     });
     if (includeResource) query.set('resource', resource);
-    const browser = new Browser(ctx.app);
     const auth = await browser.get(`${protocol}/auth?${query}`);
     expect(auth.status).toBe(302);
+    return { auth, verifier };
+  }
+
+  async function signIn(username: string, includeResource = true) {
+    const browser = new Browser(ctx.app);
+    const { auth, verifier } = await authorize(
+      browser,
+      'idenplane-mcp:write offline_access openid',
+      includeResource,
+    );
     const login = await browser.get(auth.headers.location as string);
     const form: Record<string, string> = {
       username,
@@ -69,6 +82,64 @@ describe('Delegated admin API (e2e)', () => {
     }
     const challenge = await browser.post('/realms/master/login', form);
     return { browser, challenge, verifier };
+  }
+
+  async function approve(
+    browser: Browser,
+    location: string,
+    verifier: string,
+    scope: string,
+  ) {
+    expect(location).toContain('/realms/master/consent?req=');
+    const consent = await browser.get(location);
+    expect(consent.text).toContain('Example assistant');
+    expect(consent.text).toContain('send you back to claude.ai');
+    expect(consent.text).not.toContain('offline_access');
+    expect(consent.text).toContain(
+      scope === 'idenplane-mcp:write'
+        ? 'See and change users, groups, roles'
+        : 'See users, groups, roles',
+    );
+    const approved = await browser.post('/realms/master/consent', {
+      action: 'grant',
+      _csrf: csrfFrom(consent.text),
+      auth_req_id: /name="auth_req_id" value="([^"]+)"/.exec(consent.text)![1],
+    });
+    const callback = new URL(approved.headers.location as string);
+    expect(callback.origin + callback.pathname).toBe(redirect);
+    expect(callback.searchParams.get('state')).toBe(suffix);
+    const tokens = await http()
+      .post(`${protocol}/token`)
+      .type('form')
+      .send({
+        client_id: appId,
+        grant_type: 'authorization_code',
+        code: callback.searchParams.get('code'),
+        redirect_uri: redirect,
+        code_verifier: verifier,
+        resource,
+      })
+      .expect(200);
+    expect(tokens.body).toMatchObject({
+      expires_in: 420,
+      scope,
+      refresh_token: expect.any(String),
+    });
+    expect(tokens.body.id_token).toBeUndefined();
+    const claims = decodeJwt(tokens.body.access_token);
+    expect(claims['scope']).toBe(scope);
+    for (const claim of [
+      'preferred_username',
+      'name',
+      'email',
+      'email_verified',
+      'realm_access',
+      'resource_access',
+      'department',
+    ]) {
+      expect(claims).not.toHaveProperty(claim);
+    }
+    return tokens;
   }
 
   beforeAll(async () => {
@@ -86,6 +157,15 @@ describe('Delegated admin API (e2e)', () => {
     )!;
     const user = await createUser(ctx.prisma, masterId, `admin-${suffix}`);
     userId = user.id;
+    await ctx.prisma.customAttribute.create({
+      data: {
+        realmId: masterId,
+        name: `department-${suffix}`,
+        displayName: 'Department',
+        mapToOidcClaim: 'department',
+        userAttributes: { create: { userId, value: 'Operations' } },
+      },
+    });
     await ctx.prisma.userRole.create({ data: { userId, roleId: role.id } });
     const totp = await enrolTotp(
       ctx.app,
@@ -136,10 +216,14 @@ describe('Delegated admin API (e2e)', () => {
         token_endpoint_auth_method: 'none',
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
-        scope: 'idenplane-mcp:read',
+        scope:
+          'openid profile offline_access idenplane-mcp:read idenplane-mcp:write',
       })
       .expect(201);
     expect(registered.body.client_secret).toBeUndefined();
+    expect(registered.body.scope).toBe(
+      'idenplane-mcp:read idenplane-mcp:write offline_access',
+    );
     appId = registered.body.client_id as string;
     const { browser, challenge, verifier } = await signIn(user.username);
     expect(challenge.headers.location).toBe('/realms/master/totp');
@@ -148,37 +232,25 @@ describe('Delegated admin API (e2e)', () => {
       code: await totp.code(),
       _csrf: csrfFrom(otp.text),
     });
-    expect(authenticated.headers.location).toContain(
-      '/realms/master/consent?req=',
+    await approve(
+      browser,
+      authenticated.headers.location as string,
+      verifier,
+      'idenplane-mcp:write',
     );
-    const consent = await browser.get(authenticated.headers.location as string);
-    expect(consent.text).toContain('Example assistant');
-    expect(consent.text).toContain('send you back to claude.ai');
-    expect(consent.text).toContain('See users, groups, roles');
-    const approved = await browser.post('/realms/master/consent', {
-      action: 'grant',
-      _csrf: csrfFrom(consent.text),
-      auth_req_id: /name="auth_req_id" value="([^"]+)"/.exec(consent.text)![1],
-    });
-    const callback = new URL(approved.headers.location as string);
-    expect(callback.origin + callback.pathname).toBe(redirect);
-    expect(callback.searchParams.get('state')).toBe(suffix);
-    const tokens = await http()
-      .post(`${protocol}/token`)
-      .type('form')
-      .send({
-        client_id: appId,
-        grant_type: 'authorization_code',
-        code: callback.searchParams.get('code'),
-        redirect_uri: redirect,
-        code_verifier: verifier,
-        resource,
-      })
-      .expect(200);
-    expect(tokens.body).toMatchObject({
-      expires_in: 420,
-      scope: 'idenplane-mcp:read',
-    });
+
+    // Ask again with the same signed-in browser. Keep the rest of the
+    // delegated-access and revocation checks on a read-only approval.
+    const read = await authorize(
+      browser,
+      'idenplane-mcp:read offline_access openid profile email roles',
+    );
+    const tokens = await approve(
+      browser,
+      read.auth.headers.location as string,
+      read.verifier,
+      'idenplane-mcp:read',
+    );
     subject = tokens.body.access_token as string;
     const claims = decodeJwt(subject);
     expect(claims).toMatchObject({
@@ -204,7 +276,9 @@ describe('Delegated admin API (e2e)', () => {
       scope: 'idenplane-mcp:read',
       expires_in: 420,
     });
+    expect(rotated.body.id_token).toBeUndefined();
     expect(decodeJwt(rotated.body.access_token)).toMatchObject({
+      scope: 'idenplane-mcp:read',
       aud: resource,
       auth_time: claims['auth_time'],
     });
@@ -224,6 +298,7 @@ describe('Delegated admin API (e2e)', () => {
       .expect(200);
     token = exchange.body.access_token as string;
     const delegated = decodeJwt(token);
+    expect(delegated).not.toHaveProperty('department');
     expect(delegated).toMatchObject({
       sub: userId,
       aud: audience,
@@ -246,6 +321,9 @@ describe('Delegated admin API (e2e)', () => {
     if (!ctx) return;
     await ctx.prisma.realm.deleteMany({ where: { name: otherRealm } });
     if (masterId) {
+      await ctx.prisma.customAttribute.deleteMany({
+        where: { realmId: masterId, name: `department-${suffix}` },
+      });
       await ctx.prisma.client.deleteMany({
         where: {
           realmId: masterId,

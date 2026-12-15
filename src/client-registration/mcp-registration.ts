@@ -1,4 +1,5 @@
 import { MCP_SCOPES } from '../mcp/mcp-config.js';
+import { splitScopes } from '../scopes/scope-names.js';
 import {
   RegistrationError,
   validateRegistration,
@@ -21,10 +22,25 @@ export function validateMcpRegistration(body: unknown) {
     .map((host) => host.trim())
     .filter(Boolean);
   const grants = ['authorization_code', 'refresh_token'];
-  const request =
-    body && typeof body === 'object' && !Array.isArray(body)
-      ? { grant_types: grants, token_endpoint_auth_method: 'none', ...body }
-      : body;
+  let request = body;
+  let offline = false;
+  if (body && typeof body === 'object' && !Array.isArray(body)) {
+    const metadata: Record<string, unknown> = {
+      grant_types: grants,
+      token_endpoint_auth_method: 'none',
+      ...body,
+    };
+    // Some connectors copy the realm's entire discovery list. Narrow it
+    // before the general DCR policy checks scope names and assignments.
+    if (typeof metadata['scope'] === 'string') {
+      const requested = splitScopes(metadata['scope']);
+      offline = requested.includes('offline_access');
+      metadata['scope'] = requested
+        .filter((s) => MCP_SCOPES.includes(s))
+        .join(' ');
+    }
+    request = metadata;
+  }
   const registration = validateRegistration(
     request,
     {
@@ -46,17 +62,13 @@ export function validateMcpRegistration(body: unknown) {
       'MCP requires authorization_code and refresh_token',
     );
   }
-  // Reject unexpected scopes, including built-ins which general DCR permits.
-  if (
-    registration.metadata.scope?.split(' ').some((s) => !MCP_SCOPES.includes(s))
-  ) {
-    throw new RegistrationError(
-      'invalid_client_metadata',
-      'Only MCP read and write scopes are allowed',
-    );
-  }
   if (!registration.clientScopes.length) registration.clientScopes = MCP_SCOPES;
-  registration.metadata.scope = registration.clientScopes.join(' ');
+  // Remember offline_access in the registration response without assigning
+  // the realm's long-lived offline session scope to a public connector.
+  registration.metadata.scope = [
+    ...registration.clientScopes,
+    ...(offline ? ['offline_access'] : []),
+  ].join(' ');
   // Do not fetch keys on this anonymous endpoint or advertise a binding
   // that the remote MCP server cannot verify.
   if (

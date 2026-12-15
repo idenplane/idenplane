@@ -61,17 +61,42 @@ describe('MCP registration', () => {
     { grant_types: ['authorization_code'] },
     { grant_types: ['refresh_token'] },
     { response_types: ['token'] },
-    { scope: 'openid idenplane-mcp:read' },
-    { scope: 'admin' },
+    { scope: ['openid'] },
     { jwks_uri: 'https://example.org/keys' },
   ])('rejects unsuitable metadata %j', (extra) => {
     expect(() => register(callback, extra)).toThrow(RegistrationError);
   });
 
-  it('assigns only the requested scopes', () => {
+  it('narrows discovery scopes and remembers offline_access only in metadata', () => {
     expect(
-      register(callback, { scope: 'idenplane-mcp:read' }).clientScopes,
-    ).toEqual(['idenplane-mcp:read']);
+      register(callback, {
+        scope:
+          'openid profile offline_access idenplane-mcp:read idenplane-mcp:write',
+      }),
+    ).toMatchObject({
+      clientScopes: ['idenplane-mcp:read', 'idenplane-mcp:write'],
+      metadata: {
+        scope: 'idenplane-mcp:read idenplane-mcp:write offline_access',
+      },
+    });
+  });
+
+  it('offers both optional MCP scopes when only openid was requested', () => {
+    expect(register(callback, { scope: 'openid' })).toMatchObject({
+      clientScopes: ['idenplane-mcp:read', 'idenplane-mcp:write'],
+      metadata: { scope: 'idenplane-mcp:read idenplane-mcp:write' },
+    });
+  });
+
+  it('drops unknown and built-in scopes without widening a read registration', () => {
+    expect(
+      register(callback, {
+        scope: 'roles email orders:read idenplane-mcp:read openid',
+      }),
+    ).toMatchObject({
+      clientScopes: ['idenplane-mcp:read'],
+      metadata: { scope: 'idenplane-mcp:read' },
+    });
   });
 
   it('refuses registration at the cap', () => {

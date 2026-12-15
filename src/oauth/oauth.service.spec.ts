@@ -698,7 +698,18 @@ describe('OAuthService', () => {
       }
     });
 
-    it('refuses a different or additional audience and non-MCP scopes', async () => {
+    it.each([
+      'openid',
+      'offline_access',
+      'openid profile email roles orders:read',
+      'idenplane-mcp:read offline_access openid',
+    ])('keeps only read for consent when asked for %s', async (scope) => {
+      const params = { ...request(), scope };
+      await service.validateAuthRequest(master, params);
+      expect(params.scope).toBe('idenplane-mcp:read');
+    });
+
+    it('refuses a different or additional audience and unregistered MCP permissions', async () => {
       for (const other of [
         'https://other.org',
         [resource, 'https://other.org'],
@@ -710,7 +721,10 @@ describe('OAuthService', () => {
           }),
         ).rejects.toMatchObject({ oauthError: 'invalid_target' });
       }
-      for (const scope of ['openid', 'idenplane-mcp:write']) {
+      for (const scope of [
+        'idenplane-mcp:write',
+        'openid idenplane-mcp:write offline_access',
+      ]) {
         await expect(
           service.validateAuthRequest(master, { ...request(), scope }),
         ).rejects.toMatchObject({ oauthError: 'invalid_scope' });

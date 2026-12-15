@@ -195,24 +195,24 @@ export class OAuthService {
         );
       }
       params.resource = resource;
-      params.scope ||= MCP_READ;
-      const scopes = splitScopes(params.scope);
+      // Connector grants already rotate refresh tokens. Accept offline_access
+      // without extending the session. Only MCP permissions go to consent.
+      const scopes = splitScopes(params.scope).filter((s) =>
+        MCP_SCOPES.includes(s),
+      );
+      if (!scopes.length) scopes.push(MCP_READ);
       // A hosted form can be posted directly. Enforce the registration's
       // scope ceiling before even storing a consent request.
       const metadata = client.registrationMetadata as { scope?: string };
       const registered = splitScopes(metadata.scope);
-      if (
-        !scopes.length ||
-        scopes.some(
-          (scope) => !MCP_SCOPES.includes(scope) || !registered.includes(scope),
-        )
-      ) {
+      if (scopes.some((scope) => !registered.includes(scope))) {
         throw new AuthorizationRequestError(
           'invalid_scope',
           'Only the MCP scopes registered for this application are allowed',
           'requested',
         );
       }
+      params.scope = scopes.join(' ');
     }
     return client;
   }
