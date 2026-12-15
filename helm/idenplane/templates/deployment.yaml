@@ -30,7 +30,10 @@ spec:
           (include (print $.Template.BasePath "/secret-bootstrap.yaml") .)
           .Values.postgresql.auth .Values.redis.auth
           | toJson | sha256sum }}
-        {{- with omit (.Values.podAnnotations | default dict) "checksum/config" "checksum/secret" }}
+        {{- if and .Values.mcp.enabled .Values.mcp.clientSecret (not .Values.mcp.existingSecret) }}
+        checksum/mcp: {{ .Values.mcp.clientSecret | sha256sum }}
+        {{- end }}
+        {{- with omit (.Values.podAnnotations | default dict) "checksum/config" "checksum/secret" "checksum/mcp" }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
@@ -62,10 +65,17 @@ spec:
               containerPort: {{ .Values.env.PORT | default 3000 | int }}
               protocol: TCP
           # ── Environment: non-sensitive values from ConfigMap ──────────────
-          {{- if or .Values.postgresql.enabled .Values.redis.enabled .Values.bootstrap.enabled .Values.extraEnv }}
+          {{- if or .Values.postgresql.enabled .Values.redis.enabled .Values.bootstrap.enabled .Values.mcp.enabled .Values.extraEnv }}
           # Bundled dependencies: the password comes from their Secret and is
           # expanded into the URL, so it is never copied into another Secret.
           env:
+            {{- if .Values.mcp.enabled }}
+            - name: MCP_SERVER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "idenplane.mcpSecretName" . }}
+                  key: MCP_SERVER_CLIENT_SECRET
+            {{- end }}
             {{- if .Values.bootstrap.enabled }}
             # Unattended bootstrap: read at the first start of a fresh instance.
             - name: BOOTSTRAP_FILE

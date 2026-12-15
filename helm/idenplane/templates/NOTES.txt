@@ -46,3 +46,8 @@ to the public HTTPS URL.
   webhook secrets unreadable. With Argo CD, Flux or `helm template`, create these
   keys yourself and set secrets.existingSecret instead.
 {{- end }}
+
+{{- if .Values.mcp.enabled }}
+
+Remote MCP connector URL: {{ include "idenplane.mcpPublicUrl" . }}
+{{- end }}

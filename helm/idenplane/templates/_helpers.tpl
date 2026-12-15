@@ -167,3 +167,23 @@ The Secret holding the bootstrap file, and the file's key in it.
 {{- define "idenplane.bootstrapFileKey" -}}
 {{- if .Values.bootstrap.existingSecret }}{{ .Values.bootstrap.existingSecretKey | default "bootstrap.json" }}{{ else }}bootstrap.json{{ end }}
 {{- end }}
+
+{{/* Keep the suffix even for a long release name. */}}
+{{- define "idenplane.mcpName" -}}
+{{- printf "%s-mcp" (include "idenplane.fullname" . | trunc 59 | trimSuffix "-") }}
+{{- end }}
+
+{{- define "idenplane.mcpSecretName" -}}
+{{- .Values.mcp.existingSecret | default (include "idenplane.mcpName" .) }}
+{{- end }}
+
+{{/* Both processes must use exactly the same OAuth resource identifier. */}}
+{{- define "idenplane.mcpPublicUrl" -}}
+{{- if .Values.mcp.publicUrl -}}
+{{- .Values.mcp.publicUrl -}}
+{{- else if and .Values.ingress.enabled .Values.ingress.hosts -}}
+{{- printf "https://%s/mcp" (first .Values.ingress.hosts).host -}}
+{{- else -}}
+{{- fail "Set mcp.publicUrl or enable ingress with a host for remote MCP." -}}
+{{- end -}}
+{{- end }}

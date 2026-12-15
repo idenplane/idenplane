@@ -270,6 +270,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/remote-mcp',
+          label: 'Remote MCP',
+        },
+        {
+          type: 'doc',
           id: 'guides/registration-captcha',
           label: 'Self-Registration and CAPTCHA',
         },

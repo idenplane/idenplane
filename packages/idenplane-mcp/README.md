@@ -102,7 +102,7 @@ For the example URL, send MCP requests to `POST /mcp` with a bearer token in the
 
 The MCP process caches exchanged credentials and permissions until 30 seconds before either token expires, whichever comes first. Revoking consent takes effect within the token lifetime. The admin API still checks each call against the admin's current role and realms.
 
-In **claude.ai → Settings → Connectors → Add custom connector**, enter the full MCP public URL. Connect, sign in and review the requested access. For Docker, Helm and reverse proxy setup, see the deployment docs.
+In **claude.ai → Settings → Connectors → Add custom connector**, enter the full MCP public URL. Connect, sign in and review the requested access. For Docker, Helm and reverse proxy setup, see the [Remote MCP guide](https://docs.idenplane.com/guides/remote-mcp).
 
 ## Claude Desktop
 
