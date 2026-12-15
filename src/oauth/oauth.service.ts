@@ -174,16 +174,18 @@ export class OAuthService {
       );
     }
 
-    // PKCE is required for PUBLIC clients only (OAuth 2.1 / RFC 7636)
-    // Confidential clients are assumed to have secure storage for client secrets
-    if (client.clientType === 'PUBLIC' && !params.code_challenge) {
+    const connector = mcpKind(client) === 'connector';
+    if (
+      (client.clientType === 'PUBLIC' || connector) &&
+      !params.code_challenge
+    ) {
       throw new AuthorizationRequestError(
         'invalid_request',
-        'PKCE (code_challenge) is required for public clients',
+        'PKCE (code_challenge) is required for public clients and MCP connectors',
       );
     }
 
-    if (mcpKind(client) === 'connector') {
+    if (connector) {
       // Repeat on hosted continuations. Every value came through the browser.
       const resources = resourceValues(params.resource);
       const resource = process.env['MCP_PUBLIC_URL'];

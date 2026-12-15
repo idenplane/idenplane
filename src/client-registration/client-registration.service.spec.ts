@@ -2,6 +2,7 @@ jest.mock('../common/security/safe-http-client.js', () => ({
   safeGet: jest.fn(),
 }));
 import { createHash } from 'node:crypto';
+import { Logger } from '@nestjs/common';
 import { exportJWK, generateKeyPair, type JWK } from 'jose';
 import type { Realm } from '@prisma/client';
 import { safeGet } from '../common/security/safe-http-client.js';
@@ -180,6 +181,36 @@ describe('ClientRegistrationService', () => {
   });
 
   describe('register', () => {
+    it('warns once with the refusal reason and no credentials', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      try {
+        await refusal(
+          service.register(
+            realm,
+            {
+              redirect_uris: [
+                'https://user:password@app.example.com/cb?token=abc',
+              ],
+              client_secret: 'secret-value',
+            },
+            withToken(),
+          ),
+        );
+        expect(warn).toHaveBeenCalledTimes(1);
+        const message = String(warn.mock.calls[0][0]);
+        expect(message).toContain('acme');
+        expect(message).toContain('invalid_redirect_uri');
+        expect(message).toContain('must not have user information');
+        expect(message).not.toMatch(
+          /password|token=abc|secret-value|iat-token/,
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('registers id_token_signed_response_alg when the realm has a key of it', async () => {
       prisma['realmSigningKey'] = { count: jest.fn().mockResolvedValue(1) };
       const res = await service.register(

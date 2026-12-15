@@ -2817,6 +2817,40 @@ describe('AuthService', () => {
         codeChallengeMethod: 'S256',
       };
 
+      it('refuses a confidential MCP connector code stored without a challenge', async () => {
+        const env = process.env;
+        try {
+          process.env = { ...env, MCP_REMOTE_ENABLED: 'true' };
+          const connector = {
+            ...dbClient,
+            tokenEndpointAuthMethod: 'client_secret_post',
+            registrationMetadata: { idenplaneMcp: 'connector' },
+          };
+          setupValidClient(connector);
+          prisma.authorizationCode.update.mockResolvedValue({
+            ...authCode,
+            used: true,
+          });
+          await expect(
+            service.handleTokenRequest(
+              { ...realm, name: 'master' },
+              {
+                grant_type: 'authorization_code',
+                code: authCode.code,
+                client_id: connector.clientId,
+                client_secret: 'correct-secret',
+                redirect_uri: authCode.redirectUri,
+              },
+            ),
+          ).rejects.toMatchObject({
+            code: 'invalid_request',
+            description: expect.stringContaining('code_challenge'),
+          });
+        } finally {
+          process.env = env;
+        }
+      });
+
       it('should throw invalid_request when code has PKCE but code_verifier is missing', async () => {
         setupValidClient();
         // update succeeds (code exists, not used, not expired) and returns the pkce code

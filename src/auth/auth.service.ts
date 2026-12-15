@@ -1289,16 +1289,17 @@ export class AuthService {
       );
     }
 
-    // PKCE enforcement: public clients must always use PKCE (OAuth 2.1 / RFC
-    // 7636), and so must a server-side client, for which PKCE stands in for
-    // the client secret it does not present.
+    // MCP connectors need PKCE even when they also authenticate with a secret.
+    // For an internal server client PKCE stands in for the secret.
     if (
-      (client.clientType === 'PUBLIC' || opts.serverClient === true) &&
+      (client.clientType === 'PUBLIC' ||
+        mcpKind(client) === 'connector' ||
+        opts.serverClient === true) &&
       !authCode.codeChallenge
     ) {
       throw new OAuthTokenError(
         'invalid_request',
-        'PKCE (code_challenge) is required for public clients',
+        'PKCE (code_challenge) is required for this client',
         HttpStatus.BAD_REQUEST,
       );
     }

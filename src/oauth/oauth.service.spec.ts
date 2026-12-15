@@ -659,6 +659,15 @@ describe('OAuthService', () => {
     const env = process.env;
     const resource = 'https://auth.example.org/mcp';
     const master = { ...mockRealm, name: 'master' };
+    const connector = (method = 'none') => ({
+      ...mockClient,
+      clientType: method === 'none' ? 'PUBLIC' : 'CONFIDENTIAL',
+      tokenEndpointAuthMethod: method,
+      registrationMetadata: {
+        idenplaneMcp: 'connector',
+        scope: 'idenplane-mcp:read',
+      },
+    });
     const request = (): AuthorizeParams => ({
       ...validParams,
       scope: undefined,
@@ -671,32 +680,29 @@ describe('OAuthService', () => {
         MCP_REMOTE_ENABLED: 'true',
         MCP_PUBLIC_URL: resource,
       };
-      prisma.client.findUnique.mockResolvedValue({
-        ...mockClient,
-        clientType: 'PUBLIC',
-        registrationMetadata: {
-          idenplaneMcp: 'connector',
-          scope: 'idenplane-mcp:read',
-        },
-      });
+      prisma.client.findUnique.mockResolvedValue(connector());
     });
     afterEach(() => {
       process.env = env;
     });
 
-    it('defaults the resource and read scope and requires S256', async () => {
-      const params = request();
-      await service.validateAuthRequest(master, params);
-      expect(params).toMatchObject({ resource, scope: 'idenplane-mcp:read' });
-      for (const extra of [
-        { code_challenge: undefined },
-        { code_challenge_method: 'plain' },
-      ]) {
-        await expect(
-          service.validateAuthRequest(master, { ...request(), ...extra }),
-        ).rejects.toMatchObject({ oauthError: 'invalid_request' });
-      }
-    });
+    it.each(['none', 'client_secret_post', 'client_secret_basic'])(
+      'defaults the resource and read scope and requires S256 with %s',
+      async (method) => {
+        prisma.client.findUnique.mockResolvedValue(connector(method));
+        const params = request();
+        await service.validateAuthRequest(master, params);
+        expect(params).toMatchObject({ resource, scope: 'idenplane-mcp:read' });
+        for (const extra of [
+          { code_challenge: undefined },
+          { code_challenge_method: 'plain' },
+        ]) {
+          await expect(
+            service.validateAuthRequest(master, { ...request(), ...extra }),
+          ).rejects.toMatchObject({ oauthError: 'invalid_request' });
+        }
+      },
+    );
 
     it.each([
       'openid',

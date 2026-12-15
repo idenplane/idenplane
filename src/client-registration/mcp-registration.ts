@@ -1,4 +1,4 @@
-import { MCP_SCOPES } from '../mcp/mcp-config.js';
+import { MCP_SCOPES, MCP_SECRET_AUTH_METHODS } from '../mcp/mcp-config.js';
 import { splitScopes } from '../scopes/scope-names.js';
 import {
   RegistrationError,
@@ -30,6 +30,13 @@ export function validateMcpRegistration(body: unknown) {
       token_endpoint_auth_method: 'none',
       ...body,
     };
+    // Do not let an explicit null select regular DCR's client_secret_basic default.
+    if (typeof metadata['token_endpoint_auth_method'] !== 'string') {
+      throw new RegistrationError(
+        'invalid_client_metadata',
+        'token_endpoint_auth_method must be a string',
+      );
+    }
     // Some connectors copy the realm's entire discovery list. Narrow it
     // before the general DCR policy checks scope names and assignments.
     if (typeof metadata['scope'] === 'string') {
@@ -45,7 +52,7 @@ export function validateMcpRegistration(body: unknown) {
     request,
     {
       clientRegistrationGrantTypes: grants,
-      clientRegistrationAuthMethods: ['none'],
+      clientRegistrationAuthMethods: ['none', ...MCP_SECRET_AUTH_METHODS],
       clientRegistrationRedirectHosts: [
         ...hosts,
         'localhost',
@@ -64,7 +71,7 @@ export function validateMcpRegistration(body: unknown) {
   }
   if (!registration.clientScopes.length) registration.clientScopes = MCP_SCOPES;
   // Remember offline_access in the registration response without assigning
-  // the realm's long-lived offline session scope to a public connector.
+  // the realm's long-lived offline session scope to a connector.
   registration.metadata.scope = [
     ...registration.clientScopes,
     ...(offline ? ['offline_access'] : []),
@@ -79,7 +86,7 @@ export function validateMcpRegistration(body: unknown) {
   ) {
     throw new RegistrationError(
       'invalid_client_metadata',
-      'MCP registration supports public PKCE clients without signing keys or DPoP',
+      'MCP connectors must use PKCE without signing keys or DPoP',
     );
   }
   return registration;

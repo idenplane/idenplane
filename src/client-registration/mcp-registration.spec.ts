@@ -23,7 +23,7 @@ describe('MCP registration', () => {
     'http://localhost:4712/cb',
     'http://127.0.0.1:1945/cb',
     'http://[::1]:28104/cb',
-  ])('registers a public client for %s', (uri) => {
+  ])('defaults to a public client with auth method none for %s', (uri) => {
     expect(register(uri)).toMatchObject({
       redirectUris: [uri],
       responseTypes: ['code'],
@@ -31,6 +31,27 @@ describe('MCP registration', () => {
       grantTypes: ['authorization_code', 'refresh_token'],
       clientScopes: ['idenplane-mcp:read', 'idenplane-mcp:write'],
     });
+  });
+
+  it.each(['none', 'client_secret_post', 'client_secret_basic'])(
+    'accepts the requested auth method %s',
+    (method) => {
+      expect(
+        register(callback, { token_endpoint_auth_method: method })
+          .tokenEndpointAuthMethod,
+      ).toBe(method);
+    },
+  );
+
+  it.each([
+    'private_key_jwt',
+    'client_secret_jwt',
+    'tls_client_auth',
+    'self_signed_tls_client_auth',
+  ])('refuses the auth method %s', (method) => {
+    expect(() =>
+      register(callback, { token_endpoint_auth_method: method }),
+    ).toThrow(/token_endpoint_auth_method .* is not allowed/);
   });
 
   it.each([
@@ -56,13 +77,15 @@ describe('MCP registration', () => {
   });
 
   it.each([
-    { token_endpoint_auth_method: 'client_secret_basic' },
+    { token_endpoint_auth_method: null },
     { grant_types: ['client_credentials'] },
     { grant_types: ['authorization_code'] },
     { grant_types: ['refresh_token'] },
     { response_types: ['token'] },
     { scope: ['openid'] },
     { jwks_uri: 'https://example.org/keys' },
+    { dpop_bound_access_tokens: true },
+    { require_signed_request_object: true },
   ])('rejects unsuitable metadata %j', (extra) => {
     expect(() => register(callback, extra)).toThrow(RegistrationError);
   });
