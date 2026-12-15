@@ -1,17 +1,15 @@
 import { setTimeout } from 'node:timers/promises';
-import { buildUrlWithQuery, extractErrorMessage, rawRequest } from '@idenplane/http-internal';
+import { buildUrlWithQuery, extractErrorMessage, rawRequest, type RawResponse } from '@idenplane/http-internal';
 
 const MAX_RATE_LIMIT_RETRIES = 3;
 const RATE_LIMIT_WAIT_BUDGET_MS = 30_000;
 const DEFAULT_RETRY_AFTER_MS = 2_000;
 
 /** Configuration required to talk to an Idenplane admin API. */
-export interface ClientConfig {
-  /** Base URL of the Idenplane server (trailing slash stripped by {@link getConfig}). */
-  serverUrl: string;
-  /** Admin API token, sent as the `x-admin-api-key` header on every request. */
-  adminToken: string;
-}
+export type ClientConfig = { serverUrl: string } & (
+  | { adminToken: string }
+  | { bearerToken: string }
+);
 
 /**
  * Reads and validates the `IDENPLANE_URL` and `IDENPLANE_ADMIN_TOKEN`
@@ -35,23 +33,20 @@ export function getConfig(): ClientConfig {
 }
 
 /**
- * Thin HTTP client for the Idenplane admin API. Wraps `@idenplane/http-internal`'s
- * `rawRequest` to add the admin auth header, JSON content type, and
- * translation of non-ok responses into {@link ApiError}.
+ * Thin HTTP client for the Idenplane admin API. Both credentials share the
+ * same rate-limit budget and translation of non-ok responses into {@link ApiError}.
  */
 export class IdenplaneClient {
   private readonly baseUrl: string;
   private readonly headers: Record<string, string>;
 
-  /**
-   * @param config Server URL and admin token used to authenticate every request
-   *   (sent as the `x-admin-api-key` header, not `Authorization`).
-   */
   constructor(config: ClientConfig) {
     this.baseUrl = config.serverUrl;
     this.headers = {
       'Content-Type': 'application/json',
-      'x-admin-api-key': config.adminToken,
+      ...('bearerToken' in config
+        ? { Authorization: `Bearer ${config.bearerToken}` }
+        : { 'x-admin-api-key': config.adminToken }),
     };
   }
 
@@ -115,10 +110,37 @@ export class IdenplaneClient {
     return this.request<T>('DELETE', buildUrlWithQuery(this.baseUrl, path), body);
   }
 
+  private async send(method: string, url: string, body?: unknown): Promise<RawResponse> {
+    if (!this.headers.Authorization) {
+      return rawRequest({ method, url, headers: this.headers, body });
+    }
+    // The shared rawRequest has no timeout or redirect controls. Keep delegated
+    // credentials on the configured API and bound each upstream attempt.
+    const res = await fetch(url, {
+      method,
+      headers: this.headers,
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    const { status, ok, headers } = res;
+    const token = this.headers.Authorization.slice('Bearer '.length);
+    const statusText = res.statusText.replaceAll(token, '[redacted]');
+    const text = await res.text();
+    let json = null;
+    try {
+      // A diagnostic response must never reflect the bearer into tool output.
+      json = JSON.parse(text.replaceAll(token, '[redacted]'));
+    } catch {
+      // Same behavior as rawRequest on empty or non-JSON responses.
+    }
+    return { status, statusText, ok, headers, json };
+  }
+
   private async request<T>(method: string, url: string, body?: unknown): Promise<T> {
     let waitedMs = 0;
     for (let retries = 0; ; retries++) {
-      const response = await rawRequest({ method, url, headers: this.headers, body });
+      const response = await this.send(method, url, body);
 
       if (response.status === 204) return undefined as T;
       if (response.ok) return response.json as T;

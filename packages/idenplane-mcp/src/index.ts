@@ -1,20 +1,18 @@
-import { createRequire } from 'node:module';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { envFlag, loadKeyAccess } from './access.js';
 import { getConfig, IdenplaneClient, toToolError } from './client.js';
-import { registerRealmTools } from './tools/realms.js';
-import { registerClientTools } from './tools/clients.js';
-import { registerUserTools } from './tools/users.js';
-import { registerRoleTools } from './tools/roles.js';
-import { registerGroupTools } from './tools/groups.js';
-import { registerSessionTools } from './tools/sessions.js';
-import { registerAuditTools } from './tools/audit.js';
-import { envFlag, loadKeyAccess, ToolGate } from './access.js';
-
-// Report the published version; package.json is always in the tarball.
-const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
+import { createMcpServer } from './server.js';
 
 async function main(): Promise<void> {
+  const mode = process.env['IDENPLANE_MCP_TRANSPORT'] ?? 'stdio';
+  if (mode === 'http') {
+    const { startHttpServer } = await import('./http/server.js');
+    return startHttpServer();
+  }
+  if (mode !== 'stdio') {
+    throw new Error('IDENPLANE_MCP_TRANSPORT must be stdio or http');
+  }
+
   const config = getConfig();
   const apiClient = new IdenplaneClient(config);
 
@@ -28,22 +26,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const server = new McpServer({
-    name: 'idenplane-mcp',
-    version,
-  });
-
-  const gate = new ToolGate(server, access);
-  registerRealmTools(gate, apiClient);
-  registerClientTools(gate, apiClient);
-  registerUserTools(gate, apiClient);
-  registerRoleTools(gate, apiClient);
-  registerGroupTools(gate, apiClient);
-  registerSessionTools(gate, apiClient);
-  registerAuditTools(gate, apiClient);
-
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const server = createMcpServer(apiClient, access);
+  await server.connect(new StdioServerTransport());
 }
 
 main().catch((err: unknown) => {
