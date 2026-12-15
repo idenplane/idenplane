@@ -24,7 +24,7 @@ Implements the **OAuth 2.0 Authorization Code flow with PKCE** (RFC 7636) using 
 
 ```kotlin
 dependencies {
-    implementation("com.idenplane:idenplane-android:1.1.0")
+    implementation("com.idenplane:idenplane-android:1.2.0")
 }
 ```
 
