@@ -2,7 +2,7 @@
 
 First-party MCP (Model Context Protocol) server for [Idenplane](https://idenplane.com) — manage identity in natural language from Claude Desktop, Claude Code, or Cursor.
 
-`idenplane-mcp` 0.2.0 needs Idenplane 1.2.0 or later. On 1.1.0, `set_user_password` with `temporary` sets a permanent password, because the server ignores the flag, and `list_role_members` returns 404.
+`idenplane-mcp` 0.3.0 runs over stdio against Idenplane 1.2.0 or later. Remote HTTP mode (OAuth connectors for claude.ai, ChatGPT and Codex CLI) needs Idenplane 1.3.0 or later with `MCP_REMOTE_ENABLED=true`. On 1.1.0, `set_user_password` with `temporary` sets a permanent password, because the server ignores the flag, and `list_role_members` returns 404.
 
 ## Use a scoped admin API key with local stdio
 
