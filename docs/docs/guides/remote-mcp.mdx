@@ -6,7 +6,7 @@ description: Run the Idenplane MCP server, connect an assistant with OAuth, and 
 
 # Remote MCP
 
-You can add Idenplane as a connector in claude.ai or another MCP client that supports remote servers with OAuth. You sign in with your own Idenplane admin account and approve what the assistant can do within your permissions. You don't give the assistant an API key. For a local client, you can still run [idenplane-mcp over stdio with a scoped API key](https://github.com/idenplane/idenplane/blob/main/packages/idenplane-mcp/README.md#use-a-scoped-admin-api-key-with-local-stdio).
+You can add Idenplane as a connector in claude.ai, ChatGPT, Codex CLI or another MCP client that supports remote servers with OAuth. You sign in with your own Idenplane admin account and approve what the assistant can do within your permissions. You don't give the assistant an API key. For a local client, you can still run [idenplane-mcp over stdio with a scoped API key](https://github.com/idenplane/idenplane/blob/main/packages/idenplane-mcp/README.md#use-a-scoped-admin-api-key-with-local-stdio).
 
 ## How it works
 
@@ -58,7 +58,7 @@ For an [existing Helm deployment](../deployment/kubernetes.mdx) with HTTPS ingre
 mcp:
   enabled: true
   readOnly: true
-  redirectHosts: claude.ai,claude.com
+  redirectHosts: claude.ai,claude.com,chatgpt.com
   accessTokenTtl: 600
 ```
 
@@ -91,7 +91,7 @@ docker run -d --name mcp --network idenplane --env-file /etc/idenplane/mcp.env \
 | `MCP_SERVER_CLIENT_ID` | `idenplane-mcp-server` | Client ID used by the MCP server for exchange. |
 | `MCP_SERVER_CLIENT_SECRET` | Unset | Required when enabled. Generate a fresh random secret of at least 32 characters. |
 | `MCP_ADMIN_API_AUDIENCE` | `idenplane-admin-api` | Audience of exchanged tokens. Must differ from the exchange client ID. |
-| `MCP_REDIRECT_HOSTS` | `claude.ai,claude.com` | Comma-separated hosts allowed for HTTPS callbacks at registration. Use hostnames without schemes or paths. |
+| `MCP_REDIRECT_HOSTS` | `claude.ai,claude.com,chatgpt.com` | Comma-separated hosts allowed for HTTPS callbacks at registration. Use hostnames without schemes or paths. |
 | `MCP_ACCESS_TOKEN_TTL` | `600` | Positive lifetime in seconds. Exchange cannot extend it. |
 
 **MCP process**
@@ -137,6 +137,21 @@ curl -fsS https://auth.example.com/.well-known/oauth-protected-resource/mcp
 2. Enter a name and paste the full URL, for example `https://auth.example.com/mcp`. If asked, select **OAuth** and **Automatic registration (DCR)**.
 3. Add the connector, select **Connect** and sign in with your Idenplane admin account.
 4. Review the redirect host and requested access. Approve only if both match what you expect. Try asking the assistant to list the groups in one of your realms.
+
+## Connect from ChatGPT
+
+1. In ChatGPT, open **Settings → Apps & Connectors → Advanced settings** and turn on **Developer mode**. Menu names and plan availability may change.
+2. Select **Create**, enter a name, paste the full URL (for example `https://auth.example.com/mcp`) and choose **OAuth**.
+3. Sign in with your Idenplane admin account and approve the requested access.
+
+## Connect from Codex CLI or another local client
+
+Local clients such as Codex CLI register with a loopback redirect, which is always allowed:
+
+```bash
+codex mcp add idenplane --url https://auth.example.com/mcp
+codex mcp login idenplane
+```
 
 Other MCP clients can use remote OAuth with dynamic registration, with loopback redirects allowed for desktop tools and callback hosts listed in `MCP_REDIRECT_HOSTS` for other web clients.
 

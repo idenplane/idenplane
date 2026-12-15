@@ -114,7 +114,7 @@ mcp:
   # Master-realm client the MCP process uses for token exchange.
   clientId: idenplane-mcp-server
   # Comma-separated HTTPS callback hosts. Desktop loopback is always allowed.
-  redirectHosts: claude.ai,claude.com
+  redirectHosts: claude.ai,claude.com,chatgpt.com
   # Offer only read tools, even when an admin approves writes.
   readOnly: false
   # Connector access token lifetime in seconds.
