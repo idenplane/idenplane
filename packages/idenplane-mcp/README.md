@@ -2,7 +2,7 @@
 
 First-party MCP (Model Context Protocol) server for [Idenplane](https://idenplane.com) — manage identity in natural language from Claude Desktop, Claude Code, or Cursor.
 
-Use `idenplane-mcp` 0.2.0 with Idenplane 1.x. Temporary passwords, listing role members, and named audit actors require the corresponding admin API support on the Idenplane server.
+`idenplane-mcp` 0.2.0 needs Idenplane 1.2.0 or later. On 1.1.0, `set_user_password` with `temporary` sets a permanent password, because the server ignores the flag, and `list_role_members` returns 404.
 
 ## Use a scoped admin API key
 
