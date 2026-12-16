@@ -59,7 +59,7 @@ A tag can move; a digest cannot. Resolve the release's tag to its digest once, c
 
 ```bash
 V=0.27.0
-DIGEST=$(docker buildx imagetools inspect "islamawad/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest)
+DIGEST=$(docker buildx imagetools inspect "idenplane/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest)
 echo "$DIGEST"
 ```
 
@@ -71,12 +71,12 @@ Write down the digest of the image you are leaving too: it is your way back.
 
 ### Docker Compose
 
-Set the image with its digest on the `app` service (in `docker-compose.production.yml` it is `islamawad/idenplane:latest`):
+Set the image with its digest on the `app` service (in `docker-compose.production.yml` it is `idenplane/idenplane:latest`):
 
 ```yaml
 services:
   app:
-    image: islamawad/idenplane:0.27.0@sha256:<digest>
+    image: idenplane/idenplane:0.27.0@sha256:<digest>
 ```
 
 ```bash
@@ -172,7 +172,7 @@ Finally, sign in to the admin console and to one application.
 3. **Start the previous image, by its digest**, with the same environment and keys:
 
    ```bash
-   # Docker Compose: set image: islamawad/idenplane:0.26.0@sha256:<previous digest>, then
+   # Docker Compose: set image: idenplane/idenplane:0.26.0@sha256:<previous digest>, then
    docker compose up -d app
 
    # Helm: from a checkout of the previous tag

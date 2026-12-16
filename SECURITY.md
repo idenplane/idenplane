@@ -58,7 +58,7 @@ In scope:
 - The Idenplane server (`src/`)
 - Official client SDKs in `packages/`
 - The admin UI (`admin-ui/`)
-- Docker images published under `islamawad/idenplane`
+- Docker images published under `idenplane/idenplane`
 - Helm charts and the Terraform provider under this repository
 
 Out of scope:

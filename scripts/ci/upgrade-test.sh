@@ -2,7 +2,7 @@
 # Upgrade test: previous release -> this commit, same database, same keys.
 #
 #   1. Run the previous release's published image (PREV_IMAGE, or
-#      islamawad/idenplane:<latest v* tag before HEAD>) and seed it.
+#      idenplane/idenplane:<latest v* tag before HEAD>) and seed it.
 #   2. Verify the data works on the old version.
 #   3. Stop it and start the image built from this commit (or IDENPLANE_IMAGE)
 #      on the same database with the same WEBHOOK_SECRET_KEY / SALT. Its
@@ -45,7 +45,7 @@ previous_tag() {
 if [ -z "${PREV_IMAGE:-}" ]; then
   PREV_TAG="$(previous_tag)"
   [ -n "$PREV_TAG" ] || { echo "::error::no previous v* tag reachable from HEAD (fetch-depth: 0?)"; exit 1; }
-  PREV_IMAGE="islamawad/idenplane:${PREV_TAG#v}"
+  PREV_IMAGE="idenplane/idenplane:${PREV_TAG#v}"
 fi
 ci_common_secrets
 ci_image

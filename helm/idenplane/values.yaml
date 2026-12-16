@@ -31,7 +31,7 @@ terminationGracePeriodSeconds: 40
 
 # ── Image ─────────────────────────────────────────────────────────────────────
 image:
-  repository: islamawad/idenplane
+  repository: idenplane/idenplane
   # Overrides the image tag. Defaults to Chart.appVersion when empty.
   tag: ''
   pullPolicy: IfNotPresent

@@ -25,7 +25,7 @@
   <a href="https://www.bestpractices.dev/projects/16845"><img src="https://www.bestpractices.dev/projects/16845/badge" alt="OpenSSF Best Practices" /></a>
   <a href="https://www.npmjs.com/package/idenplane-sdk"><img src="https://img.shields.io/npm/v/idenplane-sdk?label=idenplane-sdk" alt="npm idenplane-sdk" /></a>
   <a href="https://www.npmjs.com/package/idenplane-cli"><img src="https://img.shields.io/npm/v/idenplane-cli?label=idenplane-cli" alt="npm idenplane-cli" /></a>
-  <a href="https://hub.docker.com/r/islamawad/idenplane"><img src="https://img.shields.io/docker/v/islamawad/idenplane?label=Docker%20Hub" alt="Docker Hub" /></a>
+  <a href="https://hub.docker.com/r/idenplane/idenplane"><img src="https://img.shields.io/docker/v/idenplane/idenplane?label=Docker%20Hub" alt="Docker Hub" /></a>
   <a href="https://github.com/idenplane/idenplane/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License" /></a>
   <a href="https://idenplane.com"><img src="https://img.shields.io/badge/docs-idenplane.com-blue" alt="Docs" /></a>
 </p>
@@ -667,9 +667,11 @@ npm run db:setup          # Generate + migrate + seed
 ### Docker Hub
 
 ```bash
-docker pull islamawad/idenplane:latest
+docker pull idenplane/idenplane:latest
 docker compose up -d
 ```
+
+`islamawad/idenplane` is the previous name. It gets the same images (same digests) until the last release before 2.0.0, then stops updating.
 
 ### Develop with Docker (hot reload)
 

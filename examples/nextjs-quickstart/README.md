@@ -16,7 +16,7 @@ That's it — no manual realm setup, no `.env` editing required for the Docker p
 | Service | Purpose |
 |---|---|
 | `db` | Postgres for the Idenplane server |
-| `idenplane` | The Idenplane server itself (`islamawad/idenplane:latest`), on `:3000` |
+| `idenplane` | The Idenplane server itself (`idenplane/idenplane:latest`), on `:3000` |
 | `seed` | One-shot job that creates the `quickstart` realm, an `nextjs-quickstart` OIDC client, and a `demo` user, then exits |
 | `web` | This Next.js app, on `:3001` |
 
