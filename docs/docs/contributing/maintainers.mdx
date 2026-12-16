@@ -54,7 +54,8 @@ The publish workflows use these repository secrets. Their values are kept only i
 
 | secret | used by | what it is |
 |---|---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | `docker-publish.yml` | the Docker Hub account that owns `islamawad/idenplane`, and an access token of that account (not its password) |
+| `DOCKERHUB_PROJECT_USERNAME`, `DOCKERHUB_PROJECT_TOKEN` | `docker-publish.yml`, `image-copy-to-project.yml` | the `idenplane` account that owns `idenplane/idenplane` on Docker Hub and its read/write access token |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | `docker-publish.yml` | the `islamawad` account that owns the previous Docker Hub repository and its read/write access token, needed until 2.0.0 |
 | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` | `publish-java.yml`, `publish-android.yml` | a Central Portal user token |
 | `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` | `publish-java.yml`, `publish-android.yml` | the key that signs the Maven artifacts |
 | `LANDING_REPO_TOKEN` | `landing-version.yml` | a token for `idenplane/landing` only, with contents and pull requests read and write |

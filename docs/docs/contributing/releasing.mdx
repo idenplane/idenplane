@@ -112,7 +112,7 @@ Push only the one tag, never `git push --tags`: other tags (`java-v*`, `sdk-v*`,
 
 | workflow | what it does | typical time |
 |---|---|---|
-| **Publish Docker image** (`docker-publish.yml`) | builds `linux/amd64` and `linux/arm64` (arm64 under QEMU emulation), pushes `X.Y.Z`, `X.Y` and `latest`, signs the digest with cosign, attaches the SPDX SBOM, and verifies both | the longest; 60-minute timeout |
+| **Publish Docker image** (`docker-publish.yml`) | builds `linux/amd64` and `linux/arm64` (arm64 under QEMU emulation), publishes `X.Y.Z`, `X.Y` and `latest` under both names until 2.0.0, and signs and verifies the digest and SPDX SBOM in each repository | the longest; 60-minute timeout |
 | **Release Version Check** (`release-version-check.yml`) | compares the tag with `package.json`, the CHANGELOG heading and the chart's `appVersion` | seconds |
 | **Tag the Go SDK** (`tag-go-sdk.yml`) | pushes `packages/idenplane-go/vX.Y.Z` on the same commit | seconds |
 
@@ -125,7 +125,7 @@ gh run watch <run-id> -R idenplane/idenplane --exit-status
 
 When one fails or hangs:
 
-- **Publish Docker image is stuck or failed.** A run that hangs is cancelled by its 60-minute timeout. Read the failed step (`gh run view <run-id> --log-failed`), then rerun it on the same tag: `gh run rerun <run-id> --failed`. If the run is gone, start it again on the tag: `gh workflow run docker-publish.yml -R idenplane/idenplane --ref v0.27.0`. A failure at **Log in to Docker Hub** means the `DOCKERHUB_TOKEN` secret (a Docker Hub access token) expired or was revoked: replace it, then rerun. The verify step already retries while Docker Hub catches up with the new attestation; a rerun is safe, because every step works on the digest it built.
+- **Publish Docker image is stuck or failed.** A run that hangs is cancelled by its 60-minute timeout. Read the failed step (`gh run view <run-id> --log-failed`), then rerun it on the same tag: `gh run rerun <run-id> --failed`. If the run is gone, start it again on the tag: `gh workflow run docker-publish.yml -R idenplane/idenplane --ref v0.27.0`. If Docker Hub login fails, check the access token for the account named in that step (`DOCKERHUB_TOKEN` for `islamawad`, `DOCKERHUB_PROJECT_TOKEN` for `idenplane`). The verify step already retries while Docker Hub catches up with the new attestation; a rerun is safe, because every step works on the digest it built.
 - **Release Version Check failed.** It does not stop the image build, so the image may already be published under the tag. Do not move or re-push a published tag: the Go module proxy keeps the first content it saw for `packages/idenplane-go/vX.Y.Z` for good, and the image is signed for that tag. Fix the files on `dev` and release `X.Y.(Z+1)`.
 - **Tag the Go SDK failed.** Run it by hand for the release tag; it does nothing if the Go tag already exists: `gh workflow run tag-go-sdk.yml -R idenplane/idenplane -f tag=v0.27.0`.
 
@@ -143,7 +143,7 @@ gh release create "v$V" -R idenplane/idenplane --verify-tag --title "v$V" --note
 
 `--verify-tag` refuses to create a tag when the one you pushed is not there. Publishing the release starts two workflows:
 
-- **Release assets** (`release-assets.yml`) waits up to an hour for the `X.Y.Z` image, checks that `docker-publish.yml` signed it for this tag, and attaches `idenplane-X.Y.Z.spdx.json`, `idenplane-X.Y.Z-image-digests.txt`, `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json` to the release. If it times out because the image build failed, fix that first, then run it again: `gh workflow run release-assets.yml -R idenplane/idenplane -f tag=v0.27.0`.
+- **Release assets** (`release-assets.yml`) waits up to an hour for the `X.Y.Z` image, then verifies the signature from `docker-publish.yml` for this tag. Until 2.0.0 it also checks that the previous name has the same digest and a valid signature from the same workflow and tag. It attaches `idenplane-X.Y.Z.spdx.json`, `idenplane-X.Y.Z-image-digests.txt`, `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json` to the release. If it times out because the image build failed, fix that first, then run it again: `gh workflow run release-assets.yml -R idenplane/idenplane -f tag=v0.27.0`.
 - **Landing site version** (`landing-version.yml`), below.
 
 If the release fixes a reported vulnerability, publish its GitHub Security Advisory now, as [`SECURITY.md`](https://github.com/idenplane/idenplane/blob/main/SECURITY.md) describes.
@@ -156,10 +156,15 @@ It needs the `LANDING_REPO_TOKEN` secret in this repository. Without it, or with
 
 ### 7. Check the release
 
+For a stable release, the version tag and `latest` must have the same digest under both Docker Hub accounts. From 2.0.0 onward, check only `idenplane/idenplane`.
+
 ```bash
 V=0.27.0
-docker buildx imagetools inspect "islamawad/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest
-docker buildx imagetools inspect islamawad/idenplane:latest --format '{{json .Manifest}}' | jq -r .digest   # the same digest
+for account in idenplane islamawad; do
+  for tag in "$V" latest; do
+    docker buildx imagetools inspect "$account/idenplane:$tag" --format '{{json .Manifest}}' | jq -r .digest
+  done
+done
 git ls-remote origin "refs/tags/packages/idenplane-go/v$V"
 ```
 

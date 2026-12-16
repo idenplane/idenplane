@@ -35,7 +35,7 @@ concurrency:
 
 env:
   COSIGN_VERSION: v3.1.4
-  IMAGE: islamawad/idenplane
+  IMAGE: idenplane/idenplane
 
 jobs:
   assets:
@@ -67,6 +67,10 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$TAG' is not a release tag"; exit 1; }
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          # The previous repository stops receiving releases at 2.0.0.
+          if [[ "$TAG" =~ ^v[01]\. || "$TAG" == v2.0.0-* ]]; then
+            echo "PREVIOUS_IMAGE=islamawad/idenplane" >> "$GITHUB_ENV"
+          fi
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -101,6 +105,16 @@ jobs:
             [ "$i" = 20 ] && { echo "::error::no valid signature on $REF from $IDENTITY"; exit 1; }
             sleep 30
           done
+          # The first repository is signed before the project tag is created.
+          if [ -n "${PREVIOUS_IMAGE:-}" ]; then
+            previous=$(docker buildx imagetools inspect "${PREVIOUS_IMAGE}:${VERSION}" --format '{{ json .Manifest }}' | jq -er .digest)
+            if [ "$previous" != "$DIGEST" ]; then
+              echo "::error::${PREVIOUS_IMAGE}:${VERSION} resolved to $previous, expected $DIGEST"
+              exit 1
+            fi
+            cosign verify "${PREVIOUS_IMAGE}@${DIGEST}" --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          fi
           for i in $(seq 1 20); do
             if cosign verify-attestation "$REF" --type spdxjson --certificate-identity "$IDENTITY" \
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com > attestation.jsonl; then
@@ -118,6 +132,9 @@ jobs:
           {
             echo "# ${IMAGE}:${VERSION}"
             echo "index ${IMAGE}@${DIGEST}"
+            if [ -n "${PREVIOUS_IMAGE:-}" ]; then
+              echo "# Same index published as ${PREVIOUS_IMAGE}@${DIGEST}"
+            fi
             docker buildx imagetools inspect "${IMAGE}@${DIGEST}" --format '{{ json .Manifest }}' \
               | jq -r '.manifests[] | select(.platform.os != "unknown") | "\(.platform.os)/\(.platform.architecture) \(env.IMAGE)@\(.digest)"'
           } > "idenplane-${VERSION}-image-digests.txt"
