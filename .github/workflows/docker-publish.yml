@@ -1,6 +1,8 @@
 name: Publish Docker image
 
-# Builds and pushes islamawad/idenplane to Docker Hub.
+# Publishes idenplane/idenplane on Docker Hub. Through the last release
+# before 2.0.0, islamawad/idenplane gets the same tags and index digest.
+# From 2.0.0 we push directly to the project and leave the old tags in place.
 #
 #   - every push to main  -> :main-<sha>
 #   - every v* git tag    -> :X.Y.Z and :X.Y, plus :latest for a stable
@@ -19,10 +21,11 @@ name: Publish Docker image
 # How to verify: docs/docs/security/verify-releases.md. The release's SBOM
 # and checksums are attached to the GitHub release by release-assets.yml.
 #
-# Requires two repo/org secrets (not needed for a dry run):
-#   DOCKERHUB_USERNAME  - Docker Hub account that owns islamawad/idenplane
-#   DOCKERHUB_TOKEN     - a Docker Hub *access token* (Account Settings ->
-#                         Security), NOT the account password.
+# Docker Hub credentials (neither pair is needed for a dry run):
+#   DOCKERHUB_USERNAME / DOCKERHUB_TOKEN                 islamawad account
+#   DOCKERHUB_PROJECT_USERNAME / DOCKERHUB_PROJECT_TOKEN idenplane account
+# Docker stores one login per registry host. Finish signing in the first
+# repository before switching accounts to copy and sign the public index.
 on:
   push:
     branches: [main]
@@ -68,9 +71,23 @@ jobs:
       id-token: write
     env:
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
-      IMAGE: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run == true) && 'localhost:5000/idenplane' || 'islamawad/idenplane' }}
+      IMAGE: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run == true) && 'localhost:5000/idenplane/idenplane' || 'idenplane/idenplane' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # main has no release tag, so use the version in the checkout there.
+      - name: Select the build repository
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version package.json)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version=${GITHUB_REF#refs/tags/v}; fi
+          if [ "$DRY_RUN" = true ]; then
+            echo "BUILD_IMAGE=localhost:5000/islamawad/idenplane" >> "$GITHUB_ENV"
+          elif [[ "$version" =~ ^[01]\. || "$version" == 2.0.0-* ]]; then
+            echo "BUILD_IMAGE=islamawad/idenplane" >> "$GITHUB_ENV"
+          else
+            echo "BUILD_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          fi
 
       # Dry run: a registry that lives and dies with this job, so the push,
       # the attestations and the signatures are all real but nothing public
@@ -89,18 +106,25 @@ jobs:
           # The BuildKit container reaches the dry-run registry on localhost.
           driver-opts: ${{ env.DRY_RUN == 'true' && 'network=host' || '' }}
 
-      - name: Log in to Docker Hub
-        if: env.DRY_RUN != 'true'
+      - name: Log in to Docker Hub as islamawad
+        if: env.DRY_RUN != 'true' && env.BUILD_IMAGE != env.IMAGE
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Log in to Docker Hub as idenplane
+        if: env.DRY_RUN != 'true' && env.BUILD_IMAGE == env.IMAGE
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_PROJECT_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PROJECT_TOKEN }}
+
       - name: Derive tags and labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ env.BUILD_IMAGE }}
           # {{is_default_branch}} checks the repo's configured GitHub default branch,
           # which is dev here, not main — so it never matched a push to main and every
           # such push failed with "tag is needed when pushing to registry" (no tags
@@ -140,18 +164,14 @@ jobs:
       - name: Record the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
           case "$DIGEST" in sha256:*) ;; *) echo "::error::build produced no digest ('$DIGEST')"; exit 1 ;; esac
-          echo "REF=${IMAGE}@${DIGEST}" >> "$GITHUB_ENV"
           {
-            echo "### Image"
-            echo
-            echo "\`${IMAGE}@${DIGEST}\`"
-            echo
-            echo "Tags: $(printf '%s' "$TAGS" | tr '\n' ' ')"
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "DIGEST=$DIGEST"
+            echo "REF=${BUILD_IMAGE}@${DIGEST}"
+            echo "PROJECT_REF=${IMAGE}@${DIGEST}"
+          } >> "$GITHUB_ENV"
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -179,40 +199,86 @@ jobs:
       - name: Attach the SBOM as a signed attestation
         run: cosign attest --yes --type spdxjson --predicate idenplane.spdx.json "$REF"
 
+      - name: Log in to Docker Hub as idenplane
+        if: env.DRY_RUN != 'true' && env.BUILD_IMAGE != env.IMAGE
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_PROJECT_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PROJECT_TOKEN }}
+
+      # One source index by digest preserves the platform manifests and
+      # BuildKit attestations. Check every tag before signing that digest.
+      - name: Copy the index to the project repository
+        if: env.BUILD_IMAGE != env.IMAGE
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          tags=()
+          args=()
+          while IFS= read -r source; do
+            tag="${IMAGE}:${source#"$BUILD_IMAGE:"}"
+            tags+=("$tag")
+            args+=(--tag "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$REF"
+          for tag in "${tags[@]}"; do
+            actual=$(docker buildx imagetools inspect "$tag" --format '{{ json .Manifest }}' | jq -er .digest)
+            if [ "$actual" != "$DIGEST" ]; then
+              echo "::error::$tag resolved to $actual, expected $DIGEST"
+              exit 1
+            fi
+          done
+
+      # cosign stores the signature and signed SBOM in each repository.
+      - name: Sign and attest the project image
+        if: env.BUILD_IMAGE != env.IMAGE
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$PROJECT_REF"
+          cosign attest --yes --type spdxjson --predicate idenplane.spdx.json "$PROJECT_REF"
+
       # The same commands the verification guide gives users, so a guide that
       # no longer matches what we publish fails here, not on a user's machine.
       - name: Verify the signature and the attestation
         env:
           IDENTITY: ${{ github.server_url }}/${{ github.repository }}/.github/workflows/docker-publish.yml@${{ github.ref }}
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          cosign verify "$REF" \
-            --certificate-identity "$IDENTITY" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-          # The SBOM attestation was attached seconds ago; Docker Hub can take a
-          # little while to list it (v0.11.0 failed here with "found: .../sign/v1"
-          # and verified fine minutes later in release-assets). Retry briefly.
-          for attempt in 1 2 3 4 5 6; do
-            if cosign verify-attestation "$REF" --type spdxjson \
-                 --certificate-identity "$IDENTITY" \
-                 --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null; then
-              break
-            fi
-            if [ "$attempt" = 6 ]; then
-              echo "::error::The SBOM attestation could not be verified"
-              exit 1
-            fi
-            sleep $((attempt * 10))
+          refs=("$PROJECT_REF")
+          if [ "$REF" != "$PROJECT_REF" ]; then refs+=("$REF"); fi
+          for ref in "${refs[@]}"; do
+            cosign verify "$ref" \
+              --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            # The SBOM attestation was attached seconds ago; Docker Hub can take a
+            # little while to list it (v0.11.0 failed here with "found: .../sign/v1"
+            # and verified fine minutes later in release-assets). Retry briefly.
+            for attempt in 1 2 3 4 5 6; do
+              if cosign verify-attestation "$ref" --type spdxjson \
+                   --certificate-identity "$IDENTITY" \
+                   --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null; then
+                break
+              fi
+              if [ "$attempt" = 6 ]; then
+                echo "::error::The SBOM attestation could not be verified for $ref"
+                exit 1
+              fi
+              sleep $((attempt * 10))
+            done
+            docker buildx imagetools inspect "$ref" --format '{{ json .SBOM }}' \
+              | jq -e '."linux/amd64".SPDX and ."linux/arm64".SPDX' > /dev/null
+            docker buildx imagetools inspect "$ref" --format '{{ json .Provenance }}' \
+              | jq -e '."linux/amd64".SLSA and ."linux/arm64".SLSA' > /dev/null
           done
-          # Capture first, then print a prefix: piping into `head` closes the
-          # pipe early, and under pipefail the SIGPIPE fails the step (it did
-          # on the v0.10.0 publish, after every verification had passed).
-          sbom=$(docker buildx imagetools inspect "$REF" --format '{{ json .SBOM }}')
-          provenance=$(docker buildx imagetools inspect "$REF" --format '{{ json .Provenance }}')
-          test -n "$sbom" && test "$sbom" != "null" && test -n "$provenance" && test "$provenance" != "null"
-          echo "${sbom:0:300}"
-          echo "${provenance:0:300}"
-          echo "Signature, SBOM attestation, BuildKit SBOM and provenance verified for $REF" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Verified signatures, SPDX attestations, BuildKit SBOMs and provenance"
+            echo
+            printf -- '- `%s`\n' "${refs[@]}"
+            echo
+            echo "Tags: $(printf '%s' "$TAGS" | sed 's/.*://' | tr '\n' ' ')"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
