@@ -302,7 +302,7 @@ You can run the same test against your own previous version. It needs only Docke
 ```bash
 git clone https://github.com/idenplane/idenplane.git && cd idenplane
 git checkout v0.10.0                                    # the version you are moving to
-PREV_IMAGE=islamawad/idenplane:0.9.1 IDENPLANE_IMAGE=islamawad/idenplane:0.10.0 IDENPLANE_IMAGE_IS_EXTERNAL=1   bash scripts/ci/upgrade-test.sh
+PREV_IMAGE=idenplane/idenplane:0.9.1 IDENPLANE_IMAGE=idenplane/idenplane:0.10.0 IDENPLANE_IMAGE_IS_EXTERNAL=1   bash scripts/ci/upgrade-test.sh
 ```
 
 Leave out `IDENPLANE_IMAGE` to build the image from the checkout instead. `PREV_IMAGE` defaults to the release before the checked-out commit. The script prints a PASS or FAIL line for each check. It uses throwaway containers on a private Docker network, and publishes no ports.

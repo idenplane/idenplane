@@ -15,7 +15,7 @@ Idenplane provides production-ready Docker Compose configurations for easy deplo
 
 ## Quick Start
 
-The fastest way to deploy Idenplane with Docker Compose:
+The fastest way to deploy Idenplane with Docker Compose. Compose pulls `idenplane/idenplane:latest` by default. `islamawad/idenplane` is the previous name: it gets the same images (same digests) until the last release before 2.0.0, then stops updating.
 
 ```bash
 # Download the compose file and the helper that writes .env
@@ -47,7 +47,7 @@ The compose file refuses to start unless `.env` (or the environment) sets these:
 | `WEBHOOK_SECRET_KEY` | `openssl rand -hex 32` |
 | `WEBHOOK_ENCRYPTION_SALT` | `openssl rand -hex 16` |
 
-`node scripts/setup-env.cjs` writes all five. Also set `BASE_URL` to your public `https://` origin. Optional: `ADMIN_USER` (default `admin`), `THROTTLE_TTL`, `THROTTLE_LIMIT`, and `IDENPLANE_IMAGE` to pin a release image such as `islamawad/idenplane:0.10.1`.
+`node scripts/setup-env.cjs` writes all five. Also set `BASE_URL` to your public `https://` origin. Optional: `ADMIN_USER` (default `admin`), `THROTTLE_TTL`, `THROTTLE_LIMIT`, and `IDENPLANE_IMAGE` to pin a release image such as `idenplane/idenplane:0.10.1`.
 
 :::warning
 Keep `.env` private and back it up. Changing `WEBHOOK_SECRET_KEY` or `WEBHOOK_ENCRYPTION_SALT` later makes stored secrets unreadable.
@@ -87,7 +87,7 @@ services:
       retries: 5
 
   app:
-    image: ${IDENPLANE_IMAGE:-islamawad/idenplane:latest}
+    image: ${IDENPLANE_IMAGE:-idenplane/idenplane:latest}
     ports:
       - "127.0.0.1:3000:3000"
     environment:

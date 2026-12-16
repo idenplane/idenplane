@@ -6,10 +6,12 @@ description: Check that an Idenplane Docker image was built by the project's own
 
 # Verifying Releases
 
-Every Idenplane image on Docker Hub (`islamawad/idenplane`) is built and pushed by one GitHub Actions workflow, [`docker-publish.yml`](https://github.com/idenplane/idenplane/blob/main/.github/workflows/docker-publish.yml). Nothing else holds the push credentials. The workflow also signs and attests each image, so you can check both of these yourself:
+The [`docker-publish.yml` workflow](https://github.com/idenplane/idenplane/blob/main/.github/workflows/docker-publish.yml) builds, signs and attests the Docker Hub image `idenplane/idenplane`. You can verify who built the image and what it contains.
 
 - **who built it:** a keyless [cosign](https://docs.sigstore.dev/) signature. The signing certificate names the workflow file and the git tag it ran for, and the signature is recorded in the public Rekor transparency log.
 - **what is inside:** an SPDX SBOM, attached as a signed attestation. BuildKit also attaches its own SBOM and SLSA provenance (`mode=max`) to every platform image.
+
+`islamawad/idenplane` is the previous name. It gets the same images (same digests) until the last release before 2.0.0, then stops updating. The commands below work for both names. Set `IMAGE` to the one you use.
 
 The examples use version `0.10.0`. Replace it with the version you run.
 
@@ -27,7 +29,7 @@ A tag can be moved and a digest can't. Verify the digest, then deploy that same 
 
 ```bash
 VERSION=0.10.0
-IMAGE=islamawad/idenplane
+IMAGE=idenplane/idenplane
 DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
 echo "$IMAGE@$DIGEST"
 ```

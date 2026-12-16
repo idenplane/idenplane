@@ -29,7 +29,7 @@ services:
       retries: 5
 
   app:
-    image: ${IDENPLANE_IMAGE:-islamawad/idenplane:latest}
+    image: ${IDENPLANE_IMAGE:-idenplane/idenplane:latest}
     ports:
       - "127.0.0.1:3000:3000"
     environment:

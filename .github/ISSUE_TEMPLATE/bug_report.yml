@@ -44,7 +44,7 @@ body:
     id: version
     attributes:
       label: Idenplane version
-      description: Output of `docker inspect islamawad/idenplane:latest | grep Version` or commit SHA if built from source.
+      description: Output of `docker inspect idenplane/idenplane:latest | grep Version` or commit SHA if built from source.
       placeholder: "v1.2.3 or commit af335fb"
     validations:
       required: true

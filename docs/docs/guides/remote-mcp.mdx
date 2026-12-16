@@ -78,7 +78,7 @@ Run the server as usual. Put the MCP process settings in a separate private file
 ```bash
 docker run -d --name mcp --network idenplane --env-file /etc/idenplane/mcp.env \
   --health-cmd='wget -q -O /dev/null http://127.0.0.1:8080/healthz' \
-  islamawad/idenplane mcp
+  idenplane/idenplane mcp
 ```
 
 **Idenplane server**
