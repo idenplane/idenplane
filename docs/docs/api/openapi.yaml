@@ -16759,10 +16759,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Function'
+              $ref: '#/components/schemas/CreateScimTokenDto'
       responses:
         '201':
           description: Token created (plain token shown once)
+        '400':
+          description: Invalid SCIM token settings
         '409':
           description: Token name already exists
       security:
@@ -23229,9 +23231,23 @@ components:
     AuthentikImportDto:
       type: object
       properties: {}
-    Function:
+    CreateScimTokenDto:
       type: object
-      properties: {}
+      properties:
+        name:
+          type: string
+          example: Directory sync
+        description:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          example: '2027-01-01T00:00:00.000Z'
+      required:
+        - name
     CreateScimAttributeMappingDto:
       type: object
       properties:

@@ -29,7 +29,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ScimTokensService } from './scim-tokens.service.js';
 import {
   CreateScimAttributeMappingDto,
-  type CreateScimTokenDto,
+  CreateScimTokenDto,
 } from './dto/scim.dto.js';
 import {
   parseMappingTarget,
@@ -67,6 +67,7 @@ export class ScimProvisioningController {
     status: 201,
     description: 'Token created (plain token shown once)',
   })
+  @ApiResponse({ status: 400, description: 'Invalid SCIM token settings' })
   @ApiResponse({ status: 409, description: 'Token name already exists' })
   async createToken(
     @CurrentRealm() realm: Realm,

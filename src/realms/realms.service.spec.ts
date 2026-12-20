@@ -95,6 +95,39 @@ describe('RealmsService', () => {
   });
 
   describe('create', () => {
+    it('persists event retention and a zero deletion grace period', async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);
+      prisma.realm.create.mockResolvedValue(mockRealm);
+      const settings = {
+        loginEventRetentionDays: 17,
+        adminEventRetentionDays: 37,
+        deletionGracePeriodDays: 0,
+      };
+
+      await service.create({ name: 'test-realm', ...settings });
+
+      expect(prisma.realm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining(settings),
+      });
+    });
+
+    it('honours explicitly disabled SCIM provisioning options', async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);
+      prisma.realm.create.mockResolvedValue(mockRealm);
+      const settings = {
+        scimUserAutocreate: false,
+        scimGroupSyncEnabled: false,
+      };
+
+      await service.create({ name: 'test-realm', ...settings });
+
+      expect(prisma.realm.create).toHaveBeenCalledWith({
+        data: expect.objectContaining(settings),
+      });
+    });
+
     it('gives a realm created with ES256 as its default a key of it besides RS256', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);
       jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);

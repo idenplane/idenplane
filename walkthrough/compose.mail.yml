@@ -1,4 +1,10 @@
 services:
+  app:
+    # A single worker seeds and removes a realm per page and reloads the
+    # console after each edit. Keep the larger budgets on this stack only.
+    environment:
+      ADMIN_API_KEY_RL_PER_MINUTE: "600"
+      THROTTLE_LIMIT: "1000"
   mail:
     # Same pinned runtime as the server Dockerfile.
     image: node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { expect, type APIRequestContext, type Page, type Response } from '@playwright/test';
+import { expect, type APIRequestContext, type BrowserContext, type Page, type Response } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 
 export const themes = ['idenplane', 'midnight'] as const;
@@ -21,6 +21,7 @@ export interface Install {
   realms: Record<Theme, { name: string; confidential: Client; publicClient: Client; mfaClient: Client }>;
   adminTotp: string;
   adminCode: string;
+  adminCookie: Awaited<ReturnType<BrowserContext['cookies']>>[number];
 }
 export function install(): Install {
   if (!process.env.WALKTHROUGH_SETUP) throw new Error('The fresh install setup did not finish');
@@ -57,7 +58,7 @@ export async function admin<T>(
 
 export async function consoleMutation(
   page: Page,
-  method: 'POST' | 'PUT',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   click: () => Promise<void>,
 ) {

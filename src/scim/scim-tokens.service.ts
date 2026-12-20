@@ -12,13 +12,7 @@ import {
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsService } from '../events/events.service.js';
-
-export interface CreateScimTokenDto {
-  name: string;
-  description?: string;
-  scopes?: string[];
-  expiresAt?: Date;
-}
+import type { CreateScimTokenDto } from './dto/scim.dto.js';
 
 export interface ScimTokenResponse {
   id: string;
@@ -75,7 +69,7 @@ export class ScimTokensService {
           'urn:scim:schemas:core:1.0:Users',
           'urn:scim:schemas:core:1.0:Groups',
         ],
-        expiresAt: dto.expiresAt,
+        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
         tokenHash,
         enabled: true,
       },

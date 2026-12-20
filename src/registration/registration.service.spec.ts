@@ -654,7 +654,8 @@ describe('RegistrationService', () => {
   // ─── getPendingRegistrations ──────────────────────────────────────────
 
   describe('getPendingRegistrations()', () => {
-    it('lists disabled users of the realm with their custom attributes', async () => {
+    it('excludes old accounts, sessions and prior sign-ins from the page and total', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ id: 'signed-in-before-disable' }]);
       prisma.user.findMany.mockResolvedValue([
         { id: 'u1', username: 'a', createdAt: CREATED_AT },
         { id: 'u2', username: 'b', createdAt: CREATED_AT },
@@ -674,9 +675,25 @@ describe('RegistrationService', () => {
 
       const result = await service.getPendingRegistrations(makeRealm(), 10, 5);
 
+      const since = new Date('2026-01-30T12:00:00.000Z');
+      expect(prisma.$queryRaw).toHaveBeenCalledWith(
+        expect.any(Array),
+        'realm-1',
+        since,
+        'LOGIN',
+      );
+      const where = {
+        realmId: 'realm-1',
+        enabled: false,
+        createdAt: { gte: since },
+        sessions: { none: {} },
+        loginSessions: { none: {} },
+        proxySessions: { none: {} },
+        id: { notIn: ['signed-in-before-disable'] },
+      };
       expect(prisma.user.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { realmId: 'realm-1', enabled: false },
+          where,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: 10,
           take: 5,
@@ -686,9 +703,7 @@ describe('RegistrationService', () => {
       expect(
         prisma.user.findMany.mock.calls[0][0].select.passwordHash,
       ).toBeUndefined();
-      expect(prisma.user.count).toHaveBeenCalledWith({
-        where: { realmId: 'realm-1', enabled: false },
-      });
+      expect(prisma.user.count).toHaveBeenCalledWith({ where });
       expect(result.total).toBe(7);
       expect(result.users).toEqual([
         {
