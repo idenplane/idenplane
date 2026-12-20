@@ -208,7 +208,7 @@ npm test
 
 Use a disposable Idenplane server. The suite runs the built CLI with a temporary home directory, creates unique realms and removes them even after failures. It skips if `/health` is unreachable or unhealthy. The ordinary `npm test` command runs only the unit tests.
 
-To match CI, use Node.js 24 and a test server started with `NODE_ENV=test`, `ADMIN_API_KEY=dev-admin-key`, `ADMIN_API_KEY_RL_PER_MINUTE=300`, `ADMIN_USER=admin`, `ADMIN_PASSWORD=e2e-test-admin-password` and `ADMIN_MFA_REQUIRED=false`. From the repository root, build the local HTTP dependency first and run the suite with the same credentials.
+To match CI, use Node.js 24 and a test server started with `NODE_ENV=test`, `ADMIN_API_KEY=dev-admin-key`, `ADMIN_API_KEY_RL_PER_MINUTE=300`, the admin user and password from the `sdk-integration` job in `.github/workflows/ci.yml`, and `ADMIN_MFA_REQUIRED=false`. From the repository root, build the local HTTP dependency first and run the suite with the same credentials.
 
 ```bash
 (cd packages/idenplane-http-internal && npm ci && npm run build)
@@ -217,7 +217,7 @@ npm ci
 npm run build
 IDENPLANE_URL=http://localhost:3000 \
 IDENPLANE_ADMIN_TOKEN=dev-admin-key \
-ADMIN_USER=admin ADMIN_PASSWORD=e2e-test-admin-password \
+ADMIN_USER="$ADMIN_USER" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
 npm run test:integration
 ```
 
