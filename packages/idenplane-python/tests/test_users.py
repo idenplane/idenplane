@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 import responses
 from responses import matchers
 
-from idenplane import Client, Config, IdenplaneError, ListUsersOptions
+from idenplane import Client, Config, IdenplaneError, ListUsersOptions, UserAttribute
 from idenplane.exceptions import AuthError, NotFoundError, RateLimitError, ServerError
 
 BASE = "https://auth.example.com"
@@ -112,6 +114,14 @@ class TestCreate:
     def test_missing_username_raises(self) -> None:
         with _client() as client, pytest.raises(ValueError, match="username"):
             client.users.create({})  # type: ignore[typeddict-item]
+
+    @responses.activate
+    def test_rejects_inline_attributes_before_post(self) -> None:
+        with _client() as client, pytest.raises(ValueError, match="set_attributes"):
+            client.users.create(
+                {"username": "alice", "attributes": {"team": ["Support"]}}  # type: ignore[typeddict-unknown-key]
+            )
+        assert len(responses.calls) == 0
 
     @responses.activate
     def test_no_id_anywhere_raises_loudly(self) -> None:
@@ -412,6 +422,12 @@ class TestList:
 
 class TestUpdate:
     @responses.activate
+    def test_rejects_even_empty_inline_attributes_before_put(self) -> None:
+        with _client() as client, pytest.raises(ValueError, match="set_attributes"):
+            client.users.update("u-1", {"attributes": {}})  # type: ignore[typeddict-unknown-key]
+        assert len(responses.calls) == 0
+
+    @responses.activate
     def test_happy_path_returns_updated_user(self) -> None:
         responses.add(responses.PUT, f"{USERS_URL}/u-1", status=204)
         responses.add(
@@ -444,6 +460,91 @@ class TestUpdate:
         responses.add(responses.PUT, f"{USERS_URL}/missing", status=404)
         with _client() as client, pytest.raises(NotFoundError):
             client.users.update("missing", {"enabled": False})
+
+
+class TestUserAttributes:
+    url = f"{USERS_URL}/u-1/attributes"
+    team: ClassVar[UserAttribute] = {
+        "attributeId": "attr-1",
+        "name": "team",
+        "displayName": "Team",
+        "type": "text",
+        "value": "Support",
+    }
+
+    @responses.activate
+    def test_get_encodes_user_id_and_returns_metadata(self) -> None:
+        responses.add(
+            responses.GET,
+            f"{USERS_URL}/foo%2Fbar/attributes",
+            json=[self.team],
+            match=[matchers.header_matcher({"Authorization": "Bearer admin-tok"})],
+        )
+        with _client() as client:
+            assert client.users.get_attributes("foo/bar") == [self.team]
+
+    @responses.activate
+    def test_get_when_no_values_have_been_set(self) -> None:
+        responses.add(responses.GET, self.url, json=[])
+        with _client() as client:
+            assert client.users.get_attributes("u-1") == []
+
+    @responses.activate
+    def test_set_sends_string_values_and_returns_the_full_put_response(self) -> None:
+        level: UserAttribute = {
+            "attributeId": "attr-2",
+            "name": "level",
+            "displayName": "Job level",
+            "type": "number",
+            "value": "7",
+        }
+        responses.add(
+            responses.PUT,
+            self.url,
+            json=[self.team, level],
+            match=[
+                matchers.json_params_matcher({"attributes": {"level": "7"}}),
+                matchers.header_matcher({"Authorization": "Bearer admin-tok"}),
+            ],
+        )
+        with _client() as client:
+            assert client.users.set_attributes("u-1", {"level": "7"}) == [self.team, level]
+        assert len(responses.calls) == 1
+
+    @responses.activate
+    def test_set_rejects_list_values_before_put(self) -> None:
+        with _client() as client, pytest.raises(TypeError, match="string values"):
+            client.users.set_attributes("u-1", {"team": ["Support"]})  # type: ignore[dict-item]
+        assert len(responses.calls) == 0
+
+    def test_empty_user_id_raises(self) -> None:
+        with _client() as client:
+            with pytest.raises(ValueError, match="user_id"):
+                client.users.get_attributes("")
+            with pytest.raises(ValueError, match="user_id"):
+                client.users.set_attributes("", {"team": "Support"})
+
+    @responses.activate
+    def test_get_unknown_user(self) -> None:
+        responses.add(responses.GET, self.url, status=404, json={"message": "User not found"})
+        with _client() as client, pytest.raises(NotFoundError, match="User not found"):
+            client.users.get_attributes("u-1")
+
+    @responses.activate
+    def test_set_unknown_attribute_preserves_server_error(self) -> None:
+        detail = "Unknown attribute 'team' for this realm"
+        responses.add(responses.PUT, self.url, status=400, json={"message": detail})
+        with _client() as client, pytest.raises(IdenplaneError, match=detail) as exc_info:
+            client.users.set_attributes("u-1", {"team": "Support"})
+        assert exc_info.value.status_code == 400
+
+    @pytest.mark.parametrize("body", ["invalid JSON", '{"team":"Support"}', '[{"name":"team"}]'])
+    @responses.activate
+    def test_malformed_response_raises(self, body: str) -> None:
+        responses.add(responses.GET, self.url, body=body)
+        with _client() as client, pytest.raises(IdenplaneError, match="user attributes") as exc_info:
+            client.users.get_attributes("u-1")
+        assert exc_info.value.body == body
 
 
 class TestDelete:

@@ -243,6 +243,8 @@ jobs:
       PORT: '3000'
       IDENPLANE_URL: http://localhost:3000
       IDENPLANE_ADMIN_TOKEN: dev-admin-key
+      # The suites share one IP and each creates and removes its own test data.
+      ADMIN_API_KEY_RL_PER_MINUTE: '300'
       IDENPLANE_ADMIN_USER: admin
       IDENPLANE_ADMIN_PASSWORD: e2e-test-admin-password
       ADMIN_USER: admin
@@ -325,6 +327,19 @@ jobs:
           # died during the earlier suites must fail CI instead.
           curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
           ./mvnw -B -pl idenplane-java-core -am -Plive test
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: idenplane-python live suite
+        working-directory: packages/idenplane-python
+        run: |
+          python -m pip install --require-hashes -r requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e .
+          # A backend that died during the earlier suites must fail CI.
+          curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
+          python -m pytest -m live
 
   admin-ui-e2e:
     # The existing "E2E Tests" job drives the NestJS app in-process via

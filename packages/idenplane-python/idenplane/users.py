@@ -31,6 +31,8 @@ class User(TypedDict, total=False):
     ``createdAt`` and ``updatedAt`` are ISO 8601 timestamp strings (e.g.
     ``"2026-05-22T08:30:00.000Z"``) because Prisma serializes ``DateTime``
     columns to ISO strings on the wire.
+
+    Fetch custom attributes separately with :meth:`UserService.get_attributes`.
     """
 
     id: str
@@ -42,12 +44,21 @@ class User(TypedDict, total=False):
     emailVerified: bool
     createdAt: str
     updatedAt: str
-    attributes: dict[str, list[str]]
     groups: list[str]
 
 
+class UserAttribute(TypedDict):
+    """A stored user attribute and its realm definition metadata."""
+
+    attributeId: str
+    name: str
+    displayName: str
+    type: str
+    value: str
+
+
 class CreateUserRequest(TypedDict, total=False):
-    """Payload for creating a user via the admin API."""
+    """Create a user, then use :meth:`UserService.set_attributes` for custom attributes."""
 
     username: str
     email: NotRequired[str]
@@ -55,18 +66,16 @@ class CreateUserRequest(TypedDict, total=False):
     lastName: NotRequired[str]
     enabled: NotRequired[bool]
     emailVerified: NotRequired[bool]
-    attributes: NotRequired[dict[str, list[str]]]
 
 
 class UpdateUserRequest(TypedDict, total=False):
-    """Partial-update payload. All fields are optional."""
+    """Partial update. Use :meth:`UserService.set_attributes` for custom attributes."""
 
     email: NotRequired[str]
     firstName: NotRequired[str]
     lastName: NotRequired[str]
     enabled: NotRequired[bool]
     emailVerified: NotRequired[bool]
-    attributes: NotRequired[dict[str, list[str]]]
 
 
 @dataclass
@@ -185,6 +194,37 @@ class UserService:
             return None
         return data  # type: ignore[return-value]
 
+    @staticmethod
+    def _user_payload(req: CreateUserRequest | UpdateUserRequest) -> dict[str, Any]:
+        if "attributes" in req:
+            raise ValueError(
+                "The 'attributes' field is unsupported in create() and update(). "
+                "Use set_attributes(user_id, attributes) with string values."
+            )
+        return dict(req)
+
+    @staticmethod
+    def _parse_attributes(resp: requests.Response) -> list[UserAttribute]:
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise IdenplaneError(
+                "user attributes: response was not valid JSON",
+                status_code=resp.status_code,
+                body=resp.text,
+            ) from exc
+        if not isinstance(data, list) or not all(
+            isinstance(item, dict)
+            and all(isinstance(item.get(key), str) for key in UserAttribute.__required_keys__)
+            for item in data
+        ):
+            raise IdenplaneError(
+                "user attributes: expected a list of user attribute records",
+                status_code=resp.status_code,
+                body=resp.text,
+            )
+        return data
+
     # --------------------------------------------------------------- public
 
     def create(self, req: CreateUserRequest) -> User:
@@ -196,13 +236,16 @@ class UserService:
         a full user representation (with an ``id``), it is returned as-is.
 
         Raises:
+            ValueError: If the request includes ``attributes``. Call
+                :meth:`set_attributes` with the new user's ID after creation.
             IdenplaneError: When neither the body nor the ``Location`` header
                 yields a user ID. (We never silently return partial data.)
         """
+        payload = self._user_payload(req)
         if not req.get("username"):
             raise ValueError("CreateUserRequest.username is required")
 
-        resp = self._do_request("POST", self._users_url(), json=dict(req))
+        resp = self._do_request("POST", self._users_url(), json=payload)
 
         body = self._parse_user_body(resp)
         location_id = self._extract_id_from_location(resp.headers.get("Location", ""))
@@ -233,6 +276,32 @@ class UserService:
                 body=resp.text,
             )
         return body
+
+    def get_attributes(self, user_id: str) -> list[UserAttribute]:
+        """Return the user's stored custom attributes in the realm's display order."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        resp = self._do_request("GET", f"{self._user_url(user_id)}/attributes")
+        return self._parse_attributes(resp)
+
+    def set_attributes(self, user_id: str, attributes: dict[str, str]) -> list[UserAttribute]:
+        """Set string values by name and return all stored attributes for the user.
+
+        The realm must already define each name. Omitted attributes keep
+        their values. The server rejects unknown names and invalid values
+        with HTTP 400.
+        """
+        if not user_id:
+            raise ValueError("user_id is required")
+        if not isinstance(attributes, dict) or any(
+            not isinstance(name, str) or not isinstance(value, str)
+            for name, value in attributes.items()
+        ):
+            raise TypeError("attributes must be a dictionary of string names and string values")
+        resp = self._do_request(
+            "PUT", f"{self._user_url(user_id)}/attributes", json={"attributes": attributes}
+        )
+        return self._parse_attributes(resp)
 
     def list(self, opts: ListUsersOptions | None = None) -> ListUsersResult:
         """List users with optional filters/pagination.
@@ -271,13 +340,14 @@ class UserService:
     def update(self, user_id: str, req: UpdateUserRequest) -> User:
         """Apply a partial update to ``user_id``.
 
-        The admin API returns 204 No Content for updates; we follow up with
-        a ``GET`` so the caller has the post-update record. Raises
-        :class:`NotFoundError` for unknown IDs.
+        Fetches the updated record with a follow-up ``GET``. Raises
+        :class:`NotFoundError` for unknown IDs and :class:`ValueError` for
+        inline ``attributes``. Use :meth:`set_attributes` for custom attributes.
         """
+        payload = self._user_payload(req)
         if not user_id:
             raise ValueError("user_id is required")
-        self._do_request("PUT", self._user_url(user_id), json=dict(req))
+        self._do_request("PUT", self._user_url(user_id), json=payload)
         return self.get(user_id)
 
     def delete(self, user_id: str) -> None:

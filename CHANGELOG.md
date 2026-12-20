@@ -15,6 +15,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- The Python SDK sent inline user attributes in create and update requests, which the server rejects. Use `client.users.set_attributes()` and `client.users.get_attributes()` to write and read custom attributes.
 - Java SDK (`idenplane-java-core` 1.3.1): `exchangeAuthorizationCode` and `refreshToken` no longer fail on every real token response. The server sends `session_state`, which `TokenResponse` rejected as an unknown field; unknown fields are now ignored, like in the other models.
 
 ## [1.3.0] - 2026-12-15
