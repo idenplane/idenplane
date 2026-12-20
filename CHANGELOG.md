@@ -16,6 +16,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.
+- The JavaScript SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce during sign-in and silent refresh.
 - The Python SDK sent inline user attributes in create and update requests, which the server rejects. Use `client.users.set_attributes()` and `client.users.get_attributes()` to write and read custom attributes.
 - Creating a realm now preserves the requested login and admin event retention periods and the account deletion grace period.
 - Creating a realm now respects explicitly disabled SCIM user creation and group synchronization.

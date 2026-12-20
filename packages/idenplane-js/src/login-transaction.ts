@@ -1,7 +1,14 @@
 import type { TokenStorage } from './storage.js';
+import { decodeJwtPayload } from './token.js';
 
 interface ClientIdentity { url: string; realm: string; clientId: string; redirectUri: string }
-interface Transaction { state: string; verifier: string; createdAt: number }
+interface Transaction {
+  state: string;
+  verifier: string;
+  // Older transactions have no nonce and cannot authorize an ID token.
+  nonce?: string;
+  createdAt: number;
+}
 const MAX_AGE_MS = 10 * 60 * 1000;
 
 function transactionKey(config: ClientIdentity): string {
@@ -14,8 +21,14 @@ function browserStore(): Storage | undefined {
   return typeof window === 'undefined' ? undefined : window.sessionStorage;
 }
 
-export function saveLoginTransaction(config: ClientIdentity, fallback: TokenStorage, state: string, verifier: string): void {
-  const value = JSON.stringify({ state, verifier, createdAt: Date.now() });
+export function saveLoginTransaction(
+  config: ClientIdentity,
+  fallback: TokenStorage,
+  state: string,
+  verifier: string,
+  nonce: string,
+): void {
+  const value = JSON.stringify({ state, verifier, nonce, createdAt: Date.now() });
   const store = browserStore();
   if (store) store.setItem(transactionKey(config), value);
   else fallback.set(transactionKey(config), value);
@@ -28,7 +41,9 @@ export function readLoginTransaction(config: ClientIdentity, fallback: TokenStor
     // Preserve explicit non-browser callback integrations using TokenStorage.
     if (!store) {
       const state = fallback.get('auth_state'), verifier = fallback.get('pkce_verifier');
-      if (state && verifier) return { state, verifier, createdAt: Date.now() };
+      if (state && verifier) {
+        return { state, verifier, nonce: fallback.get('auth_nonce') ?? undefined, createdAt: Date.now() };
+      }
     }
     return null;
   }
@@ -46,4 +61,13 @@ export function clearLoginTransaction(config: ClientIdentity, fallback: TokenSto
   else fallback.remove(transactionKey(config));
   fallback.remove('pkce_verifier');
   fallback.remove('auth_state');
+  fallback.remove('auth_nonce');
+}
+
+/** Bind any ID token returned by a code exchange to the request that started it. */
+export function assertIdTokenNonce(idToken: string | undefined, expected: string | undefined): void {
+  if (idToken === undefined) return;
+  if (typeof expected !== 'string' || !expected || decodeJwtPayload(idToken)?.['nonce'] !== expected) {
+    throw new Error('ID token nonce mismatch');
+  }
 }

@@ -78,6 +78,7 @@ describe('login() with pushed authorization requests (RFC 9126)', () => {
     const pushed = new URLSearchParams(init.body as string);
     expect(pushed.get('client_id')).toBe('browser');
     expect(pushed.get('code_challenge_method')).toBe('S256');
+    expect(pushed.get('nonce')).toBeTruthy();
     expect(pushed.get('login_hint')).toBe('alice');
 
     const url = new URL(location.href);

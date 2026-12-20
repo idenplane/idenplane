@@ -446,6 +446,24 @@ describe('IdenplaneClient', () => {
 
   // ── handleCallback() ──────────────────────────────────────────
 
+  function mockCodeExchange(client: IdenplaneClient) {
+    const nonce = 'valid-nonce';
+    client['storage'].set('auth_state', 'valid-state');
+    client['storage'].set('pkce_verifier', 'valid-verifier');
+    client['storage'].set('auth_nonce', nonce);
+    const tokens = makeTokenResponse({ id_token: makeJwt({ sub: 'user-123', nonce }) });
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('.well-known')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(oidcDiscovery) });
+      }
+      if (url.includes('/token')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(tokens) });
+      }
+      return Promise.resolve({ ok: false });
+    });
+    return tokens;
+  }
+
   describe('handleCallback()', () => {
     it('returns false when no code in URL', async () => {
       const client = new IdenplaneClient(BASE_CONFIG);
@@ -487,49 +505,23 @@ describe('IdenplaneClient', () => {
 
     it('exchanges code for tokens successfully', async () => {
       const client = new IdenplaneClient(BASE_CONFIG);
-      const tokens = makeTokenResponse();
+      const tokens = mockCodeExchange(client);
       const loginHandler = vi.fn();
       client.on('login', loginHandler);
-
-      // Set up required state
-      (client as any).storage.set('auth_state', 'valid-state');
-      (client as any).storage.set('pkce_verifier', 'valid-verifier');
-
-      fetchMock.mockImplementation((url: string) => {
-        if (url.includes('.well-known')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(oidcDiscovery) });
-        }
-        if (url.includes('/token')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(tokens) });
-        }
-        return Promise.resolve({ ok: false });
-      });
 
       const result = await client.handleCallback(
         'http://localhost:5173/callback?code=valid-code&state=valid-state',
       );
 
       expect(result).toBe(true);
+      expect(client['storage'].get('auth_nonce')).toBeNull();
       expect(loginHandler).toHaveBeenCalledWith(tokens);
       expect(client.isAuthenticated()).toBe(true);
     });
 
     it('deduplicates concurrent callback calls', async () => {
       const client = new IdenplaneClient(BASE_CONFIG);
-      const tokens = makeTokenResponse();
-
-      (client as any).storage.set('auth_state', 'valid-state');
-      (client as any).storage.set('pkce_verifier', 'valid-verifier');
-
-      fetchMock.mockImplementation((url: string) => {
-        if (url.includes('.well-known')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(oidcDiscovery) });
-        }
-        if (url.includes('/token')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(tokens) });
-        }
-        return Promise.resolve({ ok: false });
-      });
+      mockCodeExchange(client);
 
       const url = 'http://localhost:5173/callback?code=valid-code&state=valid-state';
       const [r1, r2] = await Promise.all([
@@ -844,20 +836,7 @@ describe('IdenplaneClient', () => {
       const client = new IdenplaneClient(BASE_CONFIG);
       const legacyHandler = vi.fn();
       client.on('authenticated', legacyHandler);
-      const tokens = makeTokenResponse();
-
-      (client as any).storage.set('auth_state', 'valid-state');
-      (client as any).storage.set('pkce_verifier', 'valid-verifier');
-
-      fetchMock.mockImplementation((url: string) => {
-        if (url.includes('.well-known')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(oidcDiscovery) });
-        }
-        if (url.includes('/token')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve(tokens) });
-        }
-        return Promise.resolve({ ok: false });
-      });
+      const tokens = mockCodeExchange(client);
 
       await client.handleCallback('http://localhost:5173/callback?code=abc&state=valid-state');
       expect(legacyHandler).toHaveBeenCalledWith(tokens);

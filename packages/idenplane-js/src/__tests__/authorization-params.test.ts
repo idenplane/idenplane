@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IdenplaneClient } from '../client.js';
-import { applyAuthorizationParams, PROTECTED_AUTHORIZATION_PARAMS } from '../authorization-params.js';
+import { applyAuthorizationParams } from '../authorization-params.js';
 import { performSilentRefresh } from '../silent-refresh.js';
 import type { IdenplaneConfig } from '../types.js';
 
@@ -48,11 +48,29 @@ afterEach(() => {
 });
 
 describe('login() authorization parameters', () => {
+  const fixedParams = [
+    'client_id', 'code_challenge', 'code_challenge_method', 'nonce',
+    'redirect_uri', 'response_type', 'scope', 'state',
+  ];
+
   it('sends only the fixed parameters by default', async () => {
     const url = await loginUrl(config);
-    expect([...url.searchParams.keys()].sort()).toEqual(
-      ['client_id', 'code_challenge', 'code_challenge_method', 'redirect_uri', 'response_type', 'scope', 'state'].sort(),
-    );
+    expect([...url.searchParams.keys()].sort()).toEqual(fixedParams);
+  });
+
+  it('generates an independent nonce for every login even when the caller reuses state', async () => {
+    const { location } = setup();
+    const client = new IdenplaneClient(config);
+    const state = 'app-state';
+    await client.login({ state });
+    const first = new URL(location.href).searchParams.get('nonce');
+    expect(first).toBeTruthy();
+    expect(first).not.toBe(state);
+
+    await client.login({ state });
+    const second = new URL(location.href).searchParams.get('nonce');
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
   });
 
   it('adds ui_locales, login_hint, prompt, acr_values and kc_idp_hint', async () => {
@@ -105,7 +123,7 @@ describe('login() authorization parameters', () => {
     expect(url.searchParams.get('ui_locales')).toBe('ar');
   });
 
-  it.each(PROTECTED_AUTHORIZATION_PARAMS)('refuses extraParams.%s without navigating', async (key) => {
+  it.each(fixedParams)('refuses extraParams.%s without navigating', async (key) => {
     const { location, values } = setup();
     await expect(new IdenplaneClient(config).login({ extraParams: { [key]: 'attacker' } })).rejects.toThrow(
       `extraParams cannot set "${key}"`,
