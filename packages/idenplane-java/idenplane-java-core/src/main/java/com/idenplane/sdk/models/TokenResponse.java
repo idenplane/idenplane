@@ -1,11 +1,13 @@
 package com.idenplane.sdk.models;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Raw token response from the token endpoint.
  * Contains OAuth2/OIDC tokens returned by the authorization server.
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class TokenResponse {
 
     @JsonProperty("access_token")

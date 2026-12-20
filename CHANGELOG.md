@@ -13,6 +13,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - The Docker image is now published as `idenplane/idenplane`. The previous name, `islamawad/idenplane`, gets the same images until the last release before 2.0.0, then stops updating. Switch the repository name without changing anything else. The digests are identical.
 
+### Fixed
+
+- Java SDK: `exchangeAuthorizationCode` and `refreshToken` no longer fail on every real token response. The server sends `session_state`, which `TokenResponse` rejected as an unknown field; unknown fields are now ignored, like in the other models.
+
 ## [1.3.0] - 2026-12-15
 
 A minor release: **remote MCP**. Admins can add Idenplane as a connector in claude.ai, ChatGPT or Codex CLI, sign in with their own admin account and approve what the assistant may do. No API key is handed to the assistant.

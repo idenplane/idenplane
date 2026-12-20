@@ -34,6 +34,22 @@ class TokenResponseTest {
     }
 
     @Test
+    void ignoresUnknownJsonProperties() throws Exception {
+        String json = "{\"access_token\":\"at\",\"expires_in\":300,\"id_token\":\"idt\","
+                + "\"refresh_token\":\"rt\",\"scope\":\"openid profile\",\"session_state\":\"session-123\","
+                + "\"token_type\":\"Bearer\",\"refresh_expires_in\":1800}";
+
+        TokenResponse response = new ObjectMapper().readValue(json, TokenResponse.class);
+
+        assertThat(response.getAccessToken()).isEqualTo("at");
+        assertThat(response.getTokenType()).isEqualTo("Bearer");
+        assertThat(response.getExpiresIn()).isEqualTo(300);
+        assertThat(response.getRefreshToken()).isEqualTo("rt");
+        assertThat(response.getIdToken()).isEqualTo("idt");
+        assertThat(response.getScope()).isEqualTo("openid profile");
+    }
+
+    @Test
     void noArgsConstructorAndSettersWork() {
         TokenResponse response = new TokenResponse();
         response.setAccessToken("at2");
