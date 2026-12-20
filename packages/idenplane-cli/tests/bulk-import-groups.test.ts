@@ -57,7 +57,10 @@ async function importUsers(
 
   const output: string[] = [];
   t.mock.method(console, 'log', (line: string) => output.push(line));
-  const write = t.mock.method(process.stdout, 'write', () => true);
+  const write = t.mock.method(process.stdout, 'write', (chunk: string) => {
+    output.push(String(chunk));
+    return true;
+  });
   const program = new Command().exitOverride();
   registerUserCommands(program);
   const previousExitCode = process.exitCode;
@@ -85,7 +88,7 @@ carol,,`;
     `POST ${usersPath}`,
   ]);
   assert.deepEqual(created, [{ username: 'alice', email: 'alice@example.com' }, { username: 'carol' }]);
-  assert.deepEqual(JSON.parse(output[output.length - 1]), {
+  assert.deepEqual(JSON.parse(output.join('\n')), {
     imported: 2,
     failed: 1,
     errors: [{ row: 2, username: 'bob', error: 'Group "Missing" not found.' }],
@@ -118,7 +121,10 @@ test('JSON import accepts a groups array or string and validates the field per r
     `PUT ${usersPath}/carol-id/groups/backend-id`,
     `PUT ${usersPath}/carol-id/groups/on-call-id`,
   ]);
-  assert.match(output.join('\n'), /row 2 \(bob\): Invalid "groups" field/);
+  const result = JSON.parse(output.join('\n'));
+  assert.equal(result.errors[0].row, 2);
+  assert.equal(result.errors[0].username, 'bob');
+  assert.match(result.errors[0].error, /Invalid "groups" field/);
 });
 
 test('a failed membership write is reported and the next group assignment is attempted', async (t) => {
@@ -131,7 +137,7 @@ test('a failed membership write is reported and the next group assignment is att
     `PUT ${usersPath}/alice-id/groups/on-call-id`,
     `POST ${usersPath}`,
   ]);
-  const result = JSON.parse(output[output.length - 1]);
+  const result = JSON.parse(output.join('\n'));
   assert.equal(result.imported, 1);
   assert.equal(result.failed, 1);
   assert.equal(result.errors[0].row, 1);
@@ -149,8 +155,84 @@ test('CSV import without a groups column makes no group requests', async (t) => 
 test('bulk import prints its JSON summary and exits 1 when every row is invalid', async (t) => {
   const { requests, output, exitCode } = await importUsers(t, 'users.json', '[{}]', ['--json']);
   assert.deepEqual(requests, []);
-  assert.deepEqual(JSON.parse(output.at(-1)!), {
+  assert.deepEqual(JSON.parse(output.join('\n')), {
     imported: 0, failed: 1, errors: [{ row: 1, error: 'Missing or empty "username" field' }],
+  });
+  assert.equal(exitCode, 1);
+});
+
+test('CSV import converts all boolean spellings and leaves blank fields unset', async (t) => {
+  const csv = `username,enabled,emailVerified,temporary
+alice, TrUe ,FALSE,1
+bob,false,TRUE,0
+carol,1,0,YeS
+dave,0,1,nO
+eve,yEs,NO,
+frank,No,yes,
+grace, ,,`;
+  const { created, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--json']);
+  assert.deepEqual(created, [
+    { username: 'alice', enabled: true, emailVerified: false, temporary: true },
+    { username: 'bob', enabled: false, emailVerified: true, temporary: false },
+    { username: 'carol', enabled: true, emailVerified: false, temporary: true },
+    { username: 'dave', enabled: false, emailVerified: true, temporary: false },
+    { username: 'eve', enabled: true, emailVerified: false },
+    { username: 'frank', enabled: false, emailVerified: true },
+    { username: 'grace' },
+  ]);
+  assert.deepEqual(JSON.parse(output.join('\n')), { imported: 7, failed: 0, errors: [] });
+  assert.equal(exitCode, undefined);
+});
+
+test('invalid CSV booleans fail only their rows, before any group lookup or write', async (t) => {
+  const csv = `username,enabled,emailVerified,temporary,groups
+alice,maybe,,,On-call
+bob,yes,,,
+carol,,2,,On-call
+dave,,,on,On-call`;
+  const { requests, created, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--json']);
+  assert.deepEqual(requests, [`POST ${usersPath}`]);
+  assert.deepEqual(created, [{ username: 'bob', enabled: true }]);
+  const result = JSON.parse(output.join('\n'));
+  assert.equal(result.imported, 1);
+  assert.equal(result.failed, 3);
+  assert.deepEqual(result.errors.map(({ row, username }: { row: number; username: string }) => [row, username]),
+    [[1, 'alice'], [3, 'carol'], [4, 'dave']]);
+  for (const [i, field] of ['enabled', 'emailVerified', 'temporary'].entries()) {
+    assert.ok(result.errors[i].error.includes(`"${field}"`));
+    assert.match(result.errors[i].error, /true, false, 1, 0, yes, no/);
+  }
+  assert.equal(exitCode, 1);
+});
+
+test('CSV --dry-run --json validates booleans and returns a single report without writes', async (t) => {
+  const csv = 'username,enabled\nalice,0\nbob,sometimes';
+  const { requests, output, exitCode } = await importUsers(t, 'users.csv', csv, ['--dry-run', '--json']);
+  assert.deepEqual(requests, []);
+  const preview = JSON.parse(output.join('\n'));
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.valid, 1);
+  assert.equal(preview.invalid, 1);
+  assert.equal(preview.errors.length, 1);
+  assert.equal(preview.errors[0].row, 2);
+  assert.match(preview.errors[0].error, /Invalid "enabled"/);
+  assert.equal(exitCode, 1);
+});
+
+test('JSON user files preserve boolean values and emit only the import summary', async (t) => {
+  const users = [{ username: 'alice', enabled: false, emailVerified: true, temporary: false }];
+  const { created, output, exitCode } = await importUsers(t, 'users.json', JSON.stringify(users), ['--json']);
+  assert.deepEqual(created, users);
+  assert.deepEqual(JSON.parse(output.join('\n')), { imported: 1, failed: 0, errors: [] });
+  assert.equal(exitCode, undefined);
+});
+
+test('CSV boolean spellings in a JSON file produce a row error', async (t) => {
+  const users = [{ username: 'alice', enabled: 'no' }, { username: 'bob', enabled: false }];
+  const { created, output, exitCode } = await importUsers(t, 'users.json', JSON.stringify(users), ['--json']);
+  assert.deepEqual(created, [users[1]]);
+  assert.deepEqual(JSON.parse(output.join('\n')), {
+    imported: 1, failed: 1, errors: [{ row: 1, username: 'alice', error: 'Invalid "enabled" field. Expected a boolean.' }],
   });
   assert.equal(exitCode, 1);
 });

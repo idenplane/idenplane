@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { readFileSync, writeFileSync } from 'fs';
 import { HttpClient } from '../http.js';
-import { printResult, success } from '../output.js';
+import { printJson, printResult, success } from '../output.js';
 import { confirmDelete } from '../prompt.js';
 import type { RealmResponse } from '../types.js';
 
@@ -101,7 +101,7 @@ export function registerRealmCommands(program: Command): void {
       const data = await client.get(`/admin/realms/${name}/export`, query);
 
       if (opts.json) {
-        console.log(JSON.stringify(data, null, 2));
+        printJson(data);
         return;
       }
 
@@ -121,17 +121,13 @@ export function registerRealmCommands(program: Command): void {
         raw = readFileSync(file, 'utf-8');
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        console.error(`Error: could not read file "${file}": ${msg}`);
-        process.exitCode = 1;
-        return;
+        throw new Error(`Error: could not read file "${file}": ${msg}`);
       }
       let body: unknown;
       try {
         body = JSON.parse(raw);
       } catch {
-        console.error(`Error: "${file}" does not contain valid JSON.`);
-        process.exitCode = 1;
-        return;
+        throw new Error(`Error: "${file}" does not contain valid JSON.`);
       }
       const client = new HttpClient();
       const query: Record<string, string> = {};

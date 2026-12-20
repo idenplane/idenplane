@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { createRequire } from 'module';
+import { printJson, reportError } from './output.js';
 import { registerAuthCommands } from './commands/auth.js';
 import { registerRealmCommands } from './commands/realm.js';
 import { registerUserCommands } from './commands/user.js';
@@ -19,10 +20,22 @@ const { version } = require('../package.json');
 
 const program = new Command();
 
+// Commander can reject a missing argument or option before running preAction.
+// Check the parsed options so a literal "--json" argument is never mistaken for a flag.
+function jsonRequested(command: Command): boolean {
+  return Boolean(command.opts().json) || command.commands.some(jsonRequested);
+}
+
 program
   .name('idenplane')
   .description('CLI for managing an Idenplane IAM server')
-  .version(version);
+  .version(version)
+  .configureOutput({
+    outputError(message, write) {
+      write(message);
+      if (jsonRequested(program)) printJson({ error: message.trim() });
+    },
+  });
 
 registerAuthCommands(program);
 registerRealmCommands(program);
@@ -38,7 +51,4 @@ registerUpgradeStatusCommand(program);
 registerMigrateCommand(program);
 registerPluginsCommand(program);
 
-program.parseAsync(process.argv).catch((err) => {
-  if (err.message) console.error(err.message);
-  process.exitCode = 1;
-});
+program.parseAsync(process.argv).catch((error) => reportError(error, jsonRequested(program)));

@@ -20,7 +20,8 @@ export function registerConfigCommands(program: Command): void {
     .action((opts) => {
       const auth = resolveAuth();
       if (!auth) {
-        console.log(chalk.yellow('No config found. Run `idenplane init` or `idenplane login` first.'));
+        if (opts.json) printResult(null, opts);
+        else console.log(chalk.yellow('No config found. Run `idenplane init` or `idenplane login` first.'));
         return;
       }
       const display: Record<string, unknown> = {

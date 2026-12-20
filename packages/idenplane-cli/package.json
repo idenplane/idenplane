@@ -13,6 +13,7 @@
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test dist/tests/*.test.js",
+    "test:integration": "node --test integration/cli.integration.test.mjs",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
