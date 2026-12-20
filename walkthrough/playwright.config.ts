@@ -7,7 +7,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   timeout: 45_000,
-  globalTimeout: 420_000,
+  globalTimeout: 600_000,
   globalSetup: './setup',
   reporter: process.env.CI ? [['github'], ['line']] : 'list',
   use: {
@@ -20,6 +20,6 @@ export default defineConfig({
   projects: [
     { name: 'idenplane', testMatch: 'hosted.spec.ts' },
     { name: 'midnight', testMatch: 'hosted.spec.ts' },
-    { name: 'install', testMatch: ['admin.spec.ts', 'operations.spec.ts'] },
+    { name: 'install', testMatch: ['admin.spec.ts', 'admin-pages.spec.ts', 'operations.spec.ts'] },
   ],
 });

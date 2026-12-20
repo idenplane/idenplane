@@ -174,6 +174,9 @@ export class RealmsService {
         eventsEnabled: dto.eventsEnabled ?? SECURE.eventsEnabled,
         eventsExpiration: dto.eventsExpiration,
         adminEventsEnabled: dto.adminEventsEnabled ?? SECURE.adminEventsEnabled,
+        loginEventRetentionDays: dto.loginEventRetentionDays,
+        adminEventRetentionDays: dto.adminEventRetentionDays,
+        deletionGracePeriodDays: dto.deletionGracePeriodDays,
         ...signingKeyRotation,
         defaultSigningAlg,
         // Dynamic client registration: off (the column default) until an
@@ -269,6 +272,8 @@ export class RealmsService {
         captchaOnResetPassword: dto.captchaOnResetPassword,
         // SCIM provisioning
         scimEnabled: dto.scimEnabled,
+        scimUserAutocreate: dto.scimUserAutocreate,
+        scimGroupSyncEnabled: dto.scimGroupSyncEnabled,
         // RFC 8705 certificate client authentication
         mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
         mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,

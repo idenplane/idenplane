@@ -109,7 +109,7 @@ export default function ScimConfigPage() {
     onSuccess: (result: ScimTokenCreateResult) => {
       queryClient.invalidateQueries({ queryKey: ['scim-tokens', name] });
       queryClient.invalidateQueries({ queryKey: ['scim-status', name] });
-      setNewPlainToken(result.plainToken);
+      setNewPlainToken(result.token);
       setTokenForm({ name: '', description: '', expiresAt: '', scopes: [] });
       setShowCreateToken(false);
     },
@@ -417,7 +417,6 @@ export default function ScimConfigPage() {
               <thead className="bg-sunken">
                 <tr>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.name')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.prefix')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.enabled')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.expires')}</th>
                   <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
@@ -431,9 +430,6 @@ export default function ScimConfigPage() {
                       {token.revoked && (
                         <span className="ms-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">{t('tokens.revoked')}</span>
                       )}
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4">
-                      <code className="font-mono text-xs text-muted">{token.tokenPrefix}…</code>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${token.enabled ? 'bg-success-soft text-success-fg' : 'bg-sunken text-muted'}`}>

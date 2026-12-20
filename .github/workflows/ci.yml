@@ -460,7 +460,7 @@ jobs:
     name: Fresh-install walkthrough
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       IDENPLANE_IMAGE: idenplane:walkthrough
       COMPOSE_PROJECT_NAME: idenplane-walkthrough

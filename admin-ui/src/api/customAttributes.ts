@@ -11,12 +11,8 @@ export interface CustomAttribute {
   required: boolean;
   showOnRegistration: boolean;
   showOnProfile: boolean;
-  options: string[];
+  options: string[] | null;
   order: number;
-  minLength: number | null;
-  maxLength: number | null;
-  min: number | null;
-  max: number | null;
   createdAt: string;
   updatedAt: string;
 }

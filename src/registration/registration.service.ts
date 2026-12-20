@@ -13,6 +13,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { LoginEventType } from '../events/event-types.js';
 import {
   EMAIL_VERIFICATION_TTL_SECONDS,
   VerificationService,
@@ -38,6 +39,8 @@ import {
   ldapWriteFailed,
   type CreatedLdapEntry,
 } from '../user-federation/ldap-write.service.js';
+
+const PENDING_REGISTRATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface PendingRegistration {
   id: string;
@@ -430,13 +433,30 @@ export class RegistrationService {
     skip = 0,
     take = 20,
   ): Promise<{ users: PendingRegistration[]; total: number }> {
+    const since = new Date(Date.now() - PENDING_REGISTRATION_WINDOW_MS);
+    // Disabling an existing user deletes their sessions. Check for a prior
+    // sign-in too. Login events have no Prisma relation to User, so look up
+    // only recent disabled accounts with a matching event in this realm.
+    const formerUsers = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM users u
+      WHERE u.realm_id = ${realm.id} AND NOT u.enabled AND u.created_at >= ${since}
+        AND EXISTS (
+          SELECT 1 FROM login_events e
+          WHERE e.realm_id = u.realm_id AND e.user_id = u.id
+            AND e.type = ${LoginEventType.LOGIN}
+        )`;
+    const where = {
+      realmId: realm.id,
+      enabled: false,
+      createdAt: { gte: since },
+      sessions: { none: {} },
+      loginSessions: { none: {} },
+      proxySessions: { none: {} },
+      id: { notIn: formerUsers.map((user) => user.id) },
+    };
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
-        where: {
-          realmId: realm.id,
-          enabled: false, // Disabled users pending approval
-          // Check they were created recently and have no sessions (to distinguish from disabled accounts)
-        },
+        where,
         select: {
           id: true,
           username: true,
@@ -450,12 +470,7 @@ export class RegistrationService {
         skip,
         take,
       }),
-      this.prisma.user.count({
-        where: {
-          realmId: realm.id,
-          enabled: false,
-        },
-      }),
+      this.prisma.user.count({ where }),
     ]);
 
     // Get custom attributes for each user

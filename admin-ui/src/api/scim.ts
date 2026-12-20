@@ -2,9 +2,7 @@ import apiClient from './client';
 
 export interface ScimToken {
   id: string;
-  realmId: string;
   name: string;
-  tokenPrefix: string;
   enabled: boolean;
   revoked: boolean;
   expiresAt: string | null;
@@ -14,7 +12,7 @@ export interface ScimToken {
 }
 
 export interface ScimTokenCreateResult extends ScimToken {
-  plainToken: string;
+  token: string;
 }
 
 export interface ScimAttributeMapping {

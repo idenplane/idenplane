@@ -16,6 +16,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - The Python SDK sent inline user attributes in create and update requests, which the server rejects. Use `client.users.set_attributes()` and `client.users.get_attributes()` to write and read custom attributes.
+- Creating a realm now preserves the requested login and admin event retention periods and the account deletion grace period.
+- Creating a realm now respects explicitly disabled SCIM user creation and group synchronization.
+- The admin console can edit a custom attribute whose options are null.
+- The custom attribute editor no longer shows or submits unsupported text length and number limits that caused saves to fail.
+- Registration approvals now exclude old accounts, users with sessions and disabled users with a recorded sign-in from both the list and its total.
+- The admin console now shows a newly created SCIM token once so the administrator can copy it.
+- SCIM token creation now preserves the submitted name, description, scopes and expiry. Tokens previously appeared as `anonymous` in the console.
+- The SCIM token list no longer shows an empty prefix column for tokens stored only as hashes.
 - Java SDK (`idenplane-java-core` 1.3.1): `exchangeAuthorizationCode` and `refreshToken` no longer fail on every real token response. The server sends `session_state`, which `TokenResponse` rejected as an unknown field; unknown fields are now ignored, like in the other models.
 
 ## [1.3.0] - 2026-12-15

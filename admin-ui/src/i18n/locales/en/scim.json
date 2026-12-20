@@ -31,7 +31,6 @@
   "tokens.loading": "Loading tokens...",
   "tokens.empty": "No SCIM tokens created.",
   "tokens.table.name": "Name",
-  "tokens.table.prefix": "Prefix",
   "tokens.table.enabled": "Enabled",
   "tokens.table.expires": "Expires",
   "tokens.revoked": "Revoked",
