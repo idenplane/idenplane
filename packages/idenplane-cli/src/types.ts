@@ -78,6 +78,8 @@ export interface BulkUserInput {
   lastName?: string;
   password?: string;
   enabled?: boolean;
+  emailVerified?: boolean;
+  temporary?: boolean;
   groups?: string | string[];
 }
 

@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import chalk from 'chalk';
 import { HttpClient } from '../http.js';
+import { printJson, progressOutput, reportError } from '../output.js';
 
 interface UpgradeAuditEntry {
   id: string;
@@ -30,28 +31,28 @@ export function registerUpgradeStatusCommand(program: Command): void {
     .option('--json', 'Output results as JSON')
     .option('--limit <number>', 'Maximum number of entries to show', '20')
     .action(async (opts: { json?: boolean; limit?: string }) => {
-      console.log(chalk.bold('\n  Idenplane Upgrade Status\n'));
+      const { log, stream } = progressOutput(opts);
+      log(chalk.bold('\n  Idenplane Upgrade Status\n'));
 
       // ------------------------------------------------------------------ //
       // Step 1: Server connectivity check                                   //
       // ------------------------------------------------------------------ //
-      process.stdout.write(chalk.dim('  Checking server connectivity... '));
+      stream.write(chalk.dim('  Checking server connectivity... '));
       try {
         const client = new HttpClient();
         await client.get<{ version: string }>('/admin/system/version');
-        console.log(chalk.green('OK'));
+        log(chalk.green('OK'));
       } catch {
-        console.log(chalk.red('FAILED'));
-        console.error(chalk.red('\n  Cannot connect to the Idenplane server.'));
+        log(chalk.red('FAILED'));
+        reportError(chalk.red('Cannot connect to the Idenplane server.'), opts.json);
         console.error(chalk.dim('  Make sure the server is running and `idenplane config set-url` is correct.\n'));
-        process.exitCode = 1;
         return;
       }
 
       // ------------------------------------------------------------------ //
       // Step 2: Fetch audit history                                         //
       // ------------------------------------------------------------------ //
-      process.stdout.write(chalk.dim('  Fetching upgrade audit history... '));
+      stream.write(chalk.dim('  Fetching upgrade audit history... '));
       let auditData: UpgradeAuditResponse;
       try {
         const client = new HttpClient();
@@ -60,12 +61,11 @@ export function registerUpgradeStatusCommand(program: Command): void {
           '/admin/upgrade/audit',
           { max: String(limitNum) },
         );
-        console.log(chalk.green('OK'));
+        log(chalk.green('OK'));
       } catch (fetchError) {
-        console.log(chalk.red('FAILED'));
-        console.error(chalk.red('\n  Failed to retrieve upgrade audit history.'));
+        log(chalk.red('FAILED'));
+        reportError(chalk.red('Failed to retrieve upgrade audit history.'), opts.json);
         console.error(chalk.dim(`  Error: ${String(fetchError)}\n`));
-        process.exitCode = 1;
         return;
       }
 
@@ -75,7 +75,7 @@ export function registerUpgradeStatusCommand(program: Command): void {
       const { entries, total } = auditData;
 
       if (opts.json) {
-        console.log(JSON.stringify(auditData, null, 2));
+        printJson(auditData);
         return;
       }
 

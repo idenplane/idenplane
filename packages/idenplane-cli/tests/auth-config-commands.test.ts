@@ -114,6 +114,14 @@ test('config validate rejects an unverified required MFA session', async (t) => 
   assert.match(output.join('\n'), /Authenticated as/);
 });
 
+test('config show --json returns null when there are no credentials', async (t) => {
+  const { run, output } = setup(t);
+  await run('config', 'show', '--json');
+  assert.equal(JSON.parse(output.join('\n')), null);
+  await run('config', 'show');
+  assert.match(output.at(-1)!, /No config found/);
+});
+
 test('config show and validate use environment auth with no file or over saved credentials', async (t) => {
   const { run, output } = setup(t);
   process.env.IDENPLANE_SERVER_URL = server;

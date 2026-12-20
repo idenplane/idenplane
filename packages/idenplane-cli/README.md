@@ -59,7 +59,7 @@ export ADMIN_API_KEY=<admin-api-key>
 export IDENPLANE_TOKEN=<bearer-token>
 ```
 
-Every command accepts `--json` to print machine-readable output instead of a table.
+Commands that offer `--json` write one JSON document to stdout. Keep stderr separate when parsing the result, since it can contain diagnostics, progress and prompts. Check the exit code as well. A failed command can return a report with errors or an `{"error":"..."}` object. An empty response or missing configuration (`config show --json`) prints `null`.
 
 ---
 
@@ -102,6 +102,8 @@ Every command accepts `--json` to print machine-readable output instead of a tab
 
 Page through `user list` with `--first` (zero-based, default `0`) and `--max` (default `50`, up to `1000`).
 
+For `user bulk-import`, CSV columns `enabled`, `emailVerified` and `temporary` accept `true`/`false`, `1`/`0` or `yes`/`no` in any letter case. Leave a cell blank to use the server default. Other values cause a row error. Use booleans in JSON files. Set `temporary` to require a password change at the next password sign-in.
+
 To assign groups during `user bulk-import`, add an optional `groups` field. Use semicolons between group names, IDs, or full paths in CSV. In JSON, use the same string format or an array of strings.
 
 ```csv
@@ -115,6 +117,8 @@ idenplane user bulk-import --realm acme --file users.csv --dry-run
 ```
 
 `--dry-run` checks that referenced groups exist in the realm without creating users or changing memberships. A row with an unknown group is reported and skipped. After creating a user, the CLI attempts every group assignment and reports any failures for that row. The user and any successful assignments are kept.
+
+With `--json`, imports return `imported`, `failed` and `errors`. A dry run returns `dryRun`, `valid`, `invalid` and `errors`. Either mode exits with status 1 if any row fails.
 
 ### `idenplane role`
 
@@ -159,6 +163,10 @@ Use a group name, ID, or full path such as `/Engineering/Backend`, and a usernam
 
 Run `idenplane <command> --help` for the full option list of any command.
 
+All `migrate` commands print the server report and exit with status 1 if its `errors` array contains entries, even if the HTTP request succeeded. Warnings alone leave the exit status at 0.
+
+`upgrade --dry-run --json` returns `dryRun` and `pendingMigrations`, which is an empty array when the database is current. A full `upgrade --json` combines preflight checks, applied migrations and health results in a single object. `upgrade:status --json` returns the requested page in `entries` and the overall `total`.
+
 The CLI `upgrade` command applies migrations on the machine where it runs. Take a database backup before running it. Use the [server upgrade workflow](../../docs/docs/deployment/upgrading.mdx) for managed backup and recovery.
 
 ### `idenplane plugins hash`
@@ -195,6 +203,25 @@ npm run build
 npm run typecheck
 npm test
 ```
+
+### Live integration tests
+
+Use a disposable Idenplane server. The suite runs the built CLI with a temporary home directory, creates unique realms and removes them even after failures. It skips if `/health` is unreachable or unhealthy. The ordinary `npm test` command runs only the unit tests.
+
+To match CI, use Node.js 24 and a test server started with `NODE_ENV=test`, `ADMIN_API_KEY=dev-admin-key`, `ADMIN_API_KEY_RL_PER_MINUTE=300`, the admin user and password from the `sdk-integration` job in `.github/workflows/ci.yml`, and `ADMIN_MFA_REQUIRED=false`. From the repository root, build the local HTTP dependency first and run the suite with the same credentials.
+
+```bash
+(cd packages/idenplane-http-internal && npm ci && npm run build)
+cd packages/idenplane-cli
+npm ci
+npm run build
+IDENPLANE_URL=http://localhost:3000 \
+IDENPLANE_ADMIN_TOKEN=dev-admin-key \
+ADMIN_USER="$ADMIN_USER" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+npm run test:integration
+```
+
+The suite uses a static admin API key for fixtures and cleanup. If you omit `ADMIN_PASSWORD`, it also uses the key for the saved login. Upgrade coverage stops at `upgrade --dry-run` and `upgrade:status`. The plugin test hashes a local fixture.
 
 ---
 

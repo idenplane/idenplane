@@ -282,7 +282,7 @@ jobs:
           cat backend.log
           exit 1
 
-      # mcp consumes @idenplane/http-internal through
+      # mcp and cli consume @idenplane/http-internal through
       # `file:../idenplane-http-internal`, and its dist/ is gitignored — so on
       # a fresh checkout it has no compiled output to resolve. Build it first
       # (mirrors the same step in the sdk-packages job).
@@ -303,6 +303,15 @@ jobs:
         working-directory: packages/idenplane-js
         run: |
           npm ci
+          npm run test:integration
+
+      - name: idenplane-cli live suite
+        working-directory: packages/idenplane-cli
+        run: |
+          npm ci
+          npm run build
+          # The local skip for an unavailable server must not hide a dead backend in CI.
+          curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
           npm run test:integration
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

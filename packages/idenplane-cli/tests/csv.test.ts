@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv } from '../src/csv.js';
+import { parseCsv, parseCsvBoolean } from '../src/csv.js';
+
+test('parseCsvBoolean accepts only boolean spellings or blank cells', () => {
+  for (const text of [' TRUE ', '1', 'yEs']) assert.equal(parseCsvBoolean('enabled', text), true);
+  for (const text of ['FaLsE', '0', 'NO']) assert.equal(parseCsvBoolean('enabled', text), false);
+  for (const text of ['', '   ']) assert.equal(parseCsvBoolean('enabled', text), undefined);
+  for (const text of ['00', '2', 'on', 't', 'yes please']) {
+    assert.throws(() => parseCsvBoolean('emailVerified', text), /Invalid "emailVerified".*true, false, 1, 0, yes, no/);
+  }
+});
 
 test('parseCsv: returns empty array for empty input', () => {
   assert.deepEqual(parseCsv(''), []);

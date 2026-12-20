@@ -11,7 +11,7 @@ interface PipedInput {
 
 let pipedInput: PipedInput | undefined;
 
-async function readPipedLine(question: string): Promise<string> {
+async function readPipedLine(question: string, output: NodeJS.WritableStream = process.stdout): Promise<string> {
   const input = process.stdin;
   if (pipedInput?.input !== input) {
     if (input.readableEnded || input.destroyed) throw new Error(EOF_MESSAGE);
@@ -27,7 +27,7 @@ async function readPipedLine(question: string): Promise<string> {
     pipedInput = state;
   }
   const state = pipedInput;
-  process.stdout.write(question);
+  output.write(question);
   if (!state.closed) state.reader.resume();
   try {
     const line = await state.lines.next();
@@ -43,11 +43,11 @@ async function readPipedLine(question: string): Promise<string> {
  *
  * @throws {Error} If stdin closes (EOF) before an answer is entered.
  */
-export async function ask(question: string): Promise<string> {
+export async function ask(question: string, output: NodeJS.WritableStream = process.stdout): Promise<string> {
   const input = process.stdin;
-  if (!input.isTTY) return (await readPipedLine(question)).trim();
+  if (!input.isTTY) return (await readPipedLine(question, output)).trim();
   if (input.readableEnded || input.destroyed) throw new Error(EOF_MESSAGE);
-  const rl = createInterface({ input, output: process.stdout });
+  const rl = createInterface({ input, output });
   return new Promise((resolve, reject) => {
     const onClose = () => reject(new Error(EOF_MESSAGE));
     rl.once('close', onClose);
@@ -108,8 +108,8 @@ export async function askPassword(question: string): Promise<string> {
 }
 
 /** Ask a yes/no `question`, defaulting to "no" for any answer other than `y`/`yes` (case-insensitive). */
-export async function confirm(question: string): Promise<boolean> {
-  const answer = await ask(`${question} (y/N) `);
+export async function confirm(question: string, output: NodeJS.WritableStream = process.stdout): Promise<boolean> {
+  const answer = await ask(`${question} (y/N) `, output);
   return answer.toLowerCase() === 'y' || answer.toLowerCase() === 'yes';
 }
 

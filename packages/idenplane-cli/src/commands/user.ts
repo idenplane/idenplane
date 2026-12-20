@@ -3,10 +3,10 @@ import { readFileSync } from 'fs';
 import chalk from 'chalk';
 import { HttpClient } from '../http.js';
 import { listRealmGroups, resolveGroup, userGroupPath } from '../group-membership.js';
-import { printResult, success, warn } from '../output.js';
+import { printJson, printResult, success, warn } from '../output.js';
 import { confirmDelete, askPassword } from '../prompt.js';
 import type { UserListResponse, UserResponse, BulkUserInput, BulkImportResult, GroupResponse } from '../types.js';
-import { parseCsv } from '../csv.js';
+import { parseCsv, parseCsvBoolean } from '../csv.js';
 import { resolveUser, userPath } from '../user-reference.js';
 
 /**
@@ -147,48 +147,35 @@ export function registerUserCommands(program: Command): void {
       const isDryRun: boolean = Boolean(opts.dryRun);
 
       // Parse file
-      let users: BulkUserInput[];
-      if (file.endsWith('.json')) {
-        let raw: string;
-        try {
-          raw = readFileSync(file, 'utf-8');
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.error(`Error: could not read file "${file}": ${msg}`);
-          process.exitCode = 1;
-          return;
-        }
+      const isCsv = file.endsWith('.csv');
+      if (!isCsv && !file.endsWith('.json')) {
+        throw new Error('Unsupported file format. Use .json or .csv');
+      }
+      let raw: string;
+      try {
+        raw = readFileSync(file, 'utf-8');
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`Error: could not read file "${file}": ${msg}`);
+      }
+      let users: Array<BulkUserInput | Record<string, string>>;
+      if (isCsv) {
+        users = parseCsv(raw);
+      } else {
         let parsed: unknown;
         try {
           parsed = JSON.parse(raw);
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
-          console.error(`Error: could not parse JSON file "${file}": ${msg}`);
-          process.exitCode = 1;
-          return;
+          throw new Error(`Error: could not parse JSON file "${file}": ${msg}`);
         }
         if (!Array.isArray(parsed)) {
-          console.error(`Error: JSON file "${file}" must contain an array of user objects.`);
-          process.exitCode = 1;
-          return;
+          throw new Error(`Error: JSON file "${file}" must contain an array of user objects.`);
         }
-        users = parsed as BulkUserInput[];
-      } else if (file.endsWith('.csv')) {
-        let raw: string;
-        try {
-          raw = readFileSync(file, 'utf-8');
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          console.error(`Error: could not read file "${file}": ${msg}`);
-          process.exitCode = 1;
-          return;
-        }
-        users = parseCsv(raw) as unknown as BulkUserInput[];
-      } else {
-        throw new Error('Unsupported file format. Use .json or .csv');
+        users = parsed;
       }
 
-      console.log(chalk.dim(`Parsed ${users.length} user(s) from ${file}`));
+      if (!opts.json) console.log(chalk.dim(`Parsed ${users.length} user(s) from ${file}`));
 
       // Validate
       const validationErrors: Array<{ row: number; username?: string; error: string }> = [];
@@ -208,6 +195,13 @@ export function registerUserCommands(program: Command): void {
           continue;
         }
         try {
+          const user: BulkUserInput = {
+            ...u,
+            username: u.username,
+            enabled: parseBoolean('enabled', u.enabled, isCsv),
+            emailVerified: parseBoolean('emailVerified', u.emailVerified, isCsv),
+            temporary: parseBoolean('temporary', u.temporary, isCsv),
+          };
           const references = parseGroupReferences(u.groups);
           const groups = new Map<string, GroupResponse>();
           if (references.length > 0) {
@@ -218,14 +212,14 @@ export function registerUserCommands(program: Command): void {
               groups.set(group.id, group);
             }
           }
-          valid.push({ user: u, row: rowNum, groups: [...groups.values()] });
+          valid.push({ user, row: rowNum, groups: [...groups.values()] });
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
           validationErrors.push({ row: rowNum, username: u.username, error: msg });
         }
       }
 
-      if (validationErrors.length > 0) {
+      if (!opts.json && validationErrors.length > 0) {
         console.log(chalk.yellow(`\nValidation errors (${validationErrors.length}):`));
         for (const e of validationErrors) {
           const loc = e.username ? `row ${e.row} (${e.username})` : `row ${e.row}`;
@@ -234,7 +228,11 @@ export function registerUserCommands(program: Command): void {
       }
 
       if (isDryRun) {
-        console.log(chalk.dim(`\nDry run complete. ${valid.length} valid, ${validationErrors.length} invalid.`));
+        if (opts.json) {
+          printJson({ dryRun: true, valid: valid.length, invalid: validationErrors.length, errors: validationErrors });
+        } else {
+          console.log(chalk.dim(`\nDry run complete. ${valid.length} valid, ${validationErrors.length} invalid.`));
+        }
         if (validationErrors.length > 0) process.exitCode = 1;
         return;
       }
@@ -253,8 +251,10 @@ export function registerUserCommands(program: Command): void {
       for (let i = 0; i < valid.length; i++) {
         client ??= new HttpClient();
         const { user: u, row, groups } = valid[i];
-        const pct = Math.round(((i + 1) / valid.length) * 100);
-        process.stdout.write(`\r${chalk.dim(`Importing... ${i + 1}/${valid.length} (${pct}%)`)}  `);
+        if (!opts.json) {
+          const pct = Math.round(((i + 1) / valid.length) * 100);
+          process.stdout.write(`\r${chalk.dim(`Importing... ${i + 1}/${valid.length} (${pct}%)`)}  `);
+        }
         try {
           const body: Record<string, unknown> = { username: u.username };
           if (u.email) body.email = u.email;
@@ -262,6 +262,8 @@ export function registerUserCommands(program: Command): void {
           if (u.lastName) body.lastName = u.lastName;
           if (u.password) body.password = u.password;
           if (u.enabled !== undefined) body.enabled = u.enabled;
+          if (u.emailVerified !== undefined) body.emailVerified = u.emailVerified;
+          if (u.temporary !== undefined) body.temporary = u.temporary;
           const created = await client.post<UserResponse>(usersPath, body);
           const membershipErrors: string[] = [];
           for (const group of groups) {
@@ -282,10 +284,10 @@ export function registerUserCommands(program: Command): void {
           result.errors.push({ row, username: u.username, error: msg });
         }
       }
-      if (valid.length > 0) process.stdout.write('\n');
+      if (!opts.json && valid.length > 0) process.stdout.write('\n');
 
       if (opts.json) {
-        console.log(JSON.stringify(result, null, 2));
+        printJson(result);
       } else {
         console.log(`\n${chalk.green('Imported:')} ${result.imported}`);
         if (result.failed > 0) {
@@ -300,6 +302,12 @@ export function registerUserCommands(program: Command): void {
       }
       if (result.failed > 0) process.exitCode = 1;
     });
+}
+
+function parseBoolean(field: string, value: unknown, isCsv: boolean): boolean | undefined {
+  if (value === undefined || typeof value === 'boolean') return value;
+  if (isCsv && typeof value === 'string') return parseCsvBoolean(field, value);
+  throw new Error(`Invalid "${field}" field. Expected a boolean.`);
 }
 
 function parseGroupReferences(groups: BulkUserInput['groups']): string[] {

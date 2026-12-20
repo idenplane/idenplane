@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import { readFileSync } from 'fs';
 import { HttpClient, handleApiError } from '../http.js';
+import { printJson } from '../output.js';
 import type { MigrationReport } from '../types.js';
 
 function printReport(report: MigrationReport): void {
@@ -68,14 +69,18 @@ async function runMigration(
     throw new Error(chalk.red(`Failed to read file: ${message}`));
   }
 
-  console.log(chalk.blue(`${describe(data)}${opts.dryRun ? ' (dry run)' : ''}...`));
+  if (!opts.json) {
+    console.log(chalk.blue(`${describe(data)}${opts.dryRun ? ' (dry run)' : ''}...`));
+  }
 
   try {
     const report = await client.post<MigrationReport>(`/admin/migration/${source}`, {
       data, dryRun: opts.dryRun, targetRealm: opts.realm, ...extraBody,
     });
+    // The migration API also returns HTTP 200 for failures such as a missing realm.
+    if (report.errors.length > 0) process.exitCode = 1;
     if (opts.json) {
-      console.log(JSON.stringify(report, null, 2));
+      printJson(report);
     } else {
       printReport(report);
     }
