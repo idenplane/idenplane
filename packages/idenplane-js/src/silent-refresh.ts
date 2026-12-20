@@ -1,5 +1,6 @@
 import type { TokenResponse } from './types.js';
 import type { TokenStorage } from './storage.js';
+import { assertIdTokenNonce } from './login-transaction.js';
 import { generateCodeChallenge, generateCodeVerifier, generateState } from './pkce.js';
 
 const SILENT_REFRESH_TIMEOUT_MS = 10000;
@@ -147,6 +148,7 @@ export async function performSilentRefresh(
         }
 
         const tokens: TokenResponse = await response.json();
+        assertIdTokenNonce(tokens.id_token, nonce);
         resolve(tokens);
       } catch (err) {
         reject(err);

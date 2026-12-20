@@ -76,7 +76,7 @@ function stubBrowser() {
     createElement: () => iframe,
     body: { appendChild: vi.fn(), removeChild: vi.fn() },
   });
-  return { authorizeUrls };
+  return { authorizeUrls, values };
 }
 
 function jwt(payload: Record<string, unknown>): string {
@@ -85,7 +85,7 @@ function jwt(payload: Record<string, unknown>): string {
   return `${part({ alg: 'ES256' })}.${part(payload)}.sig`;
 }
 
-function stubServer() {
+function stubServer(issueIdToken?: () => string) {
   const fetchMock = vi.fn().mockImplementation((url: string) => {
     if (url.includes('.well-known')) {
       return Promise.resolve(
@@ -104,6 +104,8 @@ function stubServer() {
         new Response(
           JSON.stringify({
             access_token: jwt({ sub: 'u-1', exp: Math.floor(Date.now() / 1000) + 3600 }),
+            id_token: issueIdToken?.(),
+            refresh_token: 'refresh-token',
             token_type: 'DPoP',
             expires_in: 3600,
           }),
@@ -139,6 +141,45 @@ async function proofKeyThumbprint(proof: string): Promise<string> {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('silent refresh ID token nonce', () => {
+  it('accepts the requested nonce once and preserves the session on replay', async () => {
+    const { authorizeUrls, values } = stubBrowser();
+    // Both exchanges return the nonce from the first iframe.
+    stubServer(() => jwt({ sub: 'u-1', nonce: authorizeUrls[0].searchParams.get('nonce') }));
+    const onTokenRefresh = vi.fn();
+    const client = newClient({ dpop: false, onTokenRefresh });
+
+    await client.refreshTokens();
+    const first = authorizeUrls[0].searchParams.get('nonce');
+    expect(first).toBeTruthy();
+    expect(client.getIdTokenClaims()?.nonce).toBe(first);
+    const saved = new Map(values);
+
+    await expect(client.refreshTokens()).rejects.toThrow(/nonce/i);
+    expect(authorizeUrls[1].searchParams.get('nonce')).not.toBe(first);
+    expect(values).toEqual(saved);
+    expect(onTokenRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['missing nonce', jwt({ sub: 'u-1' })],
+    ['mismatched nonce', jwt({ sub: 'u-1', nonce: 'another-request' })],
+    ['malformed ID token', 'not-a-jwt'],
+  ])('rejects a %s without storing or publishing tokens', async (_, idToken) => {
+    const { values } = stubBrowser();
+    stubServer(() => idToken);
+    const onTokenRefresh = vi.fn();
+    const client = newClient({ dpop: false, onTokenRefresh });
+    client.on('tokenRefreshed', onTokenRefresh);
+
+    await expect(client.refreshTokens()).rejects.toThrow(/nonce/i);
+    expect(onTokenRefresh).not.toHaveBeenCalled();
+    expect(values.size).toBe(0);
+    expect(client.getAccessToken()).toBeNull();
+    expect(client.getIdTokenClaims()).toBeNull();
+  });
 });
 
 describe('silent refresh (hidden iframe, prompt=none) with DPoP', () => {
