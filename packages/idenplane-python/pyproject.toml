@@ -108,10 +108,12 @@ warn_unreachable = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+markers = ["live: run against a real Idenplane server at IDENPLANE_URL"]
 addopts = [
     "-ra",
     "--strict-markers",
     "--strict-config",
+    "-m", "not live",
 ]
 
 [tool.coverage.run]
