@@ -12,6 +12,7 @@ import (
 )
 
 // CreateUserRequest is the payload for creating a user via the admin API.
+// Set custom attributes after creation with [UserService.SetAttributes].
 type CreateUserRequest struct {
 	Username  string `json:"username"`
 	Email     string `json:"email,omitempty"`
@@ -21,6 +22,7 @@ type CreateUserRequest struct {
 }
 
 // UpdateUserRequest is the payload for partial user updates. All fields are optional.
+// Use [UserService.SetAttributes] to change custom attributes separately.
 type UpdateUserRequest struct {
 	Email     *string `json:"email,omitempty"`
 	FirstName *string `json:"firstName,omitempty"`
@@ -47,17 +49,16 @@ type ListUsersParams struct {
 // CreatedAt and UpdatedAt are ISO 8601 strings; Prisma serializes DateTime
 // columns to ISO strings rather than Unix-epoch integers.
 type UserRepresentation struct {
-	ID            string              `json:"id"`
-	CreatedAt     string              `json:"createdAt"`
-	UpdatedAt     string              `json:"updatedAt"`
-	Username      string              `json:"username"`
-	Enabled       bool                `json:"enabled"`
-	EmailVerified bool                `json:"emailVerified"`
-	Email         string              `json:"email"`
-	FirstName     string              `json:"firstName"`
-	LastName      string              `json:"lastName"`
-	Groups        []string            `json:"groups,omitempty"`
-	Attributes    map[string][]string `json:"attributes,omitempty"`
+	ID            string   `json:"id"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
+	Username      string   `json:"username"`
+	Enabled       bool     `json:"enabled"`
+	EmailVerified bool     `json:"emailVerified"`
+	Email         string   `json:"email"`
+	FirstName     string   `json:"firstName"`
+	LastName      string   `json:"lastName"`
+	Groups        []string `json:"groups,omitempty"`
 }
 
 func (r *UserRepresentation) toUser() *User {
@@ -70,14 +71,19 @@ func (r *UserRepresentation) toUser() *User {
 		FirstName:     r.FirstName,
 		LastName:      r.LastName,
 		Groups:        r.Groups,
-		Attributes:    r.Attributes,
 		CreatedAt:     r.CreatedAt,
 		UpdatedAt:     r.UpdatedAt,
 	}
 }
 
-// UserAttributes is reserved for future structured attribute handling.
-type UserAttributes struct{}
+// UserAttribute is a stored string value and its realm definition metadata.
+type UserAttribute struct {
+	AttributeID string `json:"attributeId"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Type        string `json:"type"`
+	Value       string `json:"value"`
+}
 
 // UserService exposes admin operations on the realm's users endpoint.
 type UserService struct {
@@ -159,6 +165,66 @@ func (us *UserService) Get(ctx context.Context, id string) (*User, error) {
 		return nil, payloadError(ctx, "invalid user payload", err)
 	}
 	return rep.toUser(), nil
+}
+
+// GetAttributes returns the user's stored custom attributes in realm display order.
+func (us *UserService) GetAttributes(ctx context.Context, userID string) ([]UserAttribute, error) {
+	return us.userAttributes(ctx, userID, http.MethodGet, nil)
+}
+
+// SetAttributes sets string values by name and returns all stored attributes.
+// The realm must already define each name. Omitted attributes keep their values.
+func (us *UserService) SetAttributes(ctx context.Context, userID string, attributes map[string]string) ([]UserAttribute, error) {
+	if attributes == nil {
+		return nil, ErrInvalidConfig("attributes must be a non-nil map")
+	}
+	return us.userAttributes(ctx, userID, http.MethodPut, map[string]any{"attributes": attributes})
+}
+
+func (us *UserService) userAttributes(ctx context.Context, userID, method string, body any) ([]UserAttribute, error) {
+	if userID == "" {
+		return nil, ErrInvalidConfig("userID is required")
+	}
+	path := us.usersURL() + "/" + url.PathEscape(userID) + "/attributes"
+	resp, err := us.client.doRequest(ctx, "user attributes", method, path, body, ErrUserNotFound(userID))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, requestError(ctx, "read user attributes", err)
+	}
+	// All five strings are required. A stored value may legitimately be empty,
+	// so distinguish it from a missing or null field during decoding.
+	var records []struct {
+		AttributeID *string `json:"attributeId"`
+		Name        *string `json:"name"`
+		DisplayName *string `json:"displayName"`
+		Type        *string `json:"type"`
+		Value       *string `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return nil, payloadError(ctx, "invalid user attributes payload", err)
+	}
+	if records == nil {
+		return nil, ErrServerError("invalid user attributes payload: expected a list")
+	}
+	attributes := make([]UserAttribute, len(records))
+	for i, r := range records {
+		if r.AttributeID == nil || r.Name == nil || r.DisplayName == nil || r.Type == nil || r.Value == nil {
+			return nil, ErrServerError(fmt.Sprintf("invalid user attributes payload: missing or null field in record %d", i))
+		}
+		attributes[i] = UserAttribute{
+			AttributeID: *r.AttributeID,
+			Name:        *r.Name,
+			DisplayName: *r.DisplayName,
+			Type:        *r.Type,
+			Value:       *r.Value,
+		}
+	}
+	return attributes, nil
 }
 
 // List returns users matching the supplied filters and the count returned by the server.
