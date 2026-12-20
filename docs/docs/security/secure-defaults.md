@@ -166,7 +166,7 @@ Each default below was reviewed against the rule: change it only when it is clea
 | `rateLimitEnabled` | Off | **Recommended on, not changed.** The default per-IP limit (20 per minute) can block many users behind one NAT or a misconfigured `TRUSTED_PROXIES`. Turn it on after checking `TRUSTED_PROXIES` and the limits. |
 | `requireEmailVerification` | Off | **Recommended on where email is configured, not changed.** It needs working SMTP; on by default it would block every sign-up on a new realm without email. |
 | `mfaRequired` | Off | **Recommended for realms with sensitive data, not changed.** It forces every user to enrol on first sign-in. |
-| MFA for admins | Not available for console sign-in | **Gap.** See the [ASVS assessment](./asvs-assessment.md#remaining-gaps) (V6.3.3). |
+| MFA for admins | Required for every admin on new installs since 0.11.0; off after an upgrade from an older version | **Recommended on, not changed on upgrade.** Console sign-in asks for an authenticator app, a passkey or a recovery code. Turn on **Require MFA for all admins** or set `ADMIN_MFA_REQUIRED=true`. See [Admin console MFA](./admin-mfa.md). |
 | `registrationAllowed` | On | **Recommended off for workforce and B2B realms, not changed.** Self-registration is a product choice, and changing it would surprise realms created through the API. |
 | `captchaEnabled` | Off | Needs provider keys. Recommended for public realms with registration. |
 | `requireConsent` (client) | Off | Recommended on for third-party clients. |
