@@ -27,6 +27,7 @@ internal class TokenStorage(private val prefs: SharedPreferences) {
         const val ID_TOKEN      = "id_token"
         const val PKCE_VERIFIER = "pkce_verifier"
         const val AUTH_STATE    = "auth_state"
+        const val AUTH_NONCE    = "auth_nonce"
     }
 
     companion object {
@@ -83,9 +84,30 @@ internal class TokenStorage(private val prefs: SharedPreferences) {
         get() = prefs.getString(Key.AUTH_STATE, null)
         set(value) = put(Key.AUTH_STATE, value)
 
+    var authNonce: String?
+        get() = prefs.getString(Key.AUTH_NONCE, null)
+        set(value) = put(Key.AUTH_NONCE, value)
+
     // -----------------------------------------------------------------------
     // Bulk operations
     // -----------------------------------------------------------------------
+
+    /** Replace the pending login in one edit so all three values belong to the same request. */
+    fun saveLoginTransaction(state: String, verifier: String, nonce: String) {
+        prefs.edit()
+            .putString(Key.AUTH_STATE, state)
+            .putString(Key.PKCE_VERIFIER, verifier)
+            .putString(Key.AUTH_NONCE, nonce)
+            .apply()
+    }
+
+    fun clearLoginTransaction() {
+        prefs.edit()
+            .remove(Key.AUTH_STATE)
+            .remove(Key.PKCE_VERIFIER)
+            .remove(Key.AUTH_NONCE)
+            .apply()
+    }
 
     /** Store a full token response atomically. */
     fun store(tokens: TokenResponse) {
@@ -105,7 +127,7 @@ internal class TokenStorage(private val prefs: SharedPreferences) {
         editor.apply()
     }
 
-    /** Remove all stored tokens and PKCE state. */
+    /** Remove all stored tokens and the pending login. */
     fun clear() {
         prefs.edit().clear().apply()
     }
