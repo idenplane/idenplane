@@ -428,6 +428,13 @@ export class IdenplaneClient {
     const error = params.get('error');
 
     if (error) {
+      try {
+        if (state && readLoginTransaction(this.config, this.storage)?.state === state) {
+          clearLoginTransaction(this.config, this.storage);
+        }
+      } catch {
+        // Blocked browser storage must not prevent reporting the OAuth error.
+      }
       const description = params.get('error_description') ?? error;
       this.events.emit('error', new Error(description));
       return false;
