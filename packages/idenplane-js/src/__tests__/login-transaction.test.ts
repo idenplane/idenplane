@@ -98,6 +98,29 @@ describe('short-lived browser login transactions', () => {
     expect(client.getIdTokenClaims()).toBeNull();
   });
 
+  it('clears a pending login only when the OAuth error has matching state', async () => {
+    const { begin, values, fetchMock } = setup();
+    const { state } = await begin();
+    const client = new IdenplaneClient(config);
+    const callback = config.redirectUri + '?error=access_denied&state=';
+
+    await expect(client.handleCallback(callback + 'other')).resolves.toBe(false);
+    expect(values.size).toBe(1);
+    await expect(client.handleCallback(callback + state)).resolves.toBe(false);
+    expect(values.size).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the OAuth error even when transaction storage is blocked', async () => {
+    const { storage } = setup();
+    storage.getItem = () => { throw new Error('storage denied'); };
+    const onError = vi.fn();
+    const client = new IdenplaneClient({ ...config, onError });
+
+    await expect(client.handleCallback(config.redirectUri + '?error=access_denied&state=s')).resolves.toBe(false);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(new Error('access_denied'));
+  });
+
   it('rejects transactions older than ten minutes before exchanging a code', async () => {
     vi.useFakeTimers();const { begin, fetchMock } = setup(); await begin();
     vi.setSystemTime(Date.now() + 600001);
