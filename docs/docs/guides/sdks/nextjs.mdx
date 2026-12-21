@@ -16,7 +16,9 @@ The Idenplane Next.js SDK provides seamless integration with Next.js application
 |---|---|
 | Redirect URI | `http://localhost:3001/callback` |
 | Web origin | `http://localhost:3001` |
-| Post-logout redirect URI | `http://localhost:3001/` |
+| Post-logout redirect URI | `http://localhost:3001` |
+
+The registered post-logout redirect URI must match `postLogoutRedirectUri` exactly, so omit the trailing slash for the quickstart.
 
 For a new project, run `npx create-next-app@latest next-app` and choose TypeScript and App Router. Run the install command in your project directory. The paths below assume you chose to keep `app/` at the project root.
 
@@ -77,7 +79,7 @@ export function Providers({ children }: { children: ReactNode }) {
         realm: 'my-realm',
         clientId: 'my-app',
         redirectUri: 'http://localhost:3001/callback',
-        postLogoutRedirectUri: 'http://localhost:3001/',
+        postLogoutRedirectUri: 'http://localhost:3001',
         scopes: ['openid', 'profile', 'email', 'roles'],
         storage: 'sessionStorage',
       }),
@@ -227,7 +229,7 @@ export default function CallbackPage() {
 
 ### 4. Redirect signed-out users
 
-For Next.js 16 and later, save this file as `proxy.ts` next to `app/`. For Next.js 15, save the same file as `middleware.ts`. Both versions use the default export.
+For Next.js 16 and later, save this file as `proxy.ts` next to `app/`. For Next.js 15, save the same file as `middleware.ts`. In either file, export your app's `authGuard` function as the default.
 
 ```typescript
 // proxy.ts (Next.js 16+) or middleware.ts (Next.js 15)
@@ -599,7 +601,11 @@ export function ProfileButton() {
 
 ## API Reference
 
-### `idenplane-nextjs` (default export)
+### `idenplane-nextjs` (named exports)
+
+```typescript
+import { AuthProvider, IdenplaneClient, useAuth, type LoginOptions } from 'idenplane-nextjs';
+```
 
 | Export | Description |
 |--------|-------------|

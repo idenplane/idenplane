@@ -15,6 +15,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- The Angular SDK now emits a single update on each of `isAuthenticated$`, `user$` and `isLoading$` when a sign-in callback succeeds. OAuth error redirects with `state` now reach `authError$`.
 - The Vue SDK now reports OAuth error redirects with `state` through `onError` before trying to restore an existing session. The JavaScript SDK clears the matching pending login.
 - The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.
 - The JavaScript SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce during sign-in and silent refresh.
