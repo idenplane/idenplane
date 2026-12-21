@@ -15,6 +15,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- The Vue SDK now reports OAuth error redirects with `state` through `onError` before trying to restore an existing session. The JavaScript SDK clears the matching pending login.
 - The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.
 - The JavaScript SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce during sign-in and silent refresh.
 - The Next.js middleware now exempts only the login path and its subpaths from authentication on protected routes. Setting `loginPath` to `/` exempts only `/`.

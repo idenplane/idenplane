@@ -57,6 +57,56 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('IdenplanePlugin startup', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('reports an OAuth error through onError before restoring the session', async () => {
+    window.history.replaceState(null, '', '/callback?error=access_denied&error_description=User+denied+access&state=s');
+    const onError = vi.fn();
+    const handleCallback = vi.spyOn(IdenplaneClient.prototype, 'handleCallback');
+    const init = vi.spyOn(IdenplaneClient.prototype, 'init').mockResolvedValue(true);
+
+    createApp(Home).use(IdenplanePlugin, {
+      url: 'http://localhost:3000',
+      realm: 'demo',
+      clientId: 'demo-app',
+      redirectUri: 'http://localhost:5173/callback',
+      onError,
+    });
+    await flushPromises();
+
+    expect(handleCallback).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(new Error('User denied access'));
+    expect(onError).toHaveBeenCalledBefore(init);
+    expect(init).toHaveBeenCalledOnce();
+  });
+
+  it('skips init() after a successful code exchange', async () => {
+    window.history.replaceState(null, '', '/callback?code=c&state=s');
+    const client = makeClient();
+    client.handleCallback.mockResolvedValue(true);
+
+    createApp(Home).use(IdenplanePlugin, { client: client as never });
+    await flushPromises();
+
+    expect(client.handleCallback).toHaveBeenCalledOnce();
+    expect(client.init).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '?error=access_denied', '?code=c', '?state=s'])('only calls init() for /callback%s', async (query) => {
+    window.history.replaceState(null, '', '/callback' + query);
+    const client = makeClient();
+
+    createApp(Home).use(IdenplanePlugin, { client: client as never });
+    await flushPromises();
+
+    expect(client.handleCallback).not.toHaveBeenCalled();
+    expect(client.init).toHaveBeenCalledOnce();
+  });
+});
+
 describe('IdenplanePlugin with a shared client', () => {
   it('provides the given client instead of creating another one', () => {
     const client = makeClient();
