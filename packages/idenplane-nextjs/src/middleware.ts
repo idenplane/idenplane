@@ -112,6 +112,7 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     loginPath = '/login',
     cookieName = 'idenplane_access_token',
   } = config;
+  const loginBase = loginPath.replace(/\/$/, '') || '/';
 
   return async function authMiddleware(
     request: IncomingRequest,
@@ -125,8 +126,13 @@ export function createAuthMiddleware(config: AuthMiddlewareConfig) {
     );
     if (!isProtected) return NextResponse.next();
 
-    // Don't redirect if we're already on the login path
-    if (pathname.startsWith(loginPath)) return NextResponse.next();
+    // A login page at the root exempts only the root page.
+    if (
+      pathname === loginBase ||
+      (loginBase !== '/' && pathname.startsWith(loginBase + '/'))
+    ) {
+      return NextResponse.next();
+    }
 
     // 1. Try Authorization header (Bearer token)
     const bearerToken = extractBearerToken(request.headers.get('authorization'));
