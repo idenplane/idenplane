@@ -21,20 +21,22 @@ final class LoginOptionsTests: XCTestCase {
 
     func testOnlyFixedParametersByDefault() throws {
         let url = try AuthorizationRequest.url(
-            authorizationEndpoint: endpoint, config: config, state: "the-state", codeChallenge: "the-challenge"
+            authorizationEndpoint: endpoint, config: config, state: "the-state",
+            nonce: "the-nonce", codeChallenge: "the-challenge"
         )
         let params = query(url)
         XCTAssertEqual(
             Set(params.keys),
-            ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"]
+            ["response_type", "client_id", "redirect_uri", "scope", "state", "nonce", "code_challenge", "code_challenge_method"]
         )
         XCTAssertEqual(params["scope"], ["openid profile email"])
+        XCTAssertEqual(params["nonce"], ["the-nonce"])
         XCTAssertEqual(params["code_challenge_method"], ["S256"])
     }
 
     func testAddsTheLoginOptions() throws {
         let url = try AuthorizationRequest.url(
-            authorizationEndpoint: endpoint, config: config, state: "s", codeChallenge: "c",
+            authorizationEndpoint: endpoint, config: config, state: "s", nonce: "n", codeChallenge: "c",
             options: LoginOptions(
                 uiLocales: ["ar", "en"],
                 loginHint: "alice+1@example.com",
@@ -63,21 +65,22 @@ final class LoginOptionsTests: XCTestCase {
             uiLocales: ["fr"]
         )
         let byConfig = try AuthorizationRequest.url(
-            authorizationEndpoint: endpoint, config: withLocale, state: "s", codeChallenge: "c"
+            authorizationEndpoint: endpoint, config: withLocale, state: "s", nonce: "n", codeChallenge: "c"
         )
         XCTAssertEqual(query(byConfig)["ui_locales"], ["fr"])
         let byLogin = try AuthorizationRequest.url(
-            authorizationEndpoint: endpoint, config: withLocale, state: "s", codeChallenge: "c",
+            authorizationEndpoint: endpoint, config: withLocale, state: "s", nonce: "n", codeChallenge: "c",
             options: LoginOptions(uiLocales: ["ar"])
         )
         XCTAssertEqual(query(byLogin)["ui_locales"], ["ar"])
     }
 
     func testRefusesEveryProtectedParameter() {
+        XCTAssertTrue(LoginOptions.protectedParameters.contains("nonce"))
         for key in LoginOptions.protectedParameters {
             XCTAssertThrowsError(
                 try AuthorizationRequest.url(
-                    authorizationEndpoint: endpoint, config: config, state: "s", codeChallenge: "c",
+                    authorizationEndpoint: endpoint, config: config, state: "s", nonce: "n", codeChallenge: "c",
                     options: LoginOptions(extraParams: [key: "attacker"])
                 )
             ) { error in

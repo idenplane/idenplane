@@ -115,7 +115,9 @@ Button("Sign in") {
 
 `login()` opens an `ASWebAuthenticationSession` (Safari-based in-app browser) that navigates to the Idenplane authorization endpoint. When the user completes authentication, the browser redirects back to your app, and the SDK automatically exchanges the authorization code for tokens.
 
-If your app manages the browser, open the URL returned by `try await authMe.authorizationURL()`. Pass the callback URL to `try await authMe.handleRedirectURL(callbackURL)`. The SDK performs discovery, saves the state and PKCE verifier, and exchanges the code just as it does in `login()`. Starting another login for the same realm and client replaces the pending one.
+If your app manages the browser, open the URL returned by `try await authMe.authorizationURL()`. Pass the callback URL to `try await authMe.handleRedirectURL(callbackURL)`.
+
+Both flows save the state, PKCE verifier and a fresh OIDC nonce in the Keychain. If the code exchange returns an ID token, the SDK checks that its nonce matches the request before saving any tokens. Starting another login for the same realm and client replaces the pending one.
 
 ### Open the login page in the app's language
 
@@ -286,7 +288,7 @@ do {
 | `serverError` | Non-2xx response from Idenplane server |
 | `biometricAuthFailed` | Face ID / Touch ID / passcode authentication failed |
 | `discoveryFailed` | Could not fetch the OIDC discovery document |
-| `callbackError` | Error received in the authorization callback URL |
+| `callbackError` | Authorization callback error, including a missing or mismatched ID token nonce |
 
 ## Thread safety
 
