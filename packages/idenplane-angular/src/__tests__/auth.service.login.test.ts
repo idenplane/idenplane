@@ -17,6 +17,7 @@ function stubBrowser() {
   const values = new Map<string, string>();
   vi.stubGlobal('window', {
     location,
+    history: { replaceState: vi.fn() },
     sessionStorage: {
       getItem: (k: string) => values.get(k) ?? null,
       setItem: (k: string, v: string) => void values.set(k, v),
@@ -90,6 +91,61 @@ describe('provideIdenplane', () => {
     } finally {
       injector.destroy();
     }
+  });
+});
+
+describe('AuthService callback', () => {
+  it('publishes auth, user and loading state once each on successful sign-in', async () => {
+    const location = stubBrowser();
+    const initial = new AuthService(config);
+    await initial.login();
+    initial.ngOnDestroy();
+
+    const params = new URL(location.href).searchParams;
+    location.href = `${config.redirectUri}?code=test-code&state=${params.get('state')}`;
+    const claims = { sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 600 };
+    const tokens = {
+      access_token: `header.${btoa(JSON.stringify(claims))}.signature`,
+      id_token: `header.${btoa(JSON.stringify({ ...claims, nonce: params.get('nonce') }))}.signature`,
+    };
+    const fetchDiscovery = fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (url.endsWith('/token') ? Response.json(tokens) : fetchDiscovery(url))),
+    );
+
+    const auth = new AuthService(config);
+    const authenticated: boolean[] = [];
+    const users: (string | null)[] = [];
+    const loading: boolean[] = [];
+    auth.isAuthenticated$.subscribe((value) => authenticated.push(value));
+    auth.user$.subscribe((user) => users.push(user?.sub ?? null));
+    auth.isLoading$.subscribe((value) => loading.push(value));
+    await firstValueFrom(auth.isLoading$.pipe(filter((value) => !value)));
+
+    expect(authenticated).toEqual([false, true]);
+    expect(users).toEqual([null, 'user-1']);
+    expect(loading).toEqual([true, false]);
+    auth.ngOnDestroy();
+  });
+
+  it('reports an OAuth error redirect through authError$', async () => {
+    const location = stubBrowser();
+    const initial = new AuthService(config);
+    await initial.login();
+    initial.ngOnDestroy();
+
+    const state = new URL(location.href).searchParams.get('state');
+    location.href = `${config.redirectUri}?error=access_denied&error_description=User%20denied&state=${state}`;
+
+    const auth = new AuthService(config);
+    const errors: (string | null)[] = [];
+    auth.authError$.subscribe((err) => errors.push(err?.message ?? null));
+    await firstValueFrom(auth.isLoading$.pipe(filter((value) => !value)));
+
+    expect(errors).toContain('User denied');
+    expect(await firstValueFrom(auth.isAuthenticated$)).toBe(false);
+    auth.ngOnDestroy();
   });
 });
 

@@ -190,12 +190,10 @@ export class AuthService implements OnDestroy {
       // Handle OIDC callback if URL has `code` param
       if (typeof window !== 'undefined') {
         const params = new URL(window.location.href).searchParams;
-        if (params.has('code') && params.has('state')) {
+        if (params.has('state') && (params.has('code') || params.has('error'))) {
           await this.client.init();
-          const success = await this.client.handleCallback();
-          this._isAuthenticated$.next(success);
-          if (success) this._user$.next(this.client.getUserInfo());
-          this._isLoading$.next(false);
+          // A successful callback emits 'login'; an OAuth error redirect emits 'error' (authError$).
+          await this.client.handleCallback();
           return;
         }
       }

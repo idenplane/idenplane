@@ -76,6 +76,8 @@ export class NavComponent {
 
 ### 3. Protect Routes with `authGuard`
 
+Keep `/login` public. By default, `authGuard` sends signed-out users there with the requested URL in the `next` query parameter.
+
 ```typescript
 // app.routes.ts
 import { Routes } from '@angular/router';
@@ -83,6 +85,7 @@ import { authGuard } from 'idenplane-angular';
 
 export const routes: Routes = [
   { path: '', component: HomeComponent },
+  { path: 'login', component: LoginComponent },
   {
     path: 'dashboard',
     component: DashboardComponent,
@@ -299,6 +302,7 @@ import { authGuard } from 'idenplane-angular';
 
 export const routes: Routes = [
   { path: '', component: HomeComponent },
+  { path: 'login', component: LoginComponent },
   {
     path: 'dashboard',
     component: DashboardComponent,
@@ -326,21 +330,24 @@ The guard reads configuration from `route.data`:
 | Data Key | Type | Description |
 |----------|------|-------------|
 | `roles` | `string[]` | Required roles (user must have all) |
-| `loginPath` | `string` | Redirect path for unauthenticated users (default: `/`) |
-| `forbiddenPath` | `string` | Redirect path when authenticated but lacks roles |
+| `loginPath` | `string` | Redirect path for signed-out users and users missing a required role (default: `/login`) |
+
+The guard adds `next` with the requested URL for signed-out users. If a signed-in user lacks any required role, the guard redirects to the same path with `?error=forbidden`.
 
 ### Custom Guard Configuration
 
+Set `data.loginPath` on a protected route to override `/login` for that route. This example sends users to `/sign-in` for both redirects.
+
 ```typescript
 export const routes: Routes = [
+  { path: 'sign-in', component: LoginComponent },
   {
     path: 'admin',
     component: AdminComponent,
     canActivate: [authGuard],
     data: {
       roles: ['admin'],
-      loginPath: '/login',
-      forbiddenPath: '/access-denied',
+      loginPath: '/sign-in',
     },
   },
 ];
