@@ -20,6 +20,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - The iOS SDK now decodes spaces in OAuth callback error descriptions correctly. For example, a silent sign-in without a session reports `User is not authenticated`.
+- The Android SDK now clears stored tokens and reports the user as signed out when the server rejects a refresh with `invalid_grant`, even when it includes an error description.
 - The Angular SDK now emits a single update on each of `isAuthenticated$`, `user$` and `isLoading$` when a sign-in callback succeeds. OAuth error redirects with `state` now reach `authError$`.
 - The Vue SDK now reports OAuth error redirects with `state` through `onError` before trying to restore an existing session. The JavaScript SDK clears the matching pending login.
 - The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.

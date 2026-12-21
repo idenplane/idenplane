@@ -31,9 +31,8 @@ import java.util.Base64
  * (Robolectric-backed) [TokenStorage], via the internal test-only constructor — so this covers
  * actual discovery caching, JSON parsing, and HTTP error handling, not a mock of them.
  *
- * [IdenplaneClient.login] is not covered here: it launches a real Chrome Custom Tab against a
- * [androidx.fragment.app.FragmentActivity], which needs a real device/emulator instrumentation
- * test, not a JVM unit test.
+ * [com.idenplane.sdk.live.LiveServerTest] covers [IdenplaneClient.login] by capturing the
+ * Custom Tab intent and driving the hosted pages over HTTP.
  */
 @RunWith(RobolectricTestRunner::class)
 class IdenplaneClientTest {
@@ -260,13 +259,13 @@ class IdenplaneClientTest {
         storage.accessToken = "stale-access-token"
         storage.refreshToken = "revoked-refresh-token"
         server.tokenStatus = 400
-        server.tokenBody = """{"error":"invalid_grant","error_description":"Token is not active"}"""
+        server.tokenBody = """{"error":"invalid_grant","error_description":"Invalid or expired refresh token"}"""
 
         try {
             client.refreshToken()
             fail("Expected ServerError")
         } catch (e: IdenplaneException.ServerError) {
-            // expected
+            assertEquals("Invalid or expired refresh token", e.message)
         }
 
         assertNull("Access token must be cleared after a definitive 4xx rejection", storage.accessToken)
