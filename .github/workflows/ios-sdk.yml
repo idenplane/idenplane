@@ -67,3 +67,72 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tail -n 40
           test "${PIPESTATUS[0]}" -eq 0
+
+  swift-live:
+    name: iOS SDK live
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: postgresql://idenplane_test:test_password@localhost:5432/idenplane_test
+      ADMIN_API_KEY: dev-admin-key
+      ADMIN_API_KEY_RL_PER_MINUTE: '300'
+      ADMIN_USER: admin
+      ADMIN_PASSWORD: e2e-test-admin
+      ADMIN_MFA_REQUIRED: 'false'
+      NODE_ENV: test
+      PORT: '3000'
+      IDENPLANE_URL: http://localhost:3000
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Hosted macOS runners have no Docker. Use the same major as ci.yml.
+      - name: Start PostgreSQL and create the test database
+        run: |
+          brew install postgresql@16
+          brew services start postgresql@16
+          export PATH="$(brew --prefix postgresql@16)/bin:$PATH"
+          for _ in $(seq 1 60); do
+            if pg_isready -h localhost -d postgres; then break; fi
+            sleep 1
+          done
+          psql -h localhost -d postgres -c "CREATE ROLE idenplane_test LOGIN PASSWORD 'test_password';"
+          createdb -h localhost -O idenplane_test idenplane_test
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Build backend
+        run: npm run build
+
+      - name: Start backend
+        run: |
+          node dist/main.js > backend.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf --max-time 5 "$IDENPLANE_URL/health" > /dev/null; then
+              echo "Backend is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend did not become healthy in time."
+          cat backend.log
+          exit 1
+
+      - name: Run the Swift live suite
+        env:
+          IDENPLANE_LIVE_URL: ${{ env.IDENPLANE_URL }}
+          IDENPLANE_LIVE_ADMIN_KEY: ${{ env.ADMIN_API_KEY }}
+        run: swift test --filter LiveServerTests
+
+      - name: Upload backend log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-sdk-backend-log
+          path: backend.log
