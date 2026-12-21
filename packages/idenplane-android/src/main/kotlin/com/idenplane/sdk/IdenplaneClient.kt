@@ -365,15 +365,10 @@ class IdenplaneClient internal constructor(
                 signer      = dpopSigner,
             )
         } catch (e: IdenplaneException.ServerError) {
-            // On a 4xx the server definitively rejects the refresh token
-            // (e.g. invalid_grant, revoked session).  Clear stored tokens so
-            // isAuthenticated returns false and the caller can redirect to login.
-            // On 5xx / network errors the tokens may still be valid, so we only
-            // clear on errors that originate from a 4xx response.
-            val message = e.message ?: ""
-            if (storage.refreshToken == refreshToken && (message.startsWith("HTTP 4") ||
-                message.contains("invalid_grant") ||
-                message.contains("Token is not active"))
+            // The server supplies a human-readable error_description alongside invalid_grant.
+            // Keep the session on transient errors and never clear a newer login.
+            if (e.httpStatus in 400..499 && e.oauthError == "invalid_grant" &&
+                storage.refreshToken == refreshToken
             ) {
                 cancelAutoRefresh()
                 storage.clear()
@@ -618,11 +613,14 @@ class IdenplaneClient internal constructor(
             result = send(result.nonce)
         }
         if (result.status !in 200..299) {
-            val message = if (body == null) "HTTP ${result.status}: ${result.body}" else runCatching {
-                val error = JSONObject(result.body)
-                error.optString("error_description").ifBlank { error.optString("error") }
-            }.getOrNull() ?: "HTTP ${result.status}"
-            throw IdenplaneException.ServerError(message)
+            val error = if (body == null) null else runCatching { JSONObject(result.body) }.getOrNull()
+            val code = error?.optString("error")
+            val message = if (body == null) {
+                "HTTP ${result.status}: ${result.body}"
+            } else {
+                error?.optString("error_description")?.ifBlank { code } ?: "HTTP ${result.status}"
+            }
+            throw IdenplaneException.ServerError(message, result.status, code)
         }
         result.body
     }

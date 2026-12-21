@@ -165,7 +165,13 @@ sealed class IdenplaneException(message: String, cause: Throwable? = null) :
         IdenplaneException(message, cause)
 
     /** The Idenplane server returned an error response. */
-    class ServerError(message: String) : IdenplaneException(message)
+    class ServerError internal constructor(
+        message: String,
+        internal val httpStatus: Int?,
+        internal val oauthError: String?,
+    ) : IdenplaneException(message) {
+        constructor(message: String) : this(message, null, null)
+    }
 
     /** The authorization callback contained an error. */
     class CallbackError(message: String) : IdenplaneException(message)

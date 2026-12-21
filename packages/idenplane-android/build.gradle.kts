@@ -119,6 +119,8 @@ dependencies {
     // classpath — MockWebServer is the standard substitute for exercising real HTTP/JSON
     // handling in Android JVM unit tests.
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Parse the hosted login form and its escaped hidden fields in the live JVM tests.
+    testImplementation("org.jsoup:jsoup:1.21.2")
     // Plain JVM unit tests run against a stub android.jar whose methods throw
     // ("not mocked") rather than doing anything — Robolectric swaps in real
     // framework-class implementations (needed here for android.util.Base64).
