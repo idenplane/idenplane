@@ -23,6 +23,7 @@ final class TokenStorage: @unchecked Sendable {
         case idToken      = "id_token"
         case pkceVerifier = "pkce_verifier"
         case authState    = "auth_state"
+        case authNonce    = "auth_nonce"
     }
 
     // MARK: - Convenience accessors
@@ -62,7 +63,20 @@ final class TokenStorage: @unchecked Sendable {
         }
     }
 
+    var authNonce: String? {
+        get { read(key: .authNonce) }
+        set {
+            if let newValue { write(newValue, key: .authNonce) } else { delete(key: .authNonce) }
+        }
+    }
+
     // MARK: - Bulk operations
+
+    func clearPendingLogin() {
+        pkceVerifier = nil
+        authState = nil
+        authNonce = nil
+    }
 
     /// Store a full token response.
     func store(_ tokens: TokenResponse) {
@@ -71,7 +85,7 @@ final class TokenStorage: @unchecked Sendable {
         idToken      = tokens.idToken
     }
 
-    /// Remove all stored tokens and PKCE state.
+    /// Remove all stored tokens and pending login data.
     func clear() {
         Key.allCases.forEach { delete(key: $0) }
     }

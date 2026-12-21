@@ -78,6 +78,7 @@ enum AuthorizationRequest {
         authorizationEndpoint: String,
         config: AuthConfig,
         state: String,
+        nonce: String,
         codeChallenge: String,
         options: LoginOptions = LoginOptions(),
         dpopJkt: String? = nil
@@ -107,6 +108,7 @@ enum AuthorizationRequest {
             URLQueryItem(name: "redirect_uri",            value: config.redirectUri),
             URLQueryItem(name: "scope",                   value: config.scopes.joined(separator: " ")),
             URLQueryItem(name: "state",                   value: state),
+            URLQueryItem(name: "nonce",                   value: nonce),
             URLQueryItem(name: "code_challenge",          value: codeChallenge),
             URLQueryItem(name: "code_challenge_method",   value: "S256"),
         ]

@@ -19,10 +19,10 @@ final class LiveServerTests: XCTestCase {
         let login = try await authorize(dpop: dpop)
         try await login.client.handleRedirectURL(login.callback)
         let initial = try await login.checkTokensAndUser()
-        XCTAssertEqual(initial.idClaims.nonce, login.nonce)
+        XCTAssertEqual(try XCTUnwrap(initial.idClaims.nonce), login.nonce)
 
         // A new client must recover the refresh token and, for DPoP, the same
-        // signing key. It has no cached nonce for the token endpoint.
+        // signing key and handle a fresh DPoP challenge at the token endpoint.
         let restored = IdenplaneClient(config: login.config, urlSession: login.server.session)
         XCTAssertTrue(restored.getAccessToken() == initial.access)
         try await restored.refreshToken()
@@ -83,6 +83,7 @@ final class LiveServerTests: XCTestCase {
             XCTAssertEqual(description, "User is not authenticated")
         }
         login.assertSignedOut()
+        login.assertPendingLoginCleared()
     }
 
     @MainActor
@@ -134,6 +135,9 @@ final class LiveServerTests: XCTestCase {
         try server.checkEndpoint(authorization, expected: issuer.absoluteString + "/protocol/openid-connect/auth")
         let request = try parameters(authorization)
         try checkAuthorization(request, config: config, storage: storage, prompt: prompt)
+        let nonce = try XCTUnwrap(request["nonce"])
+        XCTAssertFalse(nonce.isEmpty)
+        XCTAssertEqual(storage.authNonce, nonce, "Could not read pending nonce from Keychain")
 
         let callback: URL
         if prompt == "none" {
@@ -152,7 +156,7 @@ final class LiveServerTests: XCTestCase {
         return Login(
             server: server, config: config, client: client, storage: storage,
             issuer: issuer, username: username, userID: user.id,
-            nonce: request["nonce"], jkt: request["dpop_jkt"], callback: callback
+            nonce: nonce, jkt: request["dpop_jkt"], callback: callback
         )
     }
 
@@ -198,14 +202,13 @@ private struct Login {
     let issuer: URL
     let username: String
     let userID: String
-    let nonce: String?
+    let nonce: String
     let jkt: String?
     let callback: URL
 
     func checkTokensAndUser() async throws -> (access: String, refresh: String, id: String, idClaims: Claims) {
         XCTAssertTrue(client.isAuthenticated)
-        XCTAssertTrue(storage.pkceVerifier == nil)
-        XCTAssertNil(storage.authState)
+        assertPendingLoginCleared()
         let access = try XCTUnwrap(client.getAccessToken())
         // The client exposes UserInfo and the access token. Inspect the other
         // two tokens where the SDK saved them, without seeding any Keychain data.
@@ -234,6 +237,12 @@ private struct Login {
         XCTAssertEqual(user.givenName, "Zoë")
         XCTAssertEqual(user.familyName, "Rivera")
         return (access, refresh, id, idClaims)
+    }
+
+    func assertPendingLoginCleared() {
+        XCTAssertTrue(storage.pkceVerifier == nil)
+        XCTAssertNil(storage.authState)
+        XCTAssertNil(storage.authNonce)
     }
 
     func assertSignedOut() {

@@ -100,8 +100,8 @@ public final class IdenplaneClient: NSObject {
     // MARK: - Login
 
     /// Start a login in an external browser. Open the returned URL and pass the
-    /// callback to `handleRedirectURL(_:)`. Each call replaces the pending state
-    /// and PKCE verifier for this realm and client.
+    /// callback to `handleRedirectURL(_:)`. Each call replaces the pending state,
+    /// OIDC nonce and PKCE verifier for this realm and client.
     public func authorizationURL(options: LoginOptions = LoginOptions()) async throws -> URL {
         try AuthorizationRequest.validate(options)
         let oidc = try await fetchDiscovery()
@@ -110,14 +110,17 @@ public final class IdenplaneClient: NSObject {
         let verifier = PKCEHelper.generateCodeVerifier()
         let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
         let state     = PKCEHelper.generateState()
+        let nonce     = PKCEHelper.generateState()
 
         storage.pkceVerifier = verifier
         storage.authState    = state
+        storage.authNonce    = nonce
 
         return try AuthorizationRequest.url(
             authorizationEndpoint: oidc.authorizationEndpoint,
             config: config,
             state: state,
+            nonce: nonce,
             codeChallenge: challenge,
             options: options,
             dpopJkt: dpopJkt
@@ -202,6 +205,9 @@ public final class IdenplaneClient: NSObject {
         )
 
         if let error = params["error"] {
+            if let state = params["state"], state == storage.authState {
+                storage.clearPendingLogin()
+            }
             let description = params["error_description"] ?? error
             throw IdenplaneError.callbackError(description)
         }
@@ -218,6 +224,7 @@ public final class IdenplaneClient: NSObject {
         guard let verifier = storage.pkceVerifier else {
             throw IdenplaneError.pkceVerifierMissing
         }
+        let expectedNonce = storage.authNonce
 
         let tokens = try await exchangeCode(
             code: code,
@@ -225,9 +232,12 @@ public final class IdenplaneClient: NSObject {
             tokenEndpoint: oidcConfig.tokenEndpoint
         )
 
+        // A new login may have replaced this one during the exchange.
+        guard storage.authState == storedState else { throw IdenplaneError.stateMismatch }
+        // The code is spent even if the ID token fails validation.
+        storage.clearPendingLogin()
+        try assertIdTokenNonce(tokens.idToken, expected: expectedNonce)
         storage.store(tokens)
-        storage.pkceVerifier = nil
-        storage.authState    = nil
         scheduleAutoRefresh()
     }
 
@@ -468,6 +478,15 @@ public final class IdenplaneClient: NSObject {
 
     // MARK: - JWT helpers
 
+    private func assertIdTokenNonce(_ idToken: String?, expected: String?) throws {
+        guard let idToken else { return }
+        guard let expected, !expected.isEmpty,
+              let nonce = jwtPayload(from: idToken)?["nonce"] as? String,
+              nonce.utf8.elementsEqual(expected.utf8) else {
+            throw IdenplaneError.callbackError("ID token nonce mismatch")
+        }
+    }
+
     private func isTokenExpired(_ token: String) -> Bool {
         guard let expiry = jwtExpiry(from: token) else { return true }
         return Date().timeIntervalSince1970 >= expiry
@@ -478,8 +497,8 @@ public final class IdenplaneClient: NSObject {
     }
 
     private func jwtPayload(from token: String) -> [String: Any]? {
-        let parts = token.split(separator: ".")
-        guard parts.count == 3 else { return nil }
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
 
         var base64 = String(parts[1])
         // Pad to a multiple of 4
