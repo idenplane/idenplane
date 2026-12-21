@@ -166,6 +166,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(robolectricAndroidAll).withPropertyName("robolectricAndroidAll")
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricJarDir.get().asFile.absolutePath)
+    // Print each test with its result, so CI logs show the live tests ran rather than skipped.
+    testLogging { events("passed", "skipped", "failed") }
 }
 
 // Real Maven Central publishing via the Central Portal (the old OSSRH

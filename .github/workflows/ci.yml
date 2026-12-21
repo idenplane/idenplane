@@ -913,6 +913,7 @@ jobs:
         env:
           IDENPLANE_LIVE_URL: http://localhost:3000
           IDENPLANE_LIVE_ADMIN_KEY: dev-admin-key
+          IDENPLANE_LIVE_REQUIRED: "1"
         run: ./gradlew $GRADLE_RETRY testDebugUnitTest --tests 'com.idenplane.sdk.live.*' --stacktrace
 
       - name: Check Robolectric downloaded nothing

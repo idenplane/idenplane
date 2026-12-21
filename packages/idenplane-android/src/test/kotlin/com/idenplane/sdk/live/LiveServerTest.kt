@@ -40,7 +40,10 @@ class LiveServerTest {
     private fun live(dpop: Boolean = false, test: suspend () -> Unit) {
         val url = System.getenv("IDENPLANE_LIVE_URL").orEmpty().trim().trimEnd('/')
         val key = System.getenv("IDENPLANE_LIVE_ADMIN_KEY").orEmpty()
-        assumeTrue("Set IDENPLANE_LIVE_URL and IDENPLANE_LIVE_ADMIN_KEY", url.isNotBlank() && key.isNotBlank())
+        val configured = url.isNotBlank() && key.isNotBlank()
+        // CI sets IDENPLANE_LIVE_REQUIRED so a missing server fails the job instead of skipping.
+        check(configured || System.getenv("IDENPLANE_LIVE_REQUIRED") != "1") { "IDENPLANE_LIVE_REQUIRED is set but the live server env is missing" }
+        assumeTrue("Set IDENPLANE_LIVE_URL and IDENPLANE_LIVE_ADMIN_KEY", configured)
 
         LiveRealm(url, key).use {
             realm = it
