@@ -99,6 +99,31 @@ public final class IdenplaneClient: NSObject {
 
     // MARK: - Login
 
+    /// Start a login in an external browser. Open the returned URL and pass the
+    /// callback to `handleRedirectURL(_:)`. Each call replaces the pending state
+    /// and PKCE verifier for this realm and client.
+    public func authorizationURL(options: LoginOptions = LoginOptions()) async throws -> URL {
+        try AuthorizationRequest.validate(options)
+        let oidc = try await fetchDiscovery()
+        let dpopJkt = try dpopSigner?.thumbprint()
+
+        let verifier = PKCEHelper.generateCodeVerifier()
+        let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
+        let state     = PKCEHelper.generateState()
+
+        storage.pkceVerifier = verifier
+        storage.authState    = state
+
+        return try AuthorizationRequest.url(
+            authorizationEndpoint: oidc.authorizationEndpoint,
+            config: config,
+            state: state,
+            codeChallenge: challenge,
+            options: options,
+            dpopJkt: dpopJkt
+        )
+    }
+
     /// Open an `ASWebAuthenticationSession` to perform the OAuth 2.0 PKCE login flow.
     ///
     /// On success the tokens are stored in the Keychain and auto-refresh is scheduled.
@@ -113,25 +138,7 @@ public final class IdenplaneClient: NSObject {
         options: LoginOptions = LoginOptions(),
         presentationContextProvider: ASWebAuthenticationPresentationContextProviding? = nil
     ) async throws {
-        try AuthorizationRequest.validate(options)
-        let oidc = try await fetchDiscovery()
-        let dpopJkt = try dpopSigner?.thumbprint()
-
-        let verifier = PKCEHelper.generateCodeVerifier()
-        let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
-        let state     = PKCEHelper.generateState()
-
-        storage.pkceVerifier = verifier
-        storage.authState    = state
-
-        let authURL = try AuthorizationRequest.url(
-            authorizationEndpoint: oidc.authorizationEndpoint,
-            config: config,
-            state: state,
-            codeChallenge: challenge,
-            options: options,
-            dpopJkt: dpopJkt
-        )
+        let authURL = try await authorizationURL(options: options)
 
         guard let callbackScheme = URL(string: config.redirectUri)?.scheme else {
             throw IdenplaneError.invalidRedirectURI(config.redirectUri)
@@ -172,8 +179,7 @@ public final class IdenplaneClient: NSObject {
             session.start()
         }
 
-        try await handleCallback(url: callbackURL, oidcConfig: oidc)
-        scheduleAutoRefresh()
+        try await handleRedirectURL(callbackURL)
     }
 
     // MARK: - Callback handling
@@ -181,14 +187,14 @@ public final class IdenplaneClient: NSObject {
     /// Handle an inbound redirect URI after authorization — call from your AppDelegate/SceneDelegate
     /// `openURL` handler if using a custom URL scheme outside of ASWebAuthenticationSession.
     public func handleRedirectURL(_ url: URL) async throws {
-        let oidc = try await fetchDiscovery()
-        try await handleCallback(url: url, oidcConfig: oidc)
-        scheduleAutoRefresh()
-    }
-
-    private func handleCallback(url: URL, oidcConfig: OIDCConfiguration) async throws {
-        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let params     = Dictionary(
+        let oidcConfig = try await fetchDiscovery()
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        // OAuth query responses use form encoding. Decode "+" as a space
+        // before URLComponents decodes percent escapes, preserving "%2B".
+        if let query = components?.percentEncodedQuery {
+            components?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%20")
+        }
+        let params = Dictionary(
             uniqueKeysWithValues: (components?.queryItems ?? []).compactMap { item -> (String, String)? in
                 guard let value = item.value else { return nil }
                 return (item.name, value)
@@ -222,6 +228,7 @@ public final class IdenplaneClient: NSObject {
         storage.store(tokens)
         storage.pkceVerifier = nil
         storage.authState    = nil
+        scheduleAutoRefresh()
     }
 
     // MARK: - Logout

@@ -115,6 +115,8 @@ Button("Sign in") {
 
 `login()` opens an `ASWebAuthenticationSession` (Safari-based in-app browser) that navigates to the Idenplane authorization endpoint. When the user completes authentication, the browser redirects back to your app, and the SDK automatically exchanges the authorization code for tokens.
 
+If your app manages the browser, open the URL returned by `try await authMe.authorizationURL()`. Pass the callback URL to `try await authMe.handleRedirectURL(callbackURL)`. The SDK performs discovery, saves the state and PKCE verifier, and exchanges the code just as it does in `login()`. Starting another login for the same realm and client replaces the pending one.
+
 ### Open the login page in the app's language
 
 `login(options:)` takes optional authorization request parameters (Idenplane 0.21.0+ tags):
@@ -346,6 +348,10 @@ struct ContentView: View {
     }
 }
 ```
+
+## Live tests
+
+On macOS, run `swift test --filter LiveServerTests` from the repository root with `IDENPLANE_LIVE_URL` set to the test server's base URL and `IDENPLANE_LIVE_ADMIN_KEY` set to its admin API key. Without both variables, the tests skip. Each test creates and deletes its own realm and uses the macOS Keychain.
 
 ## License
 

@@ -156,14 +156,18 @@ enum DpopSigningKey {
 }
 
 enum KeychainDpopKeyStore {
-    static func loadOrCreate(config: AuthConfig) throws -> DpopSigningKey {
+    static func query(for config: AuthConfig) throws -> [String: Any] {
         let identity = [config.serverUrl.absoluteString, config.realm, config.clientId]
         let scope = Data(SHA256.hash(data: try JSONEncoder().encode(identity))).base64URLEncodedString()
-        let query: [String: Any] = [
+        return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.idenplane.sdk.dpop",
             kSecAttrAccount as String: scope,
         ]
+    }
+
+    static func loadOrCreate(config: AuthConfig) throws -> DpopSigningKey {
+        let query = try self.query(for: config)
 
         func load() throws -> DpopSigningKey? {
             var lookup = query
