@@ -104,27 +104,38 @@ describe('createAuthMiddleware', () => {
     expect(NR.redirect).not.toHaveBeenCalled();
   });
 
-  it('passes through the login path itself', async () => {
-    const middleware = createAuthMiddleware(config);
-    const req = makeRequest({ pathname: '/login', authHeader: null, cookieValue: null });
+  it.each([
+    ['/', '/'],
+    ['/login', '/login'],
+    ['/login/', '/login'],
+    ['/login/callback', '/login'],
+    ['/login', '/login/'],
+    ['/login/callback', '/login/'],
+  ])('allows protected %s when loginPath is %s', async (pathname, loginPath) => {
+    const middleware = createAuthMiddleware({ ...config, loginPath, protectedPaths: [pathname] });
     const NR = makeNextResponse();
 
-    await middleware(req as never, NR);
+    await middleware(makeRequest({ pathname }), NR);
 
     expect(NR.next).toHaveBeenCalled();
+    expect(NR.redirect).not.toHaveBeenCalled();
   });
 
-  it('redirects to login when no token is present on a protected path', async () => {
-    const middleware = createAuthMiddleware(config);
-    const req = makeRequest({ pathname: '/dashboard', authHeader: null, cookieValue: null });
+  it.each([
+    ['/dashboard', '/login'],
+    ['/dashboard', '/'],
+    ['/login-admin', '/login'],
+    ['/loginfoo', '/login'],
+    ['/login-admin', '/login/'],
+  ])('redirects protected %s to %s without a token', async (pathname, loginPath) => {
+    const middleware = createAuthMiddleware({ ...config, loginPath, protectedPaths: [pathname] });
     const NR = makeNextResponse();
 
-    await middleware(req as never, NR);
+    await middleware(makeRequest({ pathname }), NR);
 
-    expect(NR.redirect).toHaveBeenCalled();
-    const redirectUrl = NR.redirectUrls[0];
-    expect(redirectUrl).toContain('/login');
-    expect(redirectUrl).toContain('next=%2Fdashboard');
+    expect(NR.redirectUrls).toEqual([
+      `http://localhost${loginPath}?next=${encodeURIComponent(pathname)}`,
+    ]);
   });
 
   it('allows a request with a valid Bearer token', async () => {
@@ -156,18 +167,18 @@ describe('createAuthMiddleware', () => {
     expect(NR.redirect).toHaveBeenCalled();
   });
 
-  it('allows a request with a valid auth cookie', async () => {
-    const middleware = createAuthMiddleware(config);
-    const req = makeRequest({
-      pathname: '/api/protected/data',
-      authHeader: null,
-      cookieValue: FUTURE_TOKEN,
-    });
+  it.each([
+    ['/api/protected/data', '/login'],
+    ['/dashboard', '/'],
+  ])('allows %s with a valid auth cookie when loginPath is %s', async (pathname, loginPath) => {
+    const middleware = createAuthMiddleware({ ...config, loginPath });
+    const req = makeRequest({ pathname, cookieValue: FUTURE_TOKEN });
     const NR = makeNextResponse();
 
-    await middleware(req as never, NR);
+    await middleware(req, NR);
 
     expect(NR.next).toHaveBeenCalled();
+    expect(NR.redirect).not.toHaveBeenCalled();
   });
 
   it('redirects when the auth cookie is expired', async () => {

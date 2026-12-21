@@ -17,6 +17,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.
 - The JavaScript SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce during sign-in and silent refresh.
+- The Next.js middleware now exempts only the login path and its subpaths from authentication on protected routes. Setting `loginPath` to `/` exempts only `/`.
 - The CLI now sends CSV user fields `enabled`, `emailVerified` and `temporary` as booleans. Blank cells use server defaults, and invalid values fail only the affected row.
 - CLI commands with `--json` now write one JSON document to stdout, including bulk imports, migration reports, upgrade previews with no pending migrations, and upgrade history. Full upgrades combine all phases in one report.
 - CLI `migrate` now exits with status 1 when the server returns any report errors, including a missing target realm, even on HTTP 200.
