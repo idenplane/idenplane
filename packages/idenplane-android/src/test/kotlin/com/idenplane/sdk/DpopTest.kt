@@ -79,13 +79,13 @@ class DpopTest {
         enqueueDiscovery()
         server.enqueue(response(400, """{"error":"use_dpop_nonce"}""").setHeader("DPoP-Nonce", "as-1"))
         server.enqueue(response(200, tokens()).setHeader("DPoP-Nonce", "as-2"))
-        storage.authState = "state"
-        storage.pkceVerifier = "verifier"
+        storage.saveLoginTransaction("state", "verifier", "oidc-nonce")
         val client = client()
         val jkt = DpopSigner { key }.thumbprint()
         val authorization = IdenplaneClient.buildAuthorizationUri(
-            server.url("/authorize").toString(), config, "state", "challenge", dpopJkt = jkt,
+            server.url("/authorize").toString(), config, "state", "challenge", nonce = "oidc-nonce", dpopJkt = jkt,
         )
+        assertEquals("oidc-nonce", authorization.getQueryParameter("nonce"))
         val callback = Intent().apply { data = Uri.parse("${config.redirectUri}?code=code&state=state") }
         assertTrue(client.handleRedirectIntent(callback))
         assertEquals("refresh", storage.refreshToken)

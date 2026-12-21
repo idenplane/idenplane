@@ -84,6 +84,9 @@ class LiveServerTest {
         assertEquals("openid profile email", uri.getQueryParameter("scope"))
         assertFalse(storage.authState.isNullOrBlank())
         assertEquals(storage.authState, uri.getQueryParameter("state"))
+        val nonce = uri.getQueryParameter("nonce")
+        assertFalse("Missing OIDC nonce", nonce.isNullOrBlank())
+        assertEquals(storage.authNonce, nonce)
         val verifier = checkNotNull(storage.pkceVerifier)
         assertTrue(verifier.length in 43..128)
         assertEquals("S256", uri.getQueryParameter("code_challenge_method"))
@@ -97,6 +100,7 @@ class LiveServerTest {
         assertTrue(client.handleRedirectIntent(Intent(Intent.ACTION_VIEW, callback)))
         assertTrue(storage.pkceVerifier == null)
         assertNull(storage.authState)
+        assertNull(storage.authNonce)
         assertTrue(client.isAuthenticated)
         assertTrue(client.authState.value)
     }
@@ -121,7 +125,7 @@ class LiveServerTest {
         exchange(realm.signIn(authorization))
         val jkt = authorization.getQueryParameter("dpop_jkt")
         val first = checkSession(jkt)
-        assertEquals(authorization.getQueryParameter("nonce"), first.opt("nonce"))
+        assertEquals(authorization.getQueryParameter("nonce"), first.getString("nonce"))
         val access = client.getAccessToken()
         val refresh = storage.refreshToken
         val id = storage.idToken

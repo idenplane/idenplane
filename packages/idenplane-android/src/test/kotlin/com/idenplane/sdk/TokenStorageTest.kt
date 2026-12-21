@@ -35,12 +35,14 @@ class TokenStorageTest {
         storage.idToken = "idt-1"
         storage.pkceVerifier = "verifier-1"
         storage.authState = "state-1"
+        storage.authNonce = "nonce-1"
 
         assertEquals("at-1", storage.accessToken)
         assertEquals("rt-1", storage.refreshToken)
         assertEquals("idt-1", storage.idToken)
         assertEquals("verifier-1", storage.pkceVerifier)
         assertEquals("state-1", storage.authState)
+        assertEquals("nonce-1", storage.authNonce)
     }
 
     @Test
@@ -58,6 +60,7 @@ class TokenStorageTest {
         assertNull(storage.idToken)
         assertNull(storage.pkceVerifier)
         assertNull(storage.authState)
+        assertNull(storage.authNonce)
     }
 
     @Test
@@ -95,8 +98,7 @@ class TokenStorageTest {
     fun `clear removes everything`() {
         storage.accessToken = "at-4"
         storage.refreshToken = "rt-4"
-        storage.pkceVerifier = "verifier-4"
-        storage.authState = "state-4"
+        storage.saveLoginTransaction("state-4", "verifier-4", "nonce-4")
 
         storage.clear()
 
@@ -105,6 +107,7 @@ class TokenStorageTest {
         assertNull(storage.idToken)
         assertNull(storage.pkceVerifier)
         assertNull(storage.authState)
+        assertNull(storage.authNonce)
     }
 
     @Test
