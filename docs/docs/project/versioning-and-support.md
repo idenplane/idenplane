@@ -28,7 +28,7 @@ Before 1.0 the server was at `0.MINOR.PATCH`, and a minor release (0.8.0 → 0.9
 
 ### SDKs and other packages
 
-The SDKs and tools are released separately from the server, each from its own git tag (see [Releasing](/contributing/releasing)). Most are past 1.0, for example `idenplane-sdk` 2.3.1 and `idenplane-java-core` 1.3.1. They follow ordinary SemVer: a patch fixes bugs, a minor adds API or moves a dependency that consumers inherit, and a major breaks consumers of that package.
+The SDKs and tools are released separately from the server, each from its own git tag (see [Releasing](/contributing/releasing)). Most are past 1.0, for example `idenplane-sdk` 2.3.1 and `idenplane-java-core` 1.4.0. They follow ordinary SemVer: a patch fixes bugs, a minor adds API or moves a dependency that consumers inherit, and a major breaks consumers of that package.
 
 The SDKs speak standard OAuth 2.0 and OpenID Connect to the server. They are not tied to a server version.
 
@@ -40,7 +40,7 @@ The chart in `helm/idenplane` has its own SemVer `version`. Its `appVersion` is 
 
 | Version | Security fixes |
 |---|---|
-| The latest release (today 1.4.0) | Yes |
+| The latest release (today 1.5.0) | Yes |
 | Every earlier release, including earlier patches of the same minor | No. Upgrade to the latest release. |
 
 Fixes are released as a new version cut from `main`. There are no maintenance branches and no backports to older minors. With one maintainer and minor releases that have come days or weeks apart, a support window for older lines is not something the project can honestly offer yet. If that changes, this page will say so before it applies.
@@ -108,6 +108,7 @@ Each value below comes from the release's tag in the repository or from its CI r
 
 | Server | Helm chart | `idenplane-sdk` tested in CI | Node.js | PostgreSQL | Redis | Kubernetes (CI) |
 |---|---|---|---|---|---|---|
+| 1.5.0 | 0.34.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 1.4.0 | 0.33.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 1.3.0 | 0.32.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 1.2.0 | 0.31.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |

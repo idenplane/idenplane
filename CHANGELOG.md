@@ -9,6 +9,23 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+A minor release of fixes and additions found while connecting Oracle APEX to Idenplane.
+- **Roles and groups reach applications that read UserInfo.** A new optional `groups` scope sends a flat list of group names, and a role list mapper with a custom claim name sends a flat list of roles. See [Roles and groups in tokens](https://docs.idenplane.com/guides/roles-and-groups-in-tokens).
+- **Turning MFA on no longer strands signed-in users.** A user without a second factor who opens an application that requires MFA is taken to enrolment and then back to the application.
+- **MFA can be required for a group or a realm role,** not only for a realm, a client or an organization.
+- **SDK release that goes with this version:** the Java SDK 1.4.0. The Go SDK and the iOS SDK are tagged 1.5.0 with no change.
+
+### Before you upgrade
+
+- **Database:** two migrations run at startup. One adds the optional `groups` client scope to every realm that has no scope of that name. The other adds a `requireMfa` column, default `false`, to groups and roles. Back up the database first, as for any upgrade.
+- **A scope named `groups` is now built in.** Scripts that create a client scope named `groups` on a new realm get `409 Conflict`. Use the built-in scope, or keep your own on realms where it already exists: the migration leaves it untouched.
+- **Role list mappers with a custom claim name now work.** Such a mapper used to be saved and then ignored. After the upgrade it adds its claim. Check for a claim name your applications already use for something else.
+- **The admin API validates protocol mappers.** An unknown `mapperType`, a missing required setting or a reserved claim name is now answered with `400`. Stored mappers are not changed.
+- **Webhooks:** subscriptions to all events also receive the new `user.logout_error`.
+- **Java SDK 1.4.0:** use `buildAuthorizationRequest` and pass its nonce to `validateIdToken(idToken, expectedNonce)`. The one-argument `validateIdToken` still works and is deprecated: it does not check the nonce.
+
 ### Added
 
 - Protocol mappers now emit flat realm role lists under custom claim names, validate mapper settings, and can copy `acr` and `amr` from the access token to UserInfo. A migration adds the optional `groups` scope to realms without one.
@@ -2252,7 +2269,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/idenplane/idenplane/releases/tag/v1.5.0
 [1.4.0]: https://github.com/idenplane/idenplane/releases/tag/v1.4.0
 [1.3.0]: https://github.com/idenplane/idenplane/releases/tag/v1.3.0
 [1.2.0]: https://github.com/idenplane/idenplane/releases/tag/v1.2.0
