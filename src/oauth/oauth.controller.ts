@@ -22,17 +22,25 @@ import {
 } from './authorization-response.js';
 import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
 import { RequestObjectService } from './request-object.service.js';
+import { LoginFlowService } from '../login/login-flow.service.js';
+import { MfaService } from '../mfa/mfa.service.js';
+import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import { LoginService } from '../login/login.service.js';
 import { I18nService } from '../theme/i18n.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import {
+  ACR_MFA,
   ACR_PASSWORD,
+  ACR_WEBAUTHN,
   amrForSessionAcr,
   resolveRequiredAcr,
 } from '../authn-core/acr.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
-import type { AuthorizeParams } from '../authn-core/oauth-params.js';
+import {
+  pickOAuthParams,
+  type AuthorizeParams,
+} from '../authn-core/oauth-params.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -113,6 +121,9 @@ export class OAuthController {
     private readonly themeRender: ThemeRenderService,
     private readonly flowRuntime: FlowRuntimeService,
     private readonly requestObjects: RequestObjectService,
+    private readonly loginFlow: LoginFlowService,
+    private readonly mfa: MfaService,
+    private readonly webAuthn: WebAuthnService,
     @Optional() private readonly i18n?: I18nService,
     @Optional() private readonly par?: PushedAuthorizationService,
   ) {}
@@ -207,6 +218,7 @@ export class OAuthController {
           pageTitle: serverText('pageTitleRequestError'),
           errorTitle: serverText('errorTitleCannotComplete'),
           errorMessage: this.describeAuthError(err),
+          backUrl: `/realms/${realm.name}/login`,
         },
         req,
       );
@@ -510,21 +522,13 @@ export class OAuthController {
           );
         }
 
-        // ── Step-up ACR check ────────────────────────────────────────────────
-        //
-        // Determine the highest required ACR from two sources:
-        //   1. The `acr_values` query parameter (client request)
-        //   2. The client's `requiredAcr` configuration (server-enforced policy)
-        const requestedAcr = query['acr_values']
-          ? query['acr_values'].split(' ')[0] // take the highest-preference value
-          : null;
-        // With ENFORCE_ACR_ON_FRESH_LOGIN, the `claims` acr counts too, and
-        // an essential one no level here can meet is refused outright.
+        // Keep the server's floor separate from voluntary preferences.
+        // An unavailable preference must never mask a mandatory MFA step.
         const enforceAcr = isEnforceAcrOnFreshLoginEnabled();
-        if (
-          enforceAcr &&
-          essentialAcrFromClaimsParam(query['claims'])?.kind === 'unsupported'
-        ) {
+        const essential = enforceAcr
+          ? essentialAcrFromClaimsParam(query['claims'])
+          : null;
+        if (essential?.kind === 'unsupported') {
           return this.redirectWithError(
             res,
             realm,
@@ -533,70 +537,83 @@ export class OAuthController {
             'The requested authentication level is not supported',
           );
         }
-        const claimsAcr = enforceAcr
-          ? acrFromClaimsParam(query['claims'])
-          : null;
-        const clientRequiredAcr = client.requiredAcr ?? null;
-        //   3. Continuous verification: a session of this user flagged for
-        //      step-up by risk (applies to this user only)
-        const riskRequiredAcr = loginSession
-          ? await this.stepUpService.getRiskRequiredAcr(
-              realm.id,
-              loginSession.userId,
-            )
-          : null;
-
-        // The strongest of the three requirements
-        const requiredAcr = resolveRequiredAcr(
-          requestedAcr,
-          claimsAcr,
-          clientRequiredAcr,
-          riskRequiredAcr,
+        const risk = await this.stepUpService.getRiskRequiredAcr(
+          realm.id,
+          user.id,
+        );
+        const mandatory = resolveRequiredAcr(
+          client.requiredAcr,
+          risk,
+          essential?.acr,
+        );
+        const target = resolveRequiredAcr(
+          mandatory,
+          query['acr_values']?.split(/\s+/).find(Boolean),
+          enforceAcr ? acrFromClaimsParam(query['claims']) : null,
         );
 
-        if (
-          silent &&
-          requiredAcr &&
-          !this.stepUpService.satisfiesAcr(sessionAcr, requiredAcr)
-        ) {
-          return this.redirectWithError(
-            res,
-            realm,
-            query,
-            'interaction_required',
-            'Additional authentication is required',
-          );
-        }
+        if (target && !this.stepUpService.satisfiesAcr(sessionAcr, target)) {
+          const required =
+            !!mandatory &&
+            !this.stepUpService.satisfiesAcr(sessionAcr, mandatory);
+          const passkey =
+            target === ACR_WEBAUTHN &&
+            realm.webAuthnEnabled &&
+            (await this.webAuthn.hasCredentials(user.id, realm.id));
+          const enrolled = !passkey && (await this.mfa.isMfaEnabled(user.id));
 
-        if (requiredAcr) {
-          if (loginSession) {
-            const stepUpNeeded = !this.stepUpService.satisfiesAcr(
-              sessionAcr,
-              requiredAcr,
-            );
-
-            if (stepUpNeeded) {
-              // Redirect to step-up challenge, passing the original OAuth params
-              // so the flow can resume after the step-up completes.
-              const stepUpParams = new URLSearchParams();
-              stepUpParams.set('acr', requiredAcr);
-              stepUpParams.set('client_id', client.clientId);
-              // session_token is intentionally omitted — the step-up challenge
-              // endpoint reads the session from the IDENPLANE_SESSION cookie so
-              // the token is never exposed in URLs, server logs, or Referer headers.
-              // Encode the original OAuth params as a `continue` parameter so
-              // the step-up UI can redirect back after success.
-              const continueUrl = `/realms/${realm.name}/protocol/openid-connect/auth?${new URLSearchParams(query).toString()}`;
-              stepUpParams.set('continue', continueUrl);
-
-              return res.redirect(
-                302,
-                `/realms/${realm.name}/step-up/challenge?${stepUpParams.toString()}`,
+          // A voluntary request alone never forces enrolment, even with
+          // prompt=none. Continue through normal consent at the actual ACR.
+          if (required || passkey || (target === ACR_MFA && enrolled)) {
+            if (silent) {
+              return this.redirectWithError(
+                res,
+                realm,
+                query,
+                'interaction_required',
+                'Additional authentication is required',
               );
             }
+            if (!loginSession || (mandatory === ACR_WEBAUTHN && !passkey)) {
+              return this.redirectWithError(
+                res,
+                realm,
+                query,
+                UNMET_AUTHENTICATION_REQUIREMENTS,
+                'The requested authentication level cannot be met by this sign-in',
+              );
+            }
+            if (boundFlow) {
+              return this.flowRuntime.beginFromAuthorize(
+                realm,
+                boundFlow,
+                query,
+                req,
+                res,
+              );
+            }
+            if (passkey) {
+              return this.handlePromptLogin(res, realm.name, query);
+            }
+            // Store only the hosted authorization parameters. An explicitly
+            // empty state must still be echoed in the response.
+            const pending = pickOAuthParams(query, relayParamKeys());
+            if (query['state'] === '') pending['state'] = '';
+            return this.loginFlow.startMfa(
+              realm,
+              user,
+              pending,
+              {
+                enrolled,
+                primaryAmr: loginSession.amr.length
+                  ? loginSession.amr
+                  : amrForSessionAcr(sessionAcr),
+                stepUpSessionId: loginSession.id,
+              },
+              res,
+            );
           }
         }
-        // ── End step-up check ────────────────────────────────────────────────
 
         // Derive the satisfied auth context for any code issued via silent SSO.
         // The session ACR is authoritative; the amr is derived from it: an

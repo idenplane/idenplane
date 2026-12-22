@@ -1132,6 +1132,19 @@ describe('LoginService', () => {
       expect(result).toEqual(dbUser);
     });
 
+    it('binds a pending step-up to the same live session and user', async () => {
+      prisma.loginSession.findUnique.mockResolvedValue(validSession);
+      const check = (id: string, userId: string) =>
+        service.validateStepUpSession(realm, 'raw-session-token', id, userId);
+      await expect(check(validSession.id, dbUser.id)).resolves.toEqual(
+        validSession,
+      );
+      await expect(check('other-session', dbUser.id)).resolves.toBeNull();
+      await expect(check(validSession.id, 'other-user')).resolves.toBeNull();
+      prisma.loginSession.findUnique.mockResolvedValue(null);
+      await expect(check(validSession.id, dbUser.id)).resolves.toBeNull();
+    });
+
     it('should hash the session token before lookup', async () => {
       prisma.loginSession.findUnique.mockResolvedValue(validSession);
 
@@ -1426,6 +1439,29 @@ describe('LoginService', () => {
           select: { acrLevel: true },
         });
       });
+    });
+
+    it('stops accepting a password session after the managers group requires MFA', async () => {
+      prisma.loginSession.findUnique.mockResolvedValue({
+        ...validSession,
+        satisfiedAcr: 'urn:idenplane:acr:password',
+      });
+      prisma.userGroup.findMany.mockResolvedValue([{ groupId: 'managers' }]);
+      prisma.group.findMany.mockResolvedValue([
+        { parentId: null, groupRoles: [] },
+      ]);
+      prisma.group.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'managers' });
+      Object.assign(prisma, {
+        stepUpRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      });
+      await expect(
+        service.validateLoginSession(realm, 'raw-session-token'),
+      ).resolves.toEqual(dbUser);
+      await expect(
+        service.validateLoginSession(realm, 'raw-session-token'),
+      ).resolves.toBeNull();
     });
 
     // An organization with requireMfa holds its members to the same rule.

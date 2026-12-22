@@ -42,7 +42,7 @@ export function createMockPrismaService(): MockPrismaService {
       delete: jest.fn(),
     },
     userRole: {
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       createMany: jest.fn(),
       deleteMany: jest.fn(),
@@ -217,7 +217,7 @@ export function createMockPrismaService(): MockPrismaService {
     },
     userGroup: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       createMany: jest.fn(),
       upsert: jest.fn(),

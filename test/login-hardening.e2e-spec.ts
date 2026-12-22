@@ -101,7 +101,9 @@ describe('Login hardening (e2e)', () => {
 
     const url = new URL(res.headers['location'] as string);
     expect(`${url.origin}${url.pathname}`).toBe(REDIRECT_URI);
-    expect(url.searchParams.get('error')).toBe('access_denied');
+    expect(url.searchParams.get('error')).toBe(
+      'unmet_authentication_requirements',
+    );
     expect(url.searchParams.get('code')).toBeNull();
     expect(url.searchParams.get('state')).toBe('xyz');
   });

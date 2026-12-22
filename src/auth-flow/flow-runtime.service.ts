@@ -12,7 +12,10 @@ import type { AuthenticationFlow, Client, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { loadEffectiveRoles } from '../roles/effective-roles.js';
 import { LoginService } from '../login/login.service.js';
-import { rememberMfaRestart } from '../login/hosted-oauth.js';
+import {
+  rememberMfaRestart,
+  validatedMfaRequest,
+} from '../login/hosted-oauth.js';
 import { SessionIssuer } from '../login/session-issuer.service.js';
 import {
   PostAuthService,
@@ -64,7 +67,6 @@ import {
   computeTargetAcr,
   essentialAcrFromClaimsParam,
   meetsAcr,
-  meetsEssentialAcr,
 } from '../authn-core/flow-assurance.js';
 import { isAuthFlowRuntimeEnabled } from './auth-flow-runtime.js';
 import {
@@ -1501,26 +1503,7 @@ export class FlowRuntimeService {
       }
       if (next === 'deny') {
         await this.end(active.txn.id, realm, res);
-        const description = serverText('msgStrongerSignInRequired');
-        if (client) {
-          // The request's own essential acr is what failed: say so.
-          const unmet = !meetsEssentialAcr(acr, essential);
-          return this.authorizationReply(
-            authorizationError(
-              state.oauthParams,
-              unmet ? UNMET_AUTHENTICATION_REQUIREMENTS : 'access_denied',
-              unmet
-                ? 'The requested authentication level could not be met'
-                : description,
-            ),
-          );
-        }
-        return {
-          kind: 'error',
-          status: 403,
-          title: serverText('pageTitleSignInFailed'),
-          message: description,
-        };
+        return this.unmetAssurance(client ? state.oauthParams : null);
       }
       // 'proceed': only optional requirements are unmet and the user has
       // no means to meet them, exactly as the built-in login proceeds.
@@ -1610,6 +1593,24 @@ export class FlowRuntimeService {
 
   // ─── MFA-enrolment detour ──────────────────────────────────
 
+  private unmetAssurance(params: Record<string, string> | null): Reply {
+    if (params) {
+      return this.authorizationReply(
+        authorizationError(
+          params,
+          UNMET_AUTHENTICATION_REQUIREMENTS,
+          'The requested authentication level could not be met',
+        ),
+      );
+    }
+    return {
+      kind: 'error',
+      status: 403,
+      title: serverText('pageTitleSignInFailed'),
+      message: serverText('msgStrongerSignInRequired'),
+    };
+  }
+
   private async startEnrolment(
     realm: Realm,
     active: ActiveTxn,
@@ -1622,14 +1623,23 @@ export class FlowRuntimeService {
     if (!committed) return this.concurrent();
     if (committed.token) this.setTxnCookie(realm, res, committed.token);
 
-    const enrollmentToken = await this.mfaService.createMfaEnrollment({
-      userId: state.userId as string,
-      realmId: realm.id,
-      oauthParams: {},
-      rememberMe: state.rememberMe,
-      primaryAmr: amrFromReceipts(state.receipts),
-      authnTxnId: active.txn.id,
-    });
+    let enrollmentToken: string;
+    try {
+      enrollmentToken = await this.mfaService.createMfaEnrollment({
+        userId: state.userId as string,
+        realmId: realm.id,
+        oauthParams: state.oauthParams,
+        rememberMe: state.rememberMe,
+        primaryAmr: amrFromReceipts(state.receipts),
+        authnTxnId: active.txn.id,
+      });
+    } catch {
+      await this.end(active.txn.id, realm, res);
+      // A required TOTP step can precede finalisation's client validation.
+      return this.unmetAssurance(
+        await validatedMfaRequest(realm, this.oauthService, state.oauthParams),
+      );
+    }
     res.cookie(MFA_ENROLLMENT_COOKIE, enrollmentToken, {
       httpOnly: true,
       secure: true,
@@ -1694,7 +1704,13 @@ export class FlowRuntimeService {
       return this.send(
         'page',
         realm,
-        this.restartReply(realm, state, 'failed'),
+        this.unmetAssurance(
+          await validatedMfaRequest(
+            realm,
+            this.oauthService,
+            state.oauthParams,
+          ),
+        ),
         req,
         res,
       );
@@ -2333,6 +2349,7 @@ export class FlowRuntimeService {
         pageTitle: reply.title,
         errorTitle: reply.title,
         errorMessage: reply.message,
+        backUrl: `/realms/${realm.name}/login`,
       },
       req,
     );

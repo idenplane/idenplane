@@ -2334,6 +2334,7 @@ paths:
         - Clients
   /realms/{realmName}/step-up/challenge:
     get:
+      description: For JSON clients. Start browser sign-in at the authorization endpoint, which handles hosted verification and enrolment.
       operationId: StepUpController_challenge
       parameters:
         - name: realmName
@@ -4006,7 +4007,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateRoleDto'
+              $ref: '#/components/schemas/CreateRealmRoleDto'
       responses:
         '201':
           description: Realm role created
@@ -4103,7 +4104,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRoleDto'
+              $ref: '#/components/schemas/UpdateRealmRoleDto'
       responses:
         '200':
           description: Realm role updated
@@ -4137,7 +4138,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRoleDto'
+              $ref: '#/components/schemas/UpdateRealmRoleDto'
       responses:
         '200':
           description: Realm role updated
@@ -7828,6 +7829,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         clientId:
                           type: string
                           nullable: true
@@ -7854,6 +7857,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         parentName:
                           type: string
                           nullable: true
@@ -9173,6 +9178,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         clientId:
                           type: string
                           nullable: true
@@ -9199,6 +9206,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         parentName:
                           type: string
                           nullable: true
@@ -10523,6 +10532,8 @@ paths:
                       description:
                         type: string
                         nullable: true
+                      requireMfa:
+                        type: boolean
                       clientId:
                         type: string
                         nullable: true
@@ -10549,6 +10560,8 @@ paths:
                       description:
                         type: string
                         nullable: true
+                      requireMfa:
+                        type: boolean
                       parentName:
                         type: string
                         nullable: true
@@ -19313,7 +19326,7 @@ components:
           description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
         requiredAcr:
           type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. A weaker session requires a hosted challenge or enrolment. If the level cannot be reached, the client receives unmet_authentication_requirements. Use `null` (or omit) for no enforcement.
           example: urn:idenplane:acr:mfa
         stepUpCacheDuration:
           type: number
@@ -19491,7 +19504,7 @@ components:
           description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
         requiredAcr:
           type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. A weaker session requires a hosted challenge or enrolment. If the level cannot be reached, the client receives unmet_authentication_requirements. Use `null` (or omit) for no enforcement.
           example: urn:idenplane:acr:mfa
         stepUpCacheDuration:
           type: number
@@ -20259,7 +20272,7 @@ components:
           type: object
           example: my-app
           description: 'Role mappers: the clientId of the client whose role `target` is. Without it, `target` is a realm role.'
-    CreateRoleDto:
+    CreateRealmRoleDto:
       type: object
       properties:
         name:
@@ -20268,9 +20281,13 @@ components:
         description:
           type: string
           example: Administrator role
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for everyone who holds this realm role, including through groups and composites.
       required:
         - name
-    UpdateRoleDto:
+    UpdateRealmRoleDto:
       type: object
       properties:
         name:
@@ -20279,6 +20296,10 @@ components:
         description:
           type: string
           example: Administrator role
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for everyone who holds this realm role, including through groups and composites.
     ClientRoleNamesDto:
       type: object
       properties:
@@ -20312,6 +20333,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ClientRoleNamesDto'
+    CreateRoleDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: admin
+        description:
+          type: string
+          example: Administrator role
+      required:
+        - name
+    UpdateRoleDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: admin
+        description:
+          type: string
+          example: Administrator role
     AssignRolesDto:
       type: object
       properties:
@@ -20343,6 +20384,10 @@ components:
         parentId:
           type: string
           nullable: true
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for members of this group and its subgroups.
         path:
           type: string
       required:
@@ -20358,6 +20403,10 @@ components:
         parentId:
           type: string
           nullable: true
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for members of this group and its subgroups.
         path:
           type: string
     RegisterDto:

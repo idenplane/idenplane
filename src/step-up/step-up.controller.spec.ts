@@ -141,12 +141,45 @@ describe('StepUpController', () => {
       bruteForce as any,
       smsOtp as any,
       loginCaptcha as any,
+      {} as never,
     );
   });
 
   // ─── GET /challenge ─────────────────────────────────────────────────────
 
   describe('challenge', () => {
+    it('restarts a legacy browser continuation at the local authorization endpoint', async () => {
+      const path =
+        '/realms/acme/protocol/openid-connect/auth?client_id=client-a&state=s';
+      const req = makeReq();
+      req.query = { continue: path };
+      const res = { redirect: jest.fn() };
+      await controller.getChallenge(
+        realm,
+        ACR_MFA,
+        'client-a',
+        req,
+        res as never,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(302, path);
+      expect(mfaService.createMfaChallenge).not.toHaveBeenCalled();
+    });
+    it('keeps the JSON challenge API for programmatic callers', async () => {
+      const req = makeReq();
+      req.query = {};
+      req.headers.accept = 'application/json';
+      const res = { json: jest.fn() };
+      await controller.getChallenge(
+        realm,
+        ACR_MFA,
+        'client-a',
+        req,
+        res as never,
+      );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ mfa_token: 'mfa-tok' }),
+      );
+    });
     it.each([
       ['no acr', '', 'client-a', makeReq()],
       ['no client_id', ACR_MFA, '', makeReq()],

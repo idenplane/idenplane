@@ -90,6 +90,7 @@ describe('StepUpController second factors', () => {
       } as any,
       {} as any,
       { enforce: jest.fn(), isRequired: jest.fn() } as any,
+      {} as never,
       emailOtp as any,
     );
   });

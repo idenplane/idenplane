@@ -11,6 +11,7 @@
   "form.name": "Group Name",
   "form.nameRequired": "Group Name *",
   "form.description": "Description",
+  "form.requireMfa": "Require MFA for members of this group and its subgroups",
   "form.parent": "Parent Group",
   "form.noParent": "None (top-level)",
   "create.title": "Create Group",

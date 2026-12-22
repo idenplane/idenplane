@@ -5,7 +5,9 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../test/mocks/server';
 import { render } from '../../test/utils';
 import CustomAttributesPage from '../custom-attributes/CustomAttributesPage';
+import GroupCreatePage from '../groups/GroupCreatePage';
 import GroupDetailPage from '../groups/GroupDetailPage';
+import RoleListPage from '../roles/RoleListPage';
 import IdpDetailPage from '../identity-providers/IdpDetailPage';
 import RegistrationFieldsPage from '../registration/RegistrationFieldsPage';
 import ScimConfigPage from '../scim/ScimConfigPage';
@@ -88,8 +90,30 @@ describe('Admin settings request bodies', () => {
     }));
   });
 
-  it('sends null for a group with no parent and no description', async () => {
-    const group = { id: 'child', name: 'Child', parentId: 'parent', description: 'Description', subGroups: [] };
+  it('creates a group with MFA required', async () => {
+    let sent: unknown;
+    server.use(
+      http.get(`${ADMIN}/groups`, () => HttpResponse.json([])),
+      http.post(`${ADMIN}/groups`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ id: 'group-1' }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<GroupCreatePage />, {
+      initialUrl: `/console/realms/${REALM}/groups/create`,
+      routePattern: '/console/realms/:name/groups/create',
+    });
+    await user.type(screen.getByLabelText(/Group Name/), 'managers');
+    const checkbox = screen.getByRole('checkbox', { name: /Require MFA/ });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(sent).toEqual({ name: 'managers', requireMfa: true }));
+  });
+
+  it('sends null for a cleared group parent and description and false for cleared MFA', async () => {
+    const group = { id: 'child', name: 'Child', parentId: 'parent', description: 'Description', requireMfa: true, subGroups: [] };
     const path = `${ADMIN}/groups/${group.id}`;
     server.use(
       http.get(path, () => HttpResponse.json(group)),
@@ -104,8 +128,43 @@ describe('Admin settings request bodies', () => {
 
     await user.clear(await screen.findByLabelText('Description'));
     await user.selectOptions(screen.getByLabelText('Parent Group'), '');
+    const checkbox = screen.getByRole('checkbox', { name: /Require MFA/ });
+    expect(checkbox).toBeChecked();
+    await user.click(checkbox);
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(sent.body).toEqual({ name: 'Child', description: null, parentId: null }));
+    await waitFor(() => expect(sent.body).toEqual({ name: 'Child', description: null, parentId: null, requireMfa: false }));
+  });
+
+  it('sets MFA at realm-role creation and updates only that flag on an existing role', async () => {
+    const path = `${ADMIN}/roles`;
+    const role = { id: 'role-1', name: 'reviewer', requireMfa: true, createdAt: '2026-01-01T00:00:00Z' };
+    let created: unknown;
+    let updated: unknown;
+    server.use(
+      http.get(path, () => HttpResponse.json([role])),
+      http.post(path, async ({ request }) => {
+        created = await request.json();
+        return HttpResponse.json({ id: 'role-2' }, { status: 201 });
+      }),
+      http.patch(`${path}/reviewer`, async ({ request }) => {
+        updated = await request.json();
+        return HttpResponse.json({ ...role, requireMfa: false });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<RoleListPage />, {
+      initialUrl: `/console/realms/${REALM}/roles`,
+      routePattern: '/console/realms/:name/roles',
+    });
+    const existing = await screen.findByRole('checkbox', { name: 'Require MFA for reviewer' });
+    expect(existing).toBeChecked();
+    await user.click(existing);
+    await waitFor(() => expect(updated).toEqual({ requireMfa: false }));
+    await user.click(screen.getByRole('button', { name: 'Create Role' }));
+    await user.type(screen.getByLabelText('Role Name'), 'manager');
+    await user.click(screen.getByRole('checkbox', { name: 'Require MFA' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(created).toMatchObject({ name: 'manager', requireMfa: true }));
   });
 
   it('explicitly clears optional identity provider fields', async () => {

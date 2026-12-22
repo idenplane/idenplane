@@ -500,6 +500,15 @@ export function resolveThemeMessage(
 // English text -> key, for messages without arguments, and a pattern per
 // message with arguments (each `{n}` matches any text).
 const BY_TEXT = new Map<string, ServerMessageKey>();
+// The authorization endpoint can receive protocol errors before it has
+// a trusted callback. Show the hosted request error in the page language.
+for (const text of [
+  'Client not found',
+  'Invalid redirect_uri',
+  'client_id and redirect_uri are required',
+]) {
+  BY_TEXT.set(text, 'msgRequestNotProcessed');
+}
 // Logout redirects now carry a key. Links from older versions can still carry
 // the original protocol errors.
 for (const text of [

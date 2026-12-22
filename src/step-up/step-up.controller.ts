@@ -7,12 +7,13 @@ import {
   Query,
   Body,
   Req,
+  Res,
   UseGuards,
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
 import { StepUpService } from './step-up.service.js';
 import { ACR_MFA, ACR_WEBAUTHN, ACR_PASSWORD } from '../authn-core/acr.js';
@@ -33,6 +34,8 @@ import {
 import { parseWebAuthnAnswer } from '../login/webauthn-answer.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
 import { LoginService } from '../login/login.service.js';
+import { renderMfaFailure } from '../login/hosted-oauth.js';
+import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -65,6 +68,7 @@ export class StepUpController {
     private readonly bruteForceService: BruteForceService,
     private readonly smsOtp: SmsOtpService,
     private readonly loginCaptcha: LoginCaptchaService,
+    private readonly theme: ThemeRenderService,
     @Optional() private readonly emailOtp?: EmailOtpService,
   ) {}
 
@@ -80,7 +84,12 @@ export class StepUpController {
    * them in server access logs, browser history, and HTTP Referer headers.
    */
   @Get('challenge')
-  @ApiOperation({ summary: 'Initiate step-up authentication challenge' })
+  @ApiOperation({
+    operationId: 'StepUpController_challenge',
+    summary: 'Initiate step-up authentication challenge',
+    description:
+      'For JSON clients. Start browser sign-in at the authorization endpoint, which handles hosted verification and enrolment.',
+  })
   @ApiQuery({ name: 'acr', required: true, description: 'Required ACR value' })
   @ApiQuery({
     name: 'client_id',
@@ -97,11 +106,39 @@ export class StepUpController {
       'Bad request — missing parameters, unsupported ACR, or MFA not enrolled',
   })
   @ApiResponse({ status: 401, description: 'Invalid or expired session token' })
-  async challenge(
+  async getChallenge(
     @CurrentRealm() realm: Realm,
     @Query('acr') requiredAcr: string,
     @Query('client_id') clientId: string,
     @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    // Older /auth redirects carried a relative continuation. Only restart
+    // at this realm's authorization endpoint, which validates the request
+    // and derives the requirement again. Never follow a supplied URL.
+    const resume = req.query['continue'];
+    if (
+      resume !== undefined ||
+      req.headers.accept?.includes('text/html') ||
+      req.headers['sec-fetch-mode'] === 'navigate'
+    ) {
+      const path = `/realms/${realm.name}/protocol/openid-connect/auth`;
+      if (typeof resume === 'string' && resume.startsWith(`${path}?`)) {
+        const params = new URLSearchParams(resume.slice(path.length + 1));
+        if (clientId && params.get('client_id') === clientId) {
+          return res.redirect(302, `${path}?${params.toString()}`);
+        }
+      }
+      return renderMfaFailure(realm, res, this.theme);
+    }
+    res.json(await this.challenge(realm, requiredAcr, clientId, req));
+  }
+
+  async challenge(
+    realm: Realm,
+    requiredAcr: string,
+    clientId: string,
+    req: Request,
   ) {
     // Read the session token from the HttpOnly cookie so it is never exposed
     // in URLs (access logs, browser history, Referer headers).

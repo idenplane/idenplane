@@ -278,6 +278,16 @@ describe('localizeServerText', () => {
   });
 
   it.each([
+    'Client not found',
+    'Invalid redirect_uri',
+    'client_id and redirect_uri are required',
+  ])('localizes an untrusted authorization callback error %s', (error) => {
+    expect(localizeServerText(error, ar, 'ar')).toBe(
+      ar['msgRequestNotProcessed'],
+    );
+  });
+
+  it.each([
     'msgLogoutReturnFailed',
     'Invalid logout request',
     'id_token_hint is required when post_logout_redirect_uri is specified',

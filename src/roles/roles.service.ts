@@ -31,7 +31,12 @@ export class RolesService {
 
   // ─── Realm Roles ────────────────────────────────────────
 
-  async createRealmRole(realm: Realm, name: string, description?: string) {
+  async createRealmRole(
+    realm: Realm,
+    name: string,
+    description?: string,
+    requireMfa?: boolean,
+  ) {
     const existing = await this.prisma.role.findFirst({
       where: { realmId: realm.id, clientId: null, name },
     });
@@ -40,7 +45,7 @@ export class RolesService {
     }
 
     return this.prisma.role.create({
-      data: { realmId: realm.id, name, description },
+      data: { realmId: realm.id, name, description, requireMfa },
     });
   }
 
@@ -67,7 +72,7 @@ export class RolesService {
   async updateRealmRole(
     realm: Realm,
     roleName: string,
-    data: { name?: string; description?: string },
+    data: { name?: string; description?: string; requireMfa?: boolean },
   ) {
     const role = await this.prisma.role.findFirst({
       where: { realmId: realm.id, clientId: null, name: roleName },
@@ -88,6 +93,7 @@ export class RolesService {
     return this.prisma.role.update({
       where: { id: role.id },
       data: {
+        ...(data.requireMfa !== undefined && { requireMfa: data.requireMfa }),
         ...(data.name !== undefined && { name: data.name }),
         ...(data.description !== undefined && {
           description: data.description,

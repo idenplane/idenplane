@@ -95,17 +95,18 @@ export default function GroupDetailPage() {
     onSuccess: () => refetchGroupClientRoles(),
   });
 
-  const [form, setForm] = useState({ name: '', description: '', parentId: '' });
+  const [form, setForm] = useState({ name: '', description: '', parentId: '', requireMfa: false });
 
   // Seed the editable form from fetched data when the loaded group changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededGroup, setSeededGroup] = useState(group);
+  const [seededGroup, setSeededGroup] = useState<typeof group>(undefined);
   if (group && group !== seededGroup) {
     setSeededGroup(group);
     setForm({
       name: group.name,
       description: group.description ?? '',
       parentId: group.parentId ?? '',
+      requireMfa: group.requireMfa ?? false,
     });
   }
 
@@ -115,6 +116,7 @@ export default function GroupDetailPage() {
         name: form.name,
         description: form.description || null,
         parentId: form.parentId || null,
+        requireMfa: form.requireMfa,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['group', name, groupId] });
@@ -256,6 +258,18 @@ export default function GroupDetailPage() {
               ))}
             </select>
           </div>
+
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="field-group-requireMfa"
+              checked={form.requireMfa}
+              disabled={!canWrite}
+              onChange={(e) => setForm({ ...form, requireMfa: e.target.checked })}
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
+          </label>
 
           {updateMutation.isSuccess && (
             <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">{t('detail.updated')}</div>

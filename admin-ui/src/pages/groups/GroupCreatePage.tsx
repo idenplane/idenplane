@@ -15,6 +15,7 @@ export default function GroupCreatePage() {
     name: '',
     description: '',
     parentId: '',
+    requireMfa: false,
   });
 
   const { data: groups } = useQuery({
@@ -29,6 +30,7 @@ export default function GroupCreatePage() {
         name: form.name,
         description: form.description || undefined,
         parentId: form.parentId || undefined,
+        requireMfa: form.requireMfa,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups', name] });
@@ -91,6 +93,17 @@ export default function GroupCreatePage() {
             ))}
           </select>
         </div>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="field-group-requireMfa"
+            checked={form.requireMfa}
+            onChange={(e) => setForm({ ...form, requireMfa: e.target.checked })}
+            className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+          <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
+        </label>
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">

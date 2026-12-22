@@ -796,6 +796,19 @@ describe('FlowRuntimeService.dispatch', () => {
       });
     });
 
+    it('ends the transaction with an OIDC error if enrolment is unavailable', async () => {
+      mfa.isMfaRequired.mockResolvedValue(true);
+      mfa.createMfaEnrollment.mockRejectedValue(new Error('unavailable'));
+      await dispatch(password());
+      const url = new URL(redirectedTo());
+      expect(url.searchParams.get('error')).toBe(
+        'unmet_authentication_requirements',
+      );
+      expect(url.searchParams.get('state')).toBe('st');
+      expect(store.destroy).toHaveBeenCalled();
+      expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
+
     it('takes the enrolment detour when MFA is required and the user has none', async () => {
       mfa.isMfaRequired.mockResolvedValue(true);
       await dispatch(password());
@@ -855,6 +868,17 @@ describe('FlowRuntimeService.dispatch', () => {
 
     const resume = (e: ReturnType<typeof enrollment>) =>
       runtime.resumeAfterEnrolment(realm, e, req as never, res as never);
+
+    it('returns an OIDC error if the new factor disappeared before Continue', async () => {
+      mfa.isMfaEnabled.mockResolvedValue(false);
+      await resume(enrollment());
+      const url = new URL(redirectedTo());
+      expect(url.searchParams.get('error')).toBe(
+        'unmet_authentication_requirements',
+      );
+      expect(url.searchParams.get('state')).toBe('st');
+      expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
 
     it('resumes the flow with the new factor as the step receipt', async () => {
       await resume(enrollment());

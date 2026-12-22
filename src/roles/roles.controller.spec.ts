@@ -46,8 +46,12 @@ describe('RolesController', () => {
   });
 
   describe('createRealmRole', () => {
-    it('should call rolesService.createRealmRole with realm, name, and description', () => {
-      const dto = { name: 'admin', description: 'Administrator role' };
+    it('passes the realm role and its MFA policy to the service', () => {
+      const dto = {
+        name: 'admin',
+        description: 'Administrator role',
+        requireMfa: true,
+      };
       const expected = { id: 'role-1', name: 'admin' };
       mockRolesService.createRealmRole.mockReturnValue(expected);
 
@@ -57,6 +61,7 @@ describe('RolesController', () => {
         realm,
         'admin',
         'Administrator role',
+        true,
       );
       expect(result).toEqual(expected);
     });

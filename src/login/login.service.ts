@@ -15,7 +15,7 @@ import {
   notIdleWhere,
 } from '../sessions/session-lifetime.js';
 import { findUserByLoginName } from './login-identifier.js';
-import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
+import { membershipRequiresMfa } from '../mfa/membership-mfa.js';
 import { serverText } from '../theme/server-messages.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
@@ -284,14 +284,12 @@ export class LoginService {
       return null;
     }
 
-    // A second factor the realm or one of the user's organizations
-    // requires: a single-factor session (made before the user joined such
-    // an organization, or before it turned requireMfa on) no longer signs
-    // the user in. The organization check only runs for such a session.
+    // A password session can predate a membership or policy change.
+    // Sessions established at MFA or higher need no membership lookup.
     const mfaRequired =
       realm.mfaRequired ||
       (acrStrength(session.satisfiedAcr) < acrStrength(ACR_MFA) &&
-        (await organizationRequiresMfa(this.prisma, realm.id, session.userId)));
+        (await membershipRequiresMfa(this.prisma, realm.id, session.userId)));
     if (mfaRequired && !(await this.sessionSatisfiesMfa(session))) {
       return null;
     }
@@ -362,6 +360,20 @@ export class LoginService {
   async findLoginSession(sessionToken: string): Promise<LoginSession | null> {
     const tokenHash = this.crypto.sha256(sessionToken);
     return this.prisma.loginSession.findUnique({ where: { tokenHash } });
+  }
+
+  /** A pending step-up cannot outlive logout or switch accounts. */
+  async validateStepUpSession(
+    realm: Realm,
+    token: string | undefined,
+    sessionId: string,
+    userId: string,
+  ): Promise<LoginSession | null> {
+    if (!token) return null;
+    const user = await this.validateLoginSession(realm, token);
+    if (user?.id !== userId) return null;
+    const session = await this.findLoginSession(token);
+    return session?.id === sessionId ? session : null;
   }
 
   async findUserById(userId: string): Promise<User | null> {
