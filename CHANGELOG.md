@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- The Java SDK now sends a fresh nonce on sign-in. Save the nonce from `buildAuthorizationRequest` and pass it to `validateIdToken(idToken, expectedNonce)` to reject ID tokens with a missing or mismatched nonce.
+
 ## [1.4.0] - 2026-12-22
 
 A minor release of fixes found by the new end-to-end tests that run every SDK against a real server. There is no database migration.

@@ -70,7 +70,7 @@ try {
 }
 ```
 
-`validateIdToken(String)` works the same way, and rejects a token whose `typ` claim isn't `ID` — so an access token can't be replayed where an ID token is expected, or vice versa.
+`validateIdToken(idToken, expectedNonce)` checks the signature, expiry, issuer, client ID, token type (`typ=ID`) and the nonce saved when sign-in began. The token must contain a nonblank string nonce that matches the saved value exactly. Otherwise validation throws `TokenValidationException`.
 
 :::note
 The JWKS used to verify signatures is cached and refreshed automatically (including once, on demand, if a token references a `kid` the cache doesn't have yet — covering key rotation). You don't need to manage this yourself.
@@ -78,22 +78,44 @@ The JWKS used to verify signatures is cached and refreshed automatically (includ
 
 ### Authorization Code + PKCE flow
 
+The examples below use the new nonce API, which is unavailable in 1.3.1. Until the next release, build the SDK from `packages/idenplane-java` with `./mvnw install`.
+
+Call `buildAuthorizationRequest` once per sign-in. It generates independent random values for state, the PKCE verifier and the nonce. The URL contains the state, the nonce and the S256 challenge. Keep the verifier private.
+
+In this example, `pendingLogins` is a short-lived map in the user's server-side session, keyed by state so two tabs can sign in independently.
+
 ```java
-import com.idenplane.sdk.PkceUtil;
+import com.idenplane.sdk.AuthorizationRequest;
+import java.util.List;
+
+AuthorizationRequest login = client.buildAuthorizationRequest(redirectUri, List.of("profile", "email"));
+pendingLogins.put(login.getState(), login);
+response.sendRedirect(login.getUrl());
+```
+
+On callback, use the returned state to retrieve and consume the matching request. Reject missing, unknown or reused state before exchanging the code. Validate the ID token against the **saved** nonce before using any tokens.
+
+```java
+import com.idenplane.sdk.models.TokenClaims;
 import com.idenplane.sdk.models.TokenResponse;
 
-String verifier = PkceUtil.generateCodeVerifier();
-String challenge = PkceUtil.deriveCodeChallenge(verifier);
-String state = /* your own random, per-request CSRF value */;
-
-String authorizeUrl = client.buildAuthorizationUrl(
-        redirectUri, state, challenge, List.of("profile", "email"));
-// Redirect the user to authorizeUrl, store `verifier` and `state` for this session.
-
-// ... on the callback, after verifying the returned `state` matches ...
-TokenResponse tokens = client.exchangeAuthorizationCode(code, redirectUri, verifier);
-TokenClaims idClaims = client.validateIdToken(tokens.getIdToken());
+String state = request.getParameter("state");
+String code = request.getParameter("code");
+AuthorizationRequest login = state == null ? null : pendingLogins.remove(state);
+if (login == null || code == null || code.isBlank()) {
+    throw new SecurityException("Invalid sign-in callback");
+}
+TokenResponse tokens = client.exchangeAuthorizationCode(code, redirectUri, login.getCodeVerifier());
+TokenClaims idClaims = client.validateIdToken(tokens.getIdToken(), login.getNonce());
 ```
+
+To supply your own nonce, use `AuthorizationRequestOptions.builder().nonce(nonce).build()` for a single sign-in. Choose a fresh, unpredictable value each time. The SDK rejects blank values and returns the exact value in `login.getNonce()`.
+
+#### Upgrading existing sign-ins
+
+Both `buildAuthorizationUrl` overloads still return a string and now include a nonce. Remove any code that appends `&nonce=` manually. Switch from the deprecated four-argument method to `buildAuthorizationRequest` to get the generated nonce directly. If you manage state and PKCE yourself, supply your own nonce through `AuthorizationRequestOptions` in the five-argument overload and save it with the verifier.
+
+The deprecated `validateIdToken(idToken)` overload skips nonce validation. Use it only for flows that sent no nonce. For every new sign-in, pass the saved nonce as the second argument. A missing or blank saved value fails validation.
 
 #### Open the login page in the user's language
 
@@ -108,7 +130,7 @@ AuthorizationRequestOptions options = AuthorizationRequestOptions.builder()
         .idpHint("google")                                // kc_idp_hint
         .extraParam("max_age", "300")
         .build();
-String authorizeUrl = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of("profile"), options);
+AuthorizationRequest login = client.buildAuthorizationRequest(redirectUri, List.of("profile"), options);
 ```
 
 `IdenplaneClient.builder(issuer, clientId).uiLocales("ar")` sends a language on every authorization URL whose options set none. The named options win over an `extraParam` of the same name, and `extraParam` refuses `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` and `scope` with an `IllegalArgumentException`. `ReactiveIdenplaneClient` has the same overload.
@@ -223,7 +245,9 @@ ReactiveIdenplaneClient reactiveClient = ReactiveIdenplaneClient.wrap(client);
 Mono<TokenClaims> claims = reactiveClient.validateAccessToken(accessToken);
 ```
 
-Every method that can perform I/O — including `buildAuthorizationUrl`/`buildLogoutUrl`, which can trigger a blocking discovery fetch on a cold cache — runs on `Schedulers.boundedElastic()` by default.
+`reactiveClient.buildAuthorizationRequest(redirectUri, scopes)` returns a `Mono<AuthorizationRequest>`. Each subscription builds a new request. Save the request used for the redirect and call `reactiveClient.validateIdToken(idToken, login.getNonce())` on callback.
+
+Every method that can perform I/O, including the URL builders that fetch discovery on a cold cache, runs on `Schedulers.boundedElastic()` by default.
 
 ---
 

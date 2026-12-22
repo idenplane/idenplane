@@ -132,6 +132,74 @@ class IdenplaneClientTest {
     }
 
     @Test
+    void validateIdToken_bindsTheTokenToTheCorrectSignIn() {
+        AuthorizationRequest first = client.buildAuthorizationRequest("https://app.example.com/cb", List.of());
+        AuthorizationRequest second = client.buildAuthorizationRequest("https://app.example.com/cb", List.of());
+        String token = signingKey.sign(baseClaims("ID", NOW.plusSeconds(300).getEpochSecond())
+                .claim("nonce", first.getNonce()).build());
+
+        assertThat(client.validateIdToken(token, first.getNonce()).getSub()).isEqualTo("user-123");
+        assertThatThrownBy(() -> client.validateIdToken(token, second.getNonce()))
+                .isInstanceOf(TokenValidationException.class)
+                .hasMessage("ID token nonce mismatch");
+    }
+
+    @Test
+    void validateIdToken_rejectsMissingOrBlankNonceInTheToken() {
+        String missing = validIdToken();
+        String blank = signingKey.sign(baseClaims("ID", NOW.plusSeconds(300).getEpochSecond())
+                .claim("nonce", " ").build());
+
+        for (String token : List.of(missing, blank)) {
+            assertThatThrownBy(() -> client.validateIdToken(token, "expected"))
+                    .isInstanceOf(TokenValidationException.class)
+                    .hasMessageContaining("missing").hasMessageContaining("nonce");
+        }
+    }
+
+    @Test
+    void validateIdToken_requiresAStringNonce() {
+        for (Object value : List.of(123, true)) {
+            String token = signingKey.sign(baseClaims("ID", NOW.plusSeconds(300).getEpochSecond())
+                    .claim("nonce", value).build());
+
+            assertThatThrownBy(() -> client.validateIdToken(token, value.toString()))
+                    .isInstanceOf(TokenValidationException.class).hasMessageContaining("nonce");
+        }
+    }
+
+    @Test
+    void validateIdToken_requiresAnIdTokenForSignIn() {
+        for (String token : Arrays.asList(null, "", " ")) {
+            assertThatThrownBy(() -> client.validateIdToken(token, "expected"))
+                    .isInstanceOf(TokenValidationException.class).hasMessageContaining("Missing ID token");
+        }
+    }
+
+    @Test
+    void validateIdToken_neverSkipsTheCheckIfTheSavedNonceWasLost() {
+        String token = validIdToken();
+        for (String expected : Arrays.asList(null, "", " ")) {
+            assertThatThrownBy(() -> client.validateIdToken(token, expected))
+                    .isInstanceOf(TokenValidationException.class)
+                    .hasMessageContaining("Expected nonce");
+        }
+    }
+
+    @Test
+    void validateIdToken_stillChecksTypeAndSignatureWithAMatchingNonce() {
+        JWTClaimsSet claims = baseClaims("ID", NOW.plusSeconds(300).getEpochSecond())
+                .claim("nonce", "expected").build();
+        String forged = signingKey.signWithMismatchedKey(claims, TestTokens.generate());
+        String accessToken = signingKey.sign(new JWTClaimsSet.Builder(claims).claim("typ", "Bearer").build());
+
+        assertThatThrownBy(() -> client.validateIdToken(forged, "expected"))
+                .isInstanceOf(TokenValidationException.class).hasMessageContaining("signature");
+        assertThatThrownBy(() -> client.validateIdToken(accessToken, "expected"))
+                .isInstanceOf(TokenValidationException.class).hasMessageContaining("typ=ID");
+    }
+
+    @Test
     void validateAccessToken_rejectsAnIdTokenPresentedAsAccessToken() {
         String idToken = validIdToken();
 
@@ -297,6 +365,44 @@ class IdenplaneClientTest {
     }
 
     @Test
+    void buildAuthorizationRequest_returnsFreshIndependentValuesForEachSignIn() {
+        AuthorizationRequestOptions options = AuthorizationRequestOptions.builder().uiLocales("ar").build();
+        AuthorizationRequest first = client.buildAuthorizationRequest("https://app.example.com/cb", List.of(), options);
+        AuthorizationRequest second = client.buildAuthorizationRequest("https://app.example.com/cb", List.of(), options);
+
+        assertThat(first.getNonce()).matches("[A-Za-z0-9_-]{43}")
+                .isNotEqualTo(first.getState()).isNotEqualTo(first.getCodeVerifier());
+        assertThat(first.getUrl()).containsOnlyOnce("nonce=").doesNotContain(first.getCodeVerifier());
+        assertThat(first.getUrl().split("[?&]")).contains("state=" + first.getState(), "nonce=" + first.getNonce(),
+                "code_challenge=" + PkceUtil.deriveCodeChallenge(first.getCodeVerifier()),
+                "code_challenge_method=S256", "ui_locales=ar");
+        assertThat(second.getNonce()).isNotEqualTo(first.getNonce());
+        assertThat(second.getState()).isNotEqualTo(first.getState());
+        assertThat(second.getCodeVerifier()).isNotEqualTo(first.getCodeVerifier());
+    }
+
+    @Test
+    void buildAuthorizationRequest_returnsTheSuppliedNonceAndEncodesItOnce() {
+        String nonce = "one+two&three/=é";
+        AuthorizationRequestOptions options = AuthorizationRequestOptions.builder().nonce(nonce).build();
+        AuthorizationRequest login = client.buildAuthorizationRequest("https://app.example.com/cb", List.of(), options);
+
+        assertThat(login.getNonce()).isEqualTo(nonce);
+        String encoded = "nonce=one%2Btwo%26three%2F%3D%C3%A9";
+        assertThat(login.getUrl()).containsOnlyOnce("nonce=").contains(encoded);
+        assertThat(client.buildAuthorizationUrl("https://app.example.com/cb", "s", "c", List.of(), options))
+                .containsOnlyOnce("nonce=").contains(encoded);
+    }
+
+    @Test
+    void authorizationRequestOptions_refuseBlankNonces() {
+        for (String nonce : List.of("", " ")) {
+            assertThatThrownBy(() -> AuthorizationRequestOptions.builder().nonce(nonce))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("nonce");
+        }
+    }
+
+    @Test
     void buildAuthorizationUrl_includesRequiredPkceAndOidcParams() {
         String url = client.buildAuthorizationUrl(
                 "https://app.example.com/callback", "xyz-state", "abc-challenge", List.of("email"));
@@ -307,6 +413,7 @@ class IdenplaneClientTest {
         assertThat(url).contains("redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback");
         assertThat(url).contains("scope=openid+email");
         assertThat(url).contains("state=xyz-state");
+        assertThat(url).containsOnlyOnce("nonce=").containsPattern("[?&]nonce=[A-Za-z0-9_-]{43}(&|$)");
         assertThat(url).contains("code_challenge=abc-challenge");
         assertThat(url).contains("code_challenge_method=S256");
     }
@@ -348,9 +455,10 @@ class IdenplaneClientTest {
     }
 
     @Test
-    void buildAuthorizationUrl_withoutOptionsAddsNothing() {
+    void buildAuthorizationUrl_withNullOptionsStillSendsANonce() {
         String url = client.buildAuthorizationUrl("https://app.example.com/callback", "s", "c", List.of(), null);
 
+        assertThat(url).containsOnlyOnce("nonce=");
         assertThat(url).doesNotContain("ui_locales").doesNotContain("prompt").doesNotContain("kc_idp_hint");
     }
 
@@ -370,6 +478,7 @@ class IdenplaneClientTest {
 
     @Test
     void authorizationRequestOptions_refuseEveryProtectedParameter() {
+        assertThat(AuthorizationRequestOptions.PROTECTED_PARAMS).contains("nonce");
         for (String name : AuthorizationRequestOptions.PROTECTED_PARAMS) {
             assertThatThrownBy(() -> AuthorizationRequestOptions.builder().extraParam(name, "attacker"))
                     .isInstanceOf(IllegalArgumentException.class)

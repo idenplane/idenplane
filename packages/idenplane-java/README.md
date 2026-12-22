@@ -2,6 +2,32 @@
 
 See the [Java SDK guide](../../docs/docs/guides/sdks/java.mdx) for installation, OIDC and framework setup.
 
+## Sign in with Authorization Code and PKCE
+
+`buildAuthorizationRequest` generates fresh state, a PKCE verifier and an OIDC nonce for each sign-in. Store pending requests in a short-lived map in the user's server-side session.
+
+```java
+import com.idenplane.sdk.IdenplaneClient;
+import java.util.List;
+
+var client = IdenplaneClient.builder(issuer, clientId).build();
+var login = client.buildAuthorizationRequest(redirectUri, List.of("profile", "email"));
+pendingLogins.put(login.getState(), login);
+response.sendRedirect(login.getUrl());
+
+// On callback, consume the request matching the returned state.
+var saved = callbackState == null ? null : pendingLogins.remove(callbackState);
+if (saved == null) {
+    throw new SecurityException("Invalid sign-in state");
+}
+var tokens = client.exchangeAuthorizationCode(code, redirectUri, saved.getCodeVerifier());
+var claims = client.validateIdToken(tokens.getIdToken(), saved.getNonce());
+```
+
+Before using any tokens, validate the ID token with the saved nonce. A missing or mismatched nonce raises `TokenValidationException`. The deprecated one-argument validator skips this check.
+
+To supply your own fresh nonce, pass `AuthorizationRequestOptions.builder().nonce(nonce).build()` as the third argument to `buildAuthorizationRequest`. The existing `buildAuthorizationUrl` methods also send a nonce, so remove any code that appends one manually. The reactive client supports the same sign-in methods.
+
 ## Verify DPoP-bound access tokens
 
 Enable [DPoP (RFC 9449)](https://www.rfc-editor.org/rfc/rfc9449.html) when building a resource-server client. Reuse one client and verifier across requests so replay protection can recognize a previously seen proof.
