@@ -166,6 +166,7 @@ describe('ScopesService', () => {
             { name: 'openid', builtIn: true },
             { name: 'web-origins', builtIn: true },
             { name: 'billing:read', builtIn: false },
+            { name: 'groups', builtIn: true },
             { name: 'orders:read', builtIn: false },
             { name: 'orders:write', builtIn: false },
           ]),
@@ -187,6 +188,21 @@ describe('ScopesService', () => {
       await expect(
         service.resolveClientScopes(client, undefined),
       ).resolves.toEqual(['orders:read']);
+    });
+
+    it('requires both assignment and a request for the optional built-in groups scope', async () => {
+      await expect(
+        service.resolveClientScopes(client, 'openid groups', { strict: true }),
+      ).rejects.toEqual(new InvalidScopeError(['groups']));
+      prisma.clientOptionalScope.findMany.mockResolvedValue([
+        row('groups', true),
+      ]);
+      await expect(
+        service.resolveClientScopes(client, 'openid'),
+      ).resolves.toEqual(['openid', 'orders:read']);
+      await expect(
+        service.resolveClientScopes(client, 'openid groups', { strict: true }),
+      ).resolves.toEqual(['openid', 'groups', 'orders:read']);
     });
 
     it('never grants a built-in scope that is not an OIDC scope (web-origins)', async () => {
@@ -243,6 +259,7 @@ describe('ScopesService', () => {
         'roles',
         'offline_access',
         'billing:read',
+        'groups',
         'orders:read',
         'orders:write',
       ]);

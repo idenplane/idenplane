@@ -178,6 +178,23 @@ async function main() {
       description: 'Offline access for long-lived tokens',
       mappers: [],
     },
+    {
+      name: 'groups',
+      description: 'Group membership',
+      mappers: [
+        {
+          name: 'group membership',
+          mapperType: 'oidc-group-membership-mapper',
+          config: {
+            'claim.name': 'groups',
+            'full.path': 'false',
+            'access.token.claim': 'true',
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'true',
+          },
+        },
+      ],
+    },
   ];
   for (const scope of SEEDED_SCOPES) {
     const existing = await prisma.clientScope.findUnique({

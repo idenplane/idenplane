@@ -11,6 +11,8 @@ Roles and groups move both ways:
 - **In**, from an identity provider users sign in through: **identity provider mappers** turn what the provider sends (OpenID Connect claims, SAML attributes) into roles, group memberships and user attributes in the realm. *"Members of the `engineering` group in Entra ID get the `developer` role here"* is one mapper.
 - **Out**, to an application that uses Idenplane as its SAML identity provider: a SAML service provider's **attributes** add the user's roles, groups and other attributes to the assertion.
 
+For OpenID Connect applications, use [protocol mappers](./roles-and-groups-in-tokens.mdx) to send the resulting roles and memberships in tokens or UserInfo.
+
 ## Identity provider mappers
 
 A mapper belongs to one identity provider (OpenID Connect, OAuth 2.0 or SAML) and runs when a user signs in through it, after the external account is linked to (or creates) the local account and before the session is created.

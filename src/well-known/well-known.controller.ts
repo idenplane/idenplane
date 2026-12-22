@@ -28,6 +28,10 @@ import {
   PUBLISHED_KEY_ORDER,
 } from '../realms/signing-key-schedule.js';
 import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
+import {
+  GROUPS_CLAIM,
+  GROUPS_SCOPE,
+} from '../scopes/group-membership-claim.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
 import { realmAcceptedLocales } from '../theme/i18n.service.js';
 import {
@@ -124,7 +128,7 @@ export class WellKnownController {
     // The built-in OIDC scopes, then the realm's own client scopes.
     let scopesSupported = this.scopes
       ? await this.scopes.realmScopeNames(realm.id)
-      : SUPPORTED_SCOPES;
+      : [...SUPPORTED_SCOPES, GROUPS_SCOPE];
 
     if (mcpRealm(realm)) {
       scopesSupported = [...new Set([...scopesSupported, ...MCP_SCOPES])];
@@ -217,6 +221,7 @@ export class WellKnownController {
         'updated_at',
         'realm_access',
         'resource_access',
+        GROUPS_CLAIM,
       ],
       code_challenge_methods_supported: ['S256'],
       // The languages the hosted pages accept in ui_locales (OIDC Discovery

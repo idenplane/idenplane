@@ -1122,7 +1122,7 @@ describe('KeycloakImporterService', () => {
   });
 
   describe('client scope mappers', () => {
-    it("imports a scope's group membership mappers as Keycloak has them, and no other mapper", async () => {
+    it('imports group membership and flat realm role mappers with their original switches', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);
       prisma.realm.create.mockResolvedValue({ id: 'realm-1' });
       prisma.role.findFirst.mockResolvedValue(null);
@@ -1145,6 +1145,18 @@ describe('KeycloakImporterService', () => {
         'userinfo.token.claim': 'false',
         'introspection.token.claim': 'true',
       };
+      const rolesConfig = {
+        'claim.name': 'role_names',
+        multivalued: 'true',
+        'id.token.claim': 'false',
+        'userinfo.token.claim': 'true',
+      };
+      const roleMapper = {
+        name: 'role names',
+        protocol: 'openid-connect',
+        protocolMapper: 'oidc-usermodel-realm-role-mapper',
+        config: rolesConfig,
+      };
       await service.importRealm(
         {
           ...mockKeycloakExport,
@@ -1158,6 +1170,25 @@ describe('KeycloakImporterService', () => {
                   protocol: 'openid-connect',
                   protocolMapper: 'oidc-group-membership-mapper',
                   config: groupsConfig,
+                },
+                roleMapper,
+                {
+                  ...roleMapper,
+                  name: 'nested realm roles',
+                  config: { 'claim.name': 'realm_access.roles' },
+                },
+                {
+                  ...roleMapper,
+                  name: 'prefixed roles',
+                  config: {
+                    ...rolesConfig,
+                    'usermodel.realmRoleMapping.rolePrefix': 'example-',
+                  },
+                },
+                {
+                  ...roleMapper,
+                  name: 'single role',
+                  config: { ...rolesConfig, multivalued: 'false' },
                 },
                 {
                   name: 'department',
@@ -1189,6 +1220,12 @@ describe('KeycloakImporterService', () => {
                 protocol: 'openid-connect',
                 mapperType: 'oidc-group-membership-mapper',
                 config: groupsConfig,
+              },
+              {
+                name: 'role names',
+                protocol: 'openid-connect',
+                mapperType: 'oidc-usermodel-realm-role-mapper',
+                config: rolesConfig,
               },
             ],
           },

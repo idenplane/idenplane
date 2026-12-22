@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { generateKeyPair, exportJWK } from 'jose';
 import * as safeHttp from '../src/common/security/safe-http-client';
+import { ScopeSeedService } from '../src/scopes/scope-seed.service';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
 
 /**
@@ -54,7 +55,8 @@ describe('Dynamic client registration (e2e)', () => {
   beforeAll(async () => {
     ctx = await createTestApp();
     app = ctx.app as INestApplication<App>;
-    await ctx.seedTestRealm(REALM);
+    const seeded = await ctx.seedTestRealm(REALM);
+    await app.get(ScopeSeedService).seedDefaultScopes(seeded.realm.id);
   }, 30_000);
 
   afterEach(() => {
@@ -104,6 +106,31 @@ describe('Dynamic client registration (e2e)', () => {
       expect(res.headers['www-authenticate']).toMatch(/^Bearer error=/);
 
       await register(app1, 'not-a-token').expect(401);
+    });
+
+    it('assigns groups only when allowed by policy and requested at registration', async () => {
+      const withGroups = { ...app1, scope: 'openid groups' };
+      const iat = await createIat();
+      await register(withGroups, iat.token).expect(400);
+      const assigned = (clientId: string) =>
+        ctx.prisma.clientOptionalScope.count({
+          where: {
+            client: { clientId, realm: { name: REALM } },
+            clientScope: { name: 'groups' },
+          },
+        });
+      const plain = await register(app1, iat.token).expect(201);
+      expect(await assigned(plain.body.client_id)).toBe(0);
+      await setRealm({ clientRegistrationScopes: ['groups'] });
+      try {
+        const created = await register(
+          withGroups,
+          (await createIat()).token,
+        ).expect(201);
+        expect(await assigned(created.body.client_id)).toBe(1);
+      } finally {
+        await setRealm({ clientRegistrationScopes: [] });
+      }
     });
 
     it('registers, reads, updates and deletes a client', async () => {

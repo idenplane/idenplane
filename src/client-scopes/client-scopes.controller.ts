@@ -21,6 +21,10 @@ import { ClientScopesService } from './client-scopes.service.js';
 import { CreateClientScopeDto } from './dto/create-client-scope.dto.js';
 import { UpdateClientScopeDto } from './dto/update-client-scope.dto.js';
 import { AssignScopeDto } from './dto/assign-scope.dto.js';
+import {
+  CreateProtocolMapperDto,
+  UpdateProtocolMapperDto,
+} from './dto/protocol-mapper.dto.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
@@ -106,14 +110,7 @@ export class ClientScopesController {
   addMapper(
     @CurrentRealm() realm: Realm,
     @Param('scopeId') scopeId: string,
-    @Body()
-    body: {
-      name: string;
-      mapperType?: string;
-      protocolMapper?: string;
-      protocol?: string;
-      config?: Record<string, unknown>;
-    },
+    @Body() body: CreateProtocolMapperDto,
   ) {
     return this.service.addMapper(realm, scopeId, body);
   }
@@ -121,13 +118,14 @@ export class ClientScopesController {
   @Put('client-scopes/:scopeId/protocol-mappers/:mapperId')
   @ApiOperation({ summary: 'Update a protocol mapper' })
   @ApiResponse({ status: 200, description: 'Updated' })
+  @ApiResponse({ status: 400, description: 'Invalid mapper type or config' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Not found' })
   updateMapper(
     @CurrentRealm() realm: Realm,
     @Param('scopeId') scopeId: string,
     @Param('mapperId') mapperId: string,
-    @Body() body: { name?: string; config?: Record<string, unknown> },
+    @Body() body: UpdateProtocolMapperDto,
   ) {
     return this.service.updateMapper(realm, scopeId, mapperId, body);
   }

@@ -14006,6 +14006,12 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProtocolMapperDto'
       responses:
         '201':
           description: Protocol mapper added
@@ -14040,9 +14046,17 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProtocolMapperDto'
       responses:
         '200':
           description: Updated
+        '400':
+          description: Invalid mapper type or config
         '401':
           description: Unauthorized
         '404':
@@ -22362,6 +22376,100 @@ components:
           type: string
         protocol:
           type: string
+    CreateProtocolMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Realm role names
+        mapperType:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          example: oidc-role-list-mapper
+          description: Required on create unless protocolMapper is supplied. The type cannot change on update.
+        protocolMapper:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          description: Keycloak alias for mapperType.
+        protocol:
+          type: string
+          default: openid-connect
+          description: The protocol cannot change on update.
+        config:
+          type: object
+          additionalProperties: true
+          description: Use claim.name with user.attribute (username, email, emailVerified, firstName or lastName) for a user field or with claim.value for a fixed value. The role list defaults to nested realm_access. The Keycloak realm role mapper requires claim.name for its flat array. Groups accept claim.name, full.path and introspection.token.claim. Organizations accept claim.name, addOrganizationId and addOrganizationAttributes. Audiences require included.client.audience or included.custom.audience. Full name and acr/amr need no keys. Only userinfo.token.claim applies to acr/amr. The access.token.claim, id.token.claim and userinfo.token.claim switches accept booleans or the strings "true" and "false". A PUT replaces the config but preserves omitted switches.
+          example:
+            claim.name: role_names
+            access.token.claim: 'true'
+            id.token.claim: 'false'
+            userinfo.token.claim: 'true'
+      required:
+        - name
+    UpdateProtocolMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Realm role names
+        mapperType:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          example: oidc-role-list-mapper
+          description: Required on create unless protocolMapper is supplied. The type cannot change on update.
+        protocolMapper:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          description: Keycloak alias for mapperType.
+        protocol:
+          type: string
+          default: openid-connect
+          description: The protocol cannot change on update.
+        config:
+          type: object
+          additionalProperties: true
+          description: Use claim.name with user.attribute (username, email, emailVerified, firstName or lastName) for a user field or with claim.value for a fixed value. The role list defaults to nested realm_access. The Keycloak realm role mapper requires claim.name for its flat array. Groups accept claim.name, full.path and introspection.token.claim. Organizations accept claim.name, addOrganizationId and addOrganizationAttributes. Audiences require included.client.audience or included.custom.audience. Full name and acr/amr need no keys. Only userinfo.token.claim applies to acr/amr. The access.token.claim, id.token.claim and userinfo.token.claim switches accept booleans or the strings "true" and "false". A PUT replaces the config but preserves omitted switches.
+          example:
+            claim.name: role_names
+            access.token.claim: 'true'
+            id.token.claim: 'false'
+            userinfo.token.claim: 'true'
     AssignScopeDto:
       type: object
       properties:

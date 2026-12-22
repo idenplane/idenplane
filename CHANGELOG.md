@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- Protocol mappers now emit flat realm role lists under custom claim names, validate mapper settings, and can copy `acr` and `amr` from the access token to UserInfo. A migration adds the optional `groups` scope to realms without one.
+
 ### Changed
 
 - The documentation navbar links to the server release it covers. The README explains when organization SSO routes sign-ins. The README and Intro link to the historical benchmark report.

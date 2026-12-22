@@ -17,6 +17,7 @@ import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import { splitScopes } from '../scopes/scope-names.js';
 import {
+  ACR_AMR_MAPPER_TYPE,
   ProtocolMapperExecutor,
   hasGroupMembershipMapper,
   hasOrganizationMapper,
@@ -914,10 +915,29 @@ export class TokensService {
       { realm: realm.name, clientId },
     );
 
-    return {
+    const claims: Record<string, unknown> = {
       ...resolveUserClaims(user, allowedClaims, attributeClaims),
       ...withoutReservedClaims(mapperClaims),
     };
+    // Only the verified token can supply these reserved claims. A later
+    // step-up must not raise the assurance of a token issued before it.
+    if (
+      mappers.some(
+        (m) =>
+          m.mapperType === ACR_AMR_MAPPER_TYPE &&
+          mapperAppliesTo(m, 'userinfo'),
+      )
+    ) {
+      // A custom user attribute must not stand in for a missing token claim.
+      delete claims['acr'];
+      delete claims['amr'];
+      const { acr, amr } = payload;
+      if (typeof acr === 'string') claims['acr'] = acr;
+      if (Array.isArray(amr) && amr.every((m) => typeof m === 'string')) {
+        claims['amr'] = amr;
+      }
+    }
+    return claims;
   }
 
   /**

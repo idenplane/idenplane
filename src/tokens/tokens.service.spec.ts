@@ -57,6 +57,7 @@ describe('TokensService', () => {
     getScopeMappers: jest.Mock;
     groupsForClaim: jest.Mock;
   };
+  let customAttributesService: { getOidcClaimsForUser: jest.Mock };
   let certificateResolvers: { bindingActive: jest.Mock };
   let backchannelLogoutService: {
     endedSessions: jest.Mock;
@@ -117,7 +118,7 @@ describe('TokensService', () => {
       recordLoginEvent,
       recordAdminEvent: jest.fn().mockResolvedValue(undefined),
     };
-    const customAttributesService = {
+    customAttributesService = {
       getOidcClaimsForUser: jest.fn().mockResolvedValue({}),
     };
 
@@ -1323,6 +1324,83 @@ describe('TokensService', () => {
           everywhere: 'e',
           via_id: 'v',
         });
+      });
+
+      it('copies only the verified token authentication claims even after a session step-up', async () => {
+        const token = {
+          sub: 'user-1',
+          sid: 'session-1',
+          scope: 'openid profile',
+          acr: 'urn:idenplane:acr:password',
+          amr: ['pwd'],
+        };
+        jwkService.verifyJwt.mockResolvedValue(token);
+        prisma.session.findUnique = jest.fn().mockResolvedValue({
+          id: token.sid,
+          satisfiedAcr: 'urn:idenplane:acr:mfa',
+          amr: ['pwd', 'otp'],
+        });
+        const mapper = {
+          mapperType: 'oidc-acr-amr-mapper',
+          config: { 'userinfo.token.claim': true },
+        };
+        scopesService.getScopeMappers.mockResolvedValue([
+          mapper,
+          claim('acr', 'forged', mapper.config),
+          claim('amr', 'forged', mapper.config),
+        ]);
+
+        expect(await service.userinfo(mockRealm, 'valid-token')).toEqual({
+          sub: 'user-1',
+          preferred_username: 'testuser',
+          acr: token.acr,
+          amr: token.amr,
+        });
+      });
+
+      it('keeps authentication claims out by default and when UserInfo is off', async () => {
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          scope: 'openid profile',
+          acr: 'urn:idenplane:acr:mfa',
+          amr: ['pwd', 'otp'],
+        });
+        const disabled = {
+          mapperType: 'oidc-acr-amr-mapper',
+          config: { 'id.token.claim': 'true', 'userinfo.token.claim': 'false' },
+        };
+        for (const mappers of [[], [disabled]]) {
+          scopesService.getScopeMappers.mockResolvedValue(mappers);
+          const info = await service.userinfo(mockRealm, 'valid-token');
+          expect(info).not.toHaveProperty('acr');
+          expect(info).not.toHaveProperty('amr');
+        }
+      });
+
+      it('omits absent or malformed authentication claims independently', async () => {
+        customAttributesService.getOidcClaimsForUser.mockResolvedValue({
+          acr: 'from-profile',
+          amr: 'from-profile',
+        });
+        scopesService.getScopeMappers.mockResolvedValue([
+          {
+            mapperType: 'oidc-acr-amr-mapper',
+            config: { 'userinfo.token.claim': 'true' },
+          },
+        ]);
+        const base = { sub: 'user-1', scope: 'openid profile' };
+        const expected = { sub: 'user-1', preferred_username: 'testuser' };
+        for (const [claims, copied] of [
+          [{}, {}],
+          [{ acr: 'level', amr: ['pwd', 42] }, { acr: 'level' }],
+          [{ acr: false, amr: ['hwk'] }, { amr: ['hwk'] }],
+        ]) {
+          jwkService.verifyJwt.mockResolvedValue({ ...base, ...claims });
+          expect(await service.userinfo(mockRealm, 'valid-token')).toEqual({
+            ...expected,
+            ...copied,
+          });
+        }
       });
 
       it('never lets a mapper replace sub or add a claim only the server sets', async () => {

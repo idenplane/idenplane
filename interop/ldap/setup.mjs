@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { adminRealm, groupMapper, realm } from '../apps.mjs';
+import { adminRealm, realm } from '../apps.mjs';
 import { relyingParty } from '../rp/setup.mjs';
 
 export const rotatedPassword = 'Directory-dummy-97!';
@@ -23,8 +23,9 @@ export async function seedFederation(admin, app, connection, group) {
   assert.equal(synced.added, 1, 'The administrator sees one user imported from the directory');
   assert.equal(synced.groups.membershipsAdded, 1, 'The administrator sees the directory group membership imported');
 
-  const scope = await admin.admin('POST', `${adminRealm}/client-scopes`, { name: 'groups' });
-  await admin.admin('POST', `${adminRealm}/client-scopes/${scope.id}/protocol-mappers`, groupMapper);
+  // Every realm has the built-in `groups` scope; it is optional until assigned.
+  const scopes = await admin.admin('GET', `${adminRealm}/client-scopes`);
+  const scope = scopes.find(({ name }) => name === 'groups');
   const client = await admin.admin('POST', `${adminRealm}/clients`, {
     clientId: app.name,
     clientType: 'CONFIDENTIAL',
