@@ -10,8 +10,7 @@ const intro = readFileSync(
 
 function hasLink(href, label) {
   return [...intro.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].some(
-    ([, attrs, content]) =>
-      attrs.includes(href) && content.includes(label),
+    ([, attrs, content]) => attrs.includes(href) && content.includes(label),
   );
 }
 
