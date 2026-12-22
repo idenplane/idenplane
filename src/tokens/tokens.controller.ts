@@ -41,6 +41,9 @@ import { DPOP_HEADER } from '../dpop/dpop-proof.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { serverText } from '../theme/server-messages.js';
 
+const LOGOUT_REDIRECT_DESCRIPTION =
+  'Redirect to the registered post_logout_redirect_uri or, if refused, to the realm sign-in page with error=msgLogoutReturnFailed';
+
 /**
  * The `error_description` introspection and revocation have always sent for
  * each client authentication failure; the token endpoint words them
@@ -296,10 +299,8 @@ export class TokensController {
     description: 'Signed-out page for a browser navigation',
   })
   @ApiResponse({ status: 204, description: 'Session ended successfully' })
-  @ApiResponse({
-    status: 302,
-    description: 'Redirect after RP-initiated logout',
-  })
+  @ApiResponse({ status: 302, description: LOGOUT_REDIRECT_DESCRIPTION })
+  @ApiResponse({ status: 400, description: 'Invalid logout form fields' })
   @ApiResponse({
     status: 401,
     description: 'Invalid refresh token',
@@ -349,6 +350,7 @@ export class TokensController {
       realm,
       resolveClientIp(req),
       body?.refresh_token,
+      body?.client_id,
     );
     res.status(HttpStatus.NO_CONTENT).send();
   }
@@ -363,17 +365,15 @@ export class TokensController {
       'Client used to validate the redirect URI if id_token_hint is absent or unverifiable. Must match the client in a verified hint.',
   })
   @ApiResponse({
+    status: 200,
+    description: 'Signed-out page for a browser navigation',
+  })
+  @ApiResponse({
     status: 204,
     description: 'Session ended; no post_logout_redirect_uri provided',
   })
-  @ApiResponse({
-    status: 302,
-    description: 'Redirect to post_logout_redirect_uri after session teardown',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'post_logout_redirect_uri does not match any registered URI',
-  })
+  @ApiResponse({ status: 302, description: LOGOUT_REDIRECT_DESCRIPTION })
+  @ApiResponse({ status: 400, description: 'Malformed logout query' })
   async logoutGet(
     @CurrentRealm() realm: Realm,
     @Query('id_token_hint') idTokenHint: string | undefined,
@@ -384,6 +384,7 @@ export class TokensController {
     @Res() res: Response,
     @Query('client_id') clientId?: string,
   ) {
+    const ip = resolveClientIp(req);
     if (postLogoutRedirectUri) {
       // Validate post_logout_redirect_uri against the client's registered URIs
       // *before* any teardown so the endpoint can't be abused as an open
@@ -398,7 +399,10 @@ export class TokensController {
         );
       } catch {
         await this.tokensService
-          .logoutByIdToken(realm, resolveClientIp(req), idTokenHint)
+          .logoutByIdToken(realm, ip, idTokenHint, {
+            clientId,
+            rejectedRedirectUri: postLogoutRedirectUri,
+          })
           .catch(() => undefined);
         await this.clearBrowserSsoSession(realm, req, res);
         return res.redirect(
@@ -407,11 +411,9 @@ export class TokensController {
       }
     }
 
-    await this.tokensService.logoutByIdToken(
-      realm,
-      resolveClientIp(req),
-      idTokenHint,
-    );
+    await this.tokensService.logoutByIdToken(realm, ip, idTokenHint, {
+      clientId,
+    });
     // The SAML identity provider the SSO session came from, if it has
     // Single Logout: read before the session ends, told after.
     const upstream = await this.samlBrokerLogout?.upstreamOf(

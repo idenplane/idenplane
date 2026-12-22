@@ -9,9 +9,15 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- The documentation navbar links to the server release it covers. The README explains when organization SSO routes sign-ins. The README and Intro link to the historical benchmark report.
+
 ### Fixed
 
 - The Java SDK now sends a fresh nonce on sign-in. Save the nonce from `buildAuthorizationRequest` and pass it to `validateIdToken(idToken, expectedNonce)` to reject ID tokens with a missing or mismatched nonce.
+- The server now warns when it refuses a post-logout redirect. Realms with events enabled record a `LOGOUT_ERROR` even without a session. `LOGOUT` events include the client ID when known.
+- The sign-in and account language menus show Español, Français and Português. The plain-HTTP startup warning now skips hostnames ending in `.localhost`.
 
 ## [1.4.0] - 2026-12-22
 

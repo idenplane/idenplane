@@ -1,6 +1,9 @@
 import { themes as prismThemes } from 'prism-react-renderer';
 import type { Config } from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import serverPackage from '../package.json';
+
+const serverTag = `v${serverPackage.version}`;
 
 // The marketing site's terminal palette stays dark in both modes.
 const codeTheme = {
@@ -99,6 +102,11 @@ const config: Config = {
           position: 'left',
         },
         {
+          href: `https://github.com/idenplane/idenplane/releases/tag/${serverTag}`,
+          label: `Docs for server ${serverTag}`,
+          position: 'right',
+        },
+        {
           href: 'https://github.com/idenplane/idenplane',
           label: 'GitHub',
           position: 'right',
@@ -168,8 +176,8 @@ const config: Config = {
               href: 'https://github.com/idenplane/idenplane',
             },
             {
-              label: 'Twitter',
-              href: 'https://twitter.com/idenplane',
+              label: 'X',
+              href: 'https://x.com/Idenplane',
             },
           ],
         },

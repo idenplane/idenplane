@@ -62,6 +62,7 @@
   "event.user.login": "A user signed in (also through an external identity provider)",
   "event.user.login_error": "A sign-in failed",
   "event.user.logout": "A user signed out",
+  "event.user.logout_error": "A post-logout redirect was refused",
   "event.user.register": "A user registered through the hosted registration page",
   "event.user.token_refresh": "A refresh token was used",
   "event.user.token_refresh_error": "A refresh token grant failed",

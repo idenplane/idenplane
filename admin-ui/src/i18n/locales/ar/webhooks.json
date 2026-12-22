@@ -66,6 +66,7 @@
   "event.user.login": "سجّل مستخدم الدخول (عبر مزوّد هوية خارجي أيضًا)",
   "event.user.login_error": "فشل تسجيل الدخول",
   "event.user.logout": "سجّل مستخدم الخروج",
+  "event.user.logout_error": "رُفضت إعادة التوجيه بعد تسجيل الخروج",
   "event.user.register": "سجّل مستخدم عبر صفحة التسجيل المستضافة",
   "event.user.token_refresh": "استُخدم رمز تحديث",
   "event.user.token_refresh_error": "فشل منح رمز التحديث",

@@ -121,6 +121,10 @@ describe('Locale persistence and localized emails (e2e)', () => {
     const account = await browser.get(`/realms/${REALM}/account?lang=de`);
     expect(account.status).toBe(200);
     expect(account.text).toContain('<html lang="de" dir="ltr">');
+    for (const label of ['Español', 'Français', 'Português']) {
+      expect(page.text).toContain(`>${label}</option>`);
+      expect(account.text).toContain(`>${label}</option>`);
+    }
     // The save is not awaited by the page.
     for (let i = 0; i < 20 && (await userLocale()) !== 'de'; i++) {
       await new Promise((r) => setTimeout(r, 25));
