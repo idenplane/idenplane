@@ -115,11 +115,7 @@ export class StepUpController {
     // at this realm's authorization endpoint, which validates the request
     // and derives the requirement again. Never follow a supplied URL.
     const resume = req.query['continue'];
-    if (
-      resume !== undefined ||
-      req.headers.accept?.includes('text/html') ||
-      req.headers['sec-fetch-mode'] === 'navigate'
-    ) {
+    if (resume !== undefined) {
       const path = `/realms/${realm.name}/protocol/openid-connect/auth`;
       if (typeof resume === 'string' && resume.startsWith(`${path}?`)) {
         const params = new URLSearchParams(resume.slice(path.length + 1));
