@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+A minor release of fixes found by the new end-to-end tests that run every SDK against a real server. There is no database migration.
+- **Sign-in is safer in every browser and mobile SDK.** The JavaScript, Android and iOS SDKs now send a fresh nonce on each sign-in and reject ID tokens whose nonce is missing or does not match.
+- **The Docker image has a new name,** `idenplane/idenplane`. The old name keeps getting the same images until the last release before 2.0.0.
+- **SDK releases that go with this version:** `idenplane-sdk` 2.3.1, `idenplane-vue` 1.3.1, `idenplane-nextjs` 2.1.2, `idenplane-angular` 3.0.1, `idenplane-cli` 1.3.1, `idenplane-android` 1.2.1, the Python SDK 0.7.0, the Go SDK 1.4.0 and the iOS SDK 1.4.0.
+
+### Before you upgrade
+
+- **Go SDK 1.4.0:** `User.Attributes`, `UserRepresentation.Attributes` and the `UserAttributes` placeholder are gone, because the server never accepted inline attributes. Use `client.Users.GetAttributes` and `client.Users.SetAttributes`.
+- **Python SDK 0.7.0:** create and update requests no longer send inline attributes. Use `client.users.set_attributes()` and `client.users.get_attributes()`.
+- **CLI 1.3.1:** commands with `--json` now print exactly one JSON document. Scripts that parsed several documents from one command need updating.
+- **Docker image:** switch `islamawad/idenplane` to `idenplane/idenplane` when convenient. The digests are identical, so nothing else changes.
+
 ### Added
 
 - The iOS SDK now has `authorizationURL(options:)` for apps that open their own browser and pass the callback to `handleRedirectURL(_:)`.
@@ -2218,7 +2232,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/idenplane/idenplane/releases/tag/v1.4.0
 [1.3.0]: https://github.com/idenplane/idenplane/releases/tag/v1.3.0
 [1.2.0]: https://github.com/idenplane/idenplane/releases/tag/v1.2.0
 [1.1.0]: https://github.com/idenplane/idenplane/releases/tag/v1.1.0

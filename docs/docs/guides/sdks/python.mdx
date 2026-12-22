@@ -30,7 +30,7 @@ source .venv/bin/activate
 python -m pip install idenplane
 ```
 
-The admin examples need `idenplane` 0.6.1 or later. 0.6.0 added `admin_api_key` and the server’s current pagination and password reset formats (`users.list` sends `first`/`max`), but on Python 3.11 and later it fails at import without `typing-extensions`, which 0.6.1 declares.
+The admin examples need `idenplane` 0.6.1 or later. 0.6.0 added `admin_api_key` and the server’s current pagination and password reset formats (`users.list` sends `first`/`max`), but on Python 3.11 and later it fails at import without `typing-extensions`, which 0.6.1 declares. Custom attributes need 0.7.0 or later: earlier versions sent them inline, which the server rejects.
 
 ---
 
