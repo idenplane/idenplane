@@ -23,6 +23,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - The server now warns when it refuses a post-logout redirect. Realms with events enabled record a `LOGOUT_ERROR` even without a session. `LOGOUT` events include the client ID when known.
 - The sign-in and account language menus show Español, Français and Português. The plain-HTTP startup warning now skips hostnames ending in `.localhost`.
 
+### Documentation
+
+- **[Oracle APEX](https://docs.idenplane.com/guides/oracle-apex).** The new guide covers Social Sign-In, authorization with dynamic groups, MFA and protecting ORDS REST APIs with Idenplane access tokens.
+
 ## [1.4.0] - 2026-12-22
 
 A minor release of fixes found by the new end-to-end tests that run every SDK against a real server. There is no database migration.

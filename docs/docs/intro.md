@@ -156,6 +156,7 @@ Idenplane is ideal when you need:
 
 - ✅ Self-hosted identity management (no vendor lock-in)
 - ✅ OAuth 2.0 / OIDC for modern applications
+- ✅ [Oracle APEX](./guides/oracle-apex.mdx) sign-in and access control for ORDS REST APIs
 - ✅ SAML 2.0 (as identity provider) for enterprise applications
 - ✅ WebAuthn / Passkeys for passwordless authentication
 - ✅ Multi-tenancy with isolated realms

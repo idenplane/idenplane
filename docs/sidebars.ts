@@ -165,6 +165,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/oracle-apex',
+          label: 'Oracle APEX',
+        },
+        {
+          type: 'doc',
           id: 'guides/saml-identity-providers',
           label: 'SAML Identity Providers',
         },
