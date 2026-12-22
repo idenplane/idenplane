@@ -13,6 +13,7 @@ import com.nimbusds.jwt.SignedJWT;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
@@ -39,12 +40,11 @@ import java.util.regex.Pattern;
  *         "https://idenplane.example.com/realms/my-realm", "my-client-id")
  *     .build();
  *
- * String verifier = PkceUtil.generateCodeVerifier();
- * String challenge = PkceUtil.deriveCodeChallenge(verifier);
- * String authorizeUrl = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of());
- * // ... redirect the user, receive `code` back at redirectUri ...
- * TokenResponse tokens = client.exchangeAuthorizationCode(code, redirectUri, verifier);
- * TokenClaims claims = client.validateIdToken(tokens.getIdToken());
+ * AuthorizationRequest login = client.buildAuthorizationRequest(redirectUri, List.of());
+ * // Store login in the user's session and redirect to login.getUrl().
+ * // On callback, consume the saved login and check the state against login.getState().
+ * TokenResponse tokens = client.exchangeAuthorizationCode(code, redirectUri, login.getCodeVerifier());
+ * TokenClaims claims = client.validateIdToken(tokens.getIdToken(), login.getNonce());
  * }</pre>
  */
 public final class IdenplaneClient {
@@ -115,14 +115,47 @@ public final class IdenplaneClient {
     }
 
     /**
-     * Validates an ID token: verifies its RS256, ES256 or EdDSA signature against the realm's JWKS,
-     * then checks expiry, issuer, audience, and that it really is an ID token (not an access token).
+     * Validates an ID token's signature, expiry, issuer, audience and type, then checks the nonce
+     * against the one saved for this sign-in.
+     *
+     * @param idToken       the raw ID token JWT
+     * @param expectedNonce the original {@link AuthorizationRequest#getNonce()} from the user's session
+     * @return the validated claims
+     * @throws TokenValidationException if either nonce is missing, the nonces differ, or token validation fails
+     */
+    public TokenClaims validateIdToken(String idToken, String expectedNonce) {
+        if (expectedNonce == null || expectedNonce.isBlank()) {
+            throw new TokenValidationException("Expected nonce is required for ID token validation");
+        }
+        if (idToken == null || idToken.isBlank()) {
+            throw new TokenValidationException("Missing ID token");
+        }
+        TokenClaims claims = validateIdTokenClaims(idToken);
+        String nonce = claims.getNonce();
+        if (nonce == null || nonce.isBlank()) {
+            throw new TokenValidationException("ID token nonce is missing or invalid");
+        }
+        if (!MessageDigest.isEqual(expectedNonce.getBytes(StandardCharsets.UTF_8),
+                nonce.getBytes(StandardCharsets.UTF_8))) {
+            throw new TokenValidationException("ID token nonce mismatch");
+        }
+        return claims;
+    }
+
+    /**
+     * Validates an ID token's signature, expiry, issuer, audience and type without checking a nonce.
      *
      * @param idToken the raw ID token JWT
      * @return the validated claims
      * @throws TokenValidationException if the signature or any claim check fails
+     * @deprecated Only for flows that sent no nonce. For sign-in use {@link #validateIdToken(String, String)}.
      */
+    @Deprecated
     public TokenClaims validateIdToken(String idToken) {
+        return validateIdTokenClaims(idToken);
+    }
+
+    private TokenClaims validateIdTokenClaims(String idToken) {
         TokenClaims claims = validate(idToken, List.of(clientId));
         if (!"ID".equals(claims.getTyp())) {
             throw new TokenValidationException("Expected an ID token (typ=ID), got typ=" + claims.getTyp());
@@ -195,7 +228,43 @@ public final class IdenplaneClient {
     }
 
     /**
-     * Builds the Authorization Code + PKCE authorization URL to redirect the user-agent to.
+     * Builds a sign-in request with fresh state, PKCE verifier and nonce. Save the returned
+     * request in the user's session and verify the callback state before exchanging the code.
+     *
+     * @param redirectUri the registered redirect URI
+     * @param scopes      additional scopes to request alongside {@code openid}
+     * @return the URL and the values needed to complete this sign-in
+     */
+    public AuthorizationRequest buildAuthorizationRequest(String redirectUri, List<String> scopes) {
+        return buildAuthorizationRequest(redirectUri, scopes, AuthorizationRequestOptions.none());
+    }
+
+    /**
+     * Builds a sign-in request with optional parameters such as {@code ui_locales} or a
+     * caller-supplied nonce. Pass the returned nonce to {@link #validateIdToken(String, String)}.
+     *
+     * @param redirectUri the registered redirect URI
+     * @param scopes      additional scopes to request alongside {@code openid}
+     * @param options     optional parameters, or {@code null} for the defaults
+     * @return the URL and the values needed to complete this sign-in
+     */
+    public AuthorizationRequest buildAuthorizationRequest(String redirectUri, List<String> scopes,
+                                                          AuthorizationRequestOptions options) {
+        String state = PkceUtil.randomBase64Url();
+        String verifier = PkceUtil.generateCodeVerifier();
+        String nonce = requestNonce(options);
+        String url = buildAuthorizationUrl(redirectUri, state, PkceUtil.deriveCodeChallenge(verifier),
+                scopes, options, nonce);
+        return new AuthorizationRequest(url, state, verifier, nonce);
+    }
+
+    private static String requestNonce(AuthorizationRequestOptions options) {
+        String nonce = options == null ? null : options.getNonce();
+        return nonce != null ? nonce : PkceUtil.randomBase64Url();
+    }
+
+    /**
+     * Builds an authorization URL with caller-managed state and PKCE and a fresh nonce.
      *
      * @param redirectUri   the registered redirect URI
      * @param state         an opaque value echoed back on the callback — the caller must
@@ -203,7 +272,9 @@ public final class IdenplaneClient {
      * @param codeChallenge the S256 PKCE code challenge, see {@link PkceUtil#deriveCodeChallenge}
      * @param scopes        additional requested scopes; {@code openid} is always included
      * @return the fully-formed authorization URL
+     * @deprecated Use {@link #buildAuthorizationRequest(String, List)} to retain the nonce for validation.
      */
+    @Deprecated
     public String buildAuthorizationUrl(String redirectUri, String state, String codeChallenge, List<String> scopes) {
         return buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes, AuthorizationRequestOptions.none());
     }
@@ -214,10 +285,10 @@ public final class IdenplaneClient {
      * {@code acr_values}, {@code kc_idp_hint} and others. Without {@code uiLocales} in
      * {@code options}, the client's {@link Builder#uiLocales(String...)} is used.
      *
-     * <pre>{@code
-     * String url = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of(),
-     *     AuthorizationRequestOptions.builder().uiLocales("ar").build());
-     * }</pre>
+     * <p>Supply a fresh nonce with {@link AuthorizationRequestOptions.Builder#nonce(String)}
+     * and save it for {@link #validateIdToken(String, String)}. Otherwise a nonce is generated
+     * in the URL. Use {@link #buildAuthorizationRequest(String, List, AuthorizationRequestOptions)}
+     * to get the generated nonce together with the URL.
      *
      * @param redirectUri   the registered redirect URI
      * @param state         an opaque value echoed back on the callback, see
@@ -229,6 +300,11 @@ public final class IdenplaneClient {
      */
     public String buildAuthorizationUrl(String redirectUri, String state, String codeChallenge, List<String> scopes,
                                         AuthorizationRequestOptions options) {
+        return buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes, options, requestNonce(options));
+    }
+
+    private String buildAuthorizationUrl(String redirectUri, String state, String codeChallenge, List<String> scopes,
+                                         AuthorizationRequestOptions options, String nonce) {
         List<String> effectiveScopes = new ArrayList<>();
         effectiveScopes.add("openid");
         if (scopes != null) {
@@ -244,6 +320,7 @@ public final class IdenplaneClient {
         params.put("redirect_uri", redirectUri);
         params.put("scope", String.join(" ", effectiveScopes));
         params.put("state", state);
+        params.put("nonce", nonce);
         params.put("code_challenge", codeChallenge);
         params.put("code_challenge_method", "S256");
         AuthorizationRequestOptions effective = options != null ? options : AuthorizationRequestOptions.none();
@@ -260,7 +337,7 @@ public final class IdenplaneClient {
      * Exchanges an authorization code for tokens (Authorization Code + PKCE flow).
      *
      * @param code         the authorization code returned to the redirect URI
-     * @param redirectUri  the same redirect URI passed to {@link #buildAuthorizationUrl}
+     * @param redirectUri  the same redirect URI used to build the authorization request
      * @param codeVerifier the PKCE code verifier that produced the original code challenge
      * @return the token response
      */

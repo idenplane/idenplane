@@ -1,5 +1,6 @@
 package com.idenplane.sdk.reactive;
 
+import com.idenplane.sdk.AuthorizationRequest;
 import com.idenplane.sdk.AuthorizationRequestOptions;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.models.OpenIDConfiguration;
@@ -69,8 +70,16 @@ public final class ReactiveIdenplaneClient {
     }
 
     /**
-     * @see IdenplaneClient#validateIdToken(String)
+     * @see IdenplaneClient#validateIdToken(String, String)
      */
+    public Mono<TokenClaims> validateIdToken(String idToken, String expectedNonce) {
+        return blocking(() -> delegate.validateIdToken(idToken, expectedNonce));
+    }
+
+    /**
+     * @deprecated Only for flows that sent no nonce. For sign-in use {@link #validateIdToken(String, String)}.
+     */
+    @Deprecated
     public Mono<TokenClaims> validateIdToken(String idToken) {
         return blocking(() -> delegate.validateIdToken(idToken));
     }
@@ -91,8 +100,24 @@ public final class ReactiveIdenplaneClient {
     }
 
     /**
-     * @see IdenplaneClient#buildAuthorizationUrl(String, String, String, List)
+     * @see IdenplaneClient#buildAuthorizationRequest(String, List)
      */
+    public Mono<AuthorizationRequest> buildAuthorizationRequest(String redirectUri, List<String> scopes) {
+        return blocking(() -> delegate.buildAuthorizationRequest(redirectUri, scopes));
+    }
+
+    /**
+     * @see IdenplaneClient#buildAuthorizationRequest(String, List, AuthorizationRequestOptions)
+     */
+    public Mono<AuthorizationRequest> buildAuthorizationRequest(String redirectUri, List<String> scopes,
+                                                               AuthorizationRequestOptions options) {
+        return blocking(() -> delegate.buildAuthorizationRequest(redirectUri, scopes, options));
+    }
+
+    /**
+     * @deprecated Use {@link #buildAuthorizationRequest(String, List)} to retain the nonce for validation.
+     */
+    @Deprecated
     public Mono<String> buildAuthorizationUrl(String redirectUri, String state, String codeChallenge,
                                                List<String> scopes) {
         return blocking(() -> delegate.buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes));

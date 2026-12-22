@@ -3,12 +3,14 @@ package com.idenplane.sdk.models;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.util.StdConverter;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Parsed JWT claims from an access token.
+ * Parsed JWT claims from an access token or ID token.
  * Contains standard JWT claims and Idenplane-specific user claims.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -49,6 +51,7 @@ public class TokenClaims {
     private String scope;
 
     @JsonProperty("nonce")
+    @JsonDeserialize(converter = NonceClaim.class)
     private String nonce;
 
     @JsonProperty("auth_time")
@@ -254,7 +257,7 @@ public class TokenClaims {
     /**
      * Gets the nonce from the authorization request.
      *
-     * @return The nonce
+     * @return The nonce, or {@code null} if the claim is absent or is not a string
      */
     public String getNonce() {
         return nonce;
@@ -262,6 +265,14 @@ public class TokenClaims {
 
     public void setNonce(String nonce) {
         this.nonce = nonce;
+    }
+
+    // Jackson otherwise coerces numbers and booleans to strings, which could match a saved nonce.
+    private static final class NonceClaim extends StdConverter<Object, String> {
+        @Override
+        public String convert(Object value) {
+            return value instanceof String text ? text : null;
+        }
     }
 
     /**

@@ -1,9 +1,9 @@
 package com.idenplane.sdk.live;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.idenplane.sdk.AuthorizationRequest;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.IdenplaneClientException;
-import com.idenplane.sdk.PkceUtil;
 import com.idenplane.sdk.TokenValidationException;
 import com.idenplane.sdk.models.TokenClaims;
 import com.idenplane.sdk.models.TokenResponse;
@@ -75,10 +75,12 @@ class LiveServerTest {
         assertThat(tokens.getAccessToken()).isNotBlank();
         assertThat(tokens.getRefreshToken()).isNotBlank();
 
-        TokenClaims id = client.validateIdToken(tokens.getIdToken());
+        TokenClaims id = client.validateIdToken(tokens.getIdToken(), grant.login().getNonce());
         assertThat(id.getSub()).isEqualTo(grant.userId());
         assertThat(id.getAudAsString()).isEqualTo(clientId);
-        assertThat(id.getNonce()).isEqualTo(grant.nonce());
+        assertThat(id.getNonce()).isEqualTo(grant.login().getNonce());
+        assertThatThrownBy(() -> client.validateIdToken(tokens.getIdToken(), grant.login().getState()))
+                .isInstanceOf(TokenValidationException.class).hasMessageContaining("nonce");
 
         TokenClaims access = client.validateAccessToken(tokens.getAccessToken());
         assertThat(access.getSub()).isEqualTo(grant.userId());
@@ -142,10 +144,10 @@ class LiveServerTest {
         return new Realm(name, issuer, IdenplaneClient.builder(issuer, clientId).clientSecret(secret).build());
     }
 
-    private record Grant(String userId, String nonce, String code, String verifier) {
+    private record Grant(String userId, String code, AuthorizationRequest login) {
         TokenResponse exchange(IdenplaneClient client) {
             // The live response includes session_state, an unknown field that broke SDK 1.3.0.
-            return client.exchangeAuthorizationCode(code, REDIRECT_URI, verifier);
+            return client.exchangeAuthorizationCode(code, REDIRECT_URI, login.getCodeVerifier());
         }
     }
 
@@ -156,15 +158,10 @@ class LiveServerTest {
         String userId = JSON.readTree(user).path("id").textValue();
         assertThat(userId).as("created user ID").isNotBlank();
 
-        String state = UUID.randomUUID().toString();
-        String nonce = UUID.randomUUID().toString();
-        String verifier = PkceUtil.generateCodeVerifier();
-        String url = realm.client().buildAuthorizationUrl(REDIRECT_URI, state,
-                PkceUtil.deriveCodeChallenge(verifier), SCOPES);
-        // TokenClaims exposes the nonce, but the URL builder reserves it and has no setter.
-        String code = HostedLogin.authorize(realm.issuer(), url + "&nonce=" + nonce,
-                username, password, REDIRECT_URI, state);
-        return new Grant(userId, nonce, code, verifier);
+        AuthorizationRequest login = realm.client().buildAuthorizationRequest(REDIRECT_URI, SCOPES);
+        String code = HostedLogin.authorize(realm.issuer(), login.getUrl(),
+                username, password, REDIRECT_URI, login.getState());
+        return new Grant(userId, code, login);
     }
 
     private static HttpRequest.Builder admin(String path) {
