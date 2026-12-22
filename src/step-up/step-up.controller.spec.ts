@@ -141,7 +141,6 @@ describe('StepUpController', () => {
       bruteForce as any,
       smsOtp as any,
       loginCaptcha as any,
-      {} as never,
     );
   });
 

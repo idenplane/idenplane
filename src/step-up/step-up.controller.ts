@@ -34,8 +34,7 @@ import {
 import { parseWebAuthnAnswer } from '../login/webauthn-answer.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
 import { LoginService } from '../login/login.service.js';
-import { renderMfaFailure } from '../login/hosted-oauth.js';
-import { ThemeRenderService } from '../theme/theme-render.service.js';
+import { serverText } from '../theme/server-messages.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -68,7 +67,6 @@ export class StepUpController {
     private readonly bruteForceService: BruteForceService,
     private readonly smsOtp: SmsOtpService,
     private readonly loginCaptcha: LoginCaptchaService,
-    private readonly theme: ThemeRenderService,
     @Optional() private readonly emailOtp?: EmailOtpService,
   ) {}
 
@@ -129,7 +127,11 @@ export class StepUpController {
           return res.redirect(302, `${path}?${params.toString()}`);
         }
       }
-      return renderMfaFailure(realm, res, this.theme);
+      // The hosted login page explains the failure and offers a way on.
+      return res.redirect(
+        302,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgStrongerSignInRequired'))}`,
+      );
     }
     res.json(await this.challenge(realm, requiredAcr, clientId, req));
   }

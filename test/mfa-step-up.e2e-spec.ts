@@ -207,14 +207,14 @@ describe('Hosted MFA step-up (e2e)', () => {
     expect(failure.text).toContain(`href="${base}/login"`);
   });
 
-  it('renders a translated page with a local way back for an untrusted continuation', async () => {
+  it('sends an untrusted continuation to the realm login page with the reason', async () => {
     const browser = new Browser(ctx.app);
     const response = await browser.get(
       `${base}/step-up/challenge?client_id=${client}&acr=${ACR.mfa}&lang=fr&continue=https://invalid.example`,
     );
-    expect(response.status).toBe(400);
-    expect(response.headers.location).toBeUndefined();
-    expect(response.text).toContain(`href="${base}/login"`);
-    expect(response.text).toContain('Retour');
+    expect(response.status).toBe(302);
+    expect(response.headers.location).toMatch(
+      new RegExp(`^${base}/login\\?error=`),
+    );
   });
 });

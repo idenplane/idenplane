@@ -54,7 +54,7 @@ export async function sendMfaFailure(
   );
 }
 
-export function renderMfaFailure(
+function renderMfaFailure(
   realm: Realm,
   res: Response,
   theme: ThemeRenderService,
