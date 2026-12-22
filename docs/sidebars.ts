@@ -180,6 +180,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/roles-and-groups-in-tokens',
+          label: 'Roles and Groups in Tokens',
+        },
+        {
+          type: 'doc',
           id: 'guides/organization-sso',
           label: 'Organization SSO',
         },

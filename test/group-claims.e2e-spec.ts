@@ -294,7 +294,14 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
     }
   });
 
-  it('imports the mapper of a Keycloak client scope as it is', async () => {
+  it('preserves group membership and flat realm role mappers on a Keycloak scope', async () => {
+    const roleConfig = {
+      'claim.name': 'role_names',
+      multivalued: 'true',
+      'access.token.claim': 'false',
+      'id.token.claim': 'true',
+      'userinfo.token.claim': 'true',
+    };
     const res = await admin(api().post('/admin/migration/keycloak'))
       .send({
         targetRealm: KC_REALM,
@@ -320,6 +327,12 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
                     'introspection.token.claim': 'true',
                   },
                 },
+                {
+                  name: 'role names',
+                  protocol: 'openid-connect',
+                  protocolMapper: 'oidc-usermodel-realm-role-mapper',
+                  config: roleConfig,
+                },
               ],
             },
           ],
@@ -330,7 +343,7 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
 
     const scope = await ctx.prisma.clientScope.findFirstOrThrow({
       where: { realm: { name: KC_REALM }, name: 'groups' },
-      include: { protocolMappers: true },
+      include: { protocolMappers: { orderBy: { name: 'asc' } } },
     });
     expect(scope.protocolMappers).toEqual([
       expect.objectContaining({
@@ -344,6 +357,11 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
           'userinfo.token.claim': 'true',
           'introspection.token.claim': 'true',
         },
+      }),
+      expect.objectContaining({
+        name: 'role names',
+        mapperType: 'oidc-usermodel-realm-role-mapper',
+        config: roleConfig,
       }),
     ]);
   });

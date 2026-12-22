@@ -91,7 +91,7 @@ describe('ClientsService', () => {
         .mockReturnValue(['openid', 'profile', 'email', 'roles']),
       getOptionalScopeNames: jest
         .fn()
-        .mockReturnValue(['web-origins', 'offline_access']),
+        .mockReturnValue(['web-origins', 'offline_access', 'groups']),
       seedDefaultScopes: jest.fn().mockResolvedValue(undefined),
     };
     cacheService = createMockCacheService();
@@ -124,6 +124,31 @@ describe('ClientsService', () => {
   });
 
   describe('create', () => {
+    it.each([true, false])(
+      'assigns only the built-in groups scope as optional (builtIn %s)',
+      async (builtIn) => {
+        prisma.client.findUnique.mockResolvedValue(null);
+        prisma.client.create.mockResolvedValue(mockClient);
+        prisma.clientScope.findMany.mockResolvedValue([
+          { id: 'group-scope', name: 'groups', builtIn },
+        ]);
+
+        await service.create(mockRealm, {
+          clientId: mockClient.clientId,
+          clientType: 'PUBLIC',
+        });
+
+        expect(prisma.clientDefaultScope.createMany).not.toHaveBeenCalled();
+        if (builtIn) {
+          expect(prisma.clientOptionalScope.createMany).toHaveBeenCalledWith({
+            data: [{ clientId: mockClient.id, clientScopeId: 'group-scope' }],
+          });
+        } else {
+          expect(prisma.clientOptionalScope.createMany).not.toHaveBeenCalled();
+        }
+      },
+    );
+
     it('takes a token signing algorithm the realm has a key of, and refuses one it has not', async () => {
       prisma.client.findUnique.mockResolvedValue(null);
       prisma.client.create.mockResolvedValue(mockClient);

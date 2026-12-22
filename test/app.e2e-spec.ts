@@ -23,14 +23,39 @@ describe('App bootstrap (e2e)', () => {
   });
 
   it('GET /api-json — should return Swagger/OpenAPI JSON document', async () => {
-    const res = await request(app.getHttpServer())
-      .get('/api-json')
-      .expect(200);
+    const res = await request(app.getHttpServer()).get('/api-json').expect(200);
 
     expect(res.body).toHaveProperty('openapi');
     expect(res.body).toHaveProperty('info');
     expect(res.body.info).toHaveProperty('title', 'Idenplane');
     expect(res.body).toHaveProperty('paths');
+  });
+
+  it('documents the protocol mapper request bodies and supported types', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/api-json')
+      .expect(200);
+    const path =
+      '/admin/realms/{realmName}/client-scopes/{scopeId}/protocol-mappers';
+    for (const [route, method, schema] of [
+      [path, 'post', 'CreateProtocolMapperDto'],
+      [`${path}/{mapperId}`, 'put', 'UpdateProtocolMapperDto'],
+    ]) {
+      const content = body.paths[route][method].requestBody.content;
+      expect(content['application/json'].schema.$ref).toBe(
+        `#/components/schemas/${schema}`,
+      );
+      const fields = body.components.schemas[schema].properties;
+      expect(fields.mapperType.enum).toEqual(
+        expect.arrayContaining([
+          'oidc-role-list-mapper',
+          'oidc-usermodel-realm-role-mapper',
+          'oidc-group-membership-mapper',
+          'oidc-acr-amr-mapper',
+        ]),
+      );
+      expect(fields.config.type).toBe('object');
+    }
   });
 });
 

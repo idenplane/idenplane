@@ -29,12 +29,15 @@ const DEFAULT_MAPPER_TYPE = 'oidc-usermodel-attribute-mapper'
 
 /** Keycloak's group membership mapper: the groups claim. */
 const GROUP_MEMBERSHIP_MAPPER = 'oidc-group-membership-mapper'
+const ACR_AMR_MAPPER = 'oidc-acr-amr-mapper'
 
 /** The mapper types the form offers. */
 const MAPPER_TYPES = [
   'oidc-usermodel-attribute-mapper',
   'oidc-hardcoded-claim-mapper',
   'oidc-role-list-mapper',
+  'oidc-usermodel-realm-role-mapper',
+  ACR_AMR_MAPPER,
   'oidc-audience-mapper',
   'oidc-full-name-mapper',
   'oidc-organization-membership-mapper',
@@ -46,6 +49,11 @@ const MAPPER_TYPES = [
  * admin console fills it in: the `groups` claim, with full paths.
  */
 const GROUP_MEMBERSHIP_CONFIG = JSON.stringify({ 'claim.name': 'groups', 'full.path': 'true' }, null, 2)
+
+// Authentication claims in the tokens are always managed by the server.
+function effectiveTargets(mapperType: string, targets: MapperTargets): MapperTargets {
+  return mapperType === ACR_AMR_MAPPER ? { ...targets, access: false, id: false } : targets
+}
 
 /** The add-mapper form, empty: a new mapper goes to all three outputs. */
 function emptyMapperForm() {
@@ -67,6 +75,9 @@ export default function ClientScopeDetailPage() {
 
   const [form, setForm] = useState({ description: '' })
   const [mapperForm, setMapperForm] = useState(emptyMapperForm)
+  const targetOptions = mapperForm.mapperType === ACR_AMR_MAPPER
+    ? MAPPER_TARGETS.filter(({ target }) => target === 'userinfo')
+    : MAPPER_TARGETS
   // The mapper being edited in the form, or null when it adds a new one.
   const [editingMapper, setEditingMapper] = useState<ProtocolMapper | null>(null)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -189,7 +200,10 @@ export default function ClientScopeDetailPage() {
     }
     // The three token switches come from the checkboxes; the JSON field
     // holds the rest of the config.
-    const config = configWithTargets(rest as Record<string, unknown>, mapperForm.targets)
+    const config = configWithTargets(
+      rest as Record<string, unknown>,
+      effectiveTargets(mapperForm.mapperType, mapperForm.targets)
+    )
     if (editingMapper) {
       updateMapperMutation.mutate({ id: editingMapper.id, name: mapperForm.name, config })
     } else {
@@ -373,7 +387,11 @@ export default function ClientScopeDetailPage() {
                       <Ltr>{mapper.mapperType}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {describeTargets(mapperTargetsOf(mapper.config), t, (items) => format.list(items, 'unit'))}
+                      {describeTargets(
+                        effectiveTargets(mapper.mapperType, mapperTargetsOf(mapper.config)),
+                        t,
+                        (items) => format.list(items, 'unit')
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (
@@ -457,7 +475,7 @@ export default function ClientScopeDetailPage() {
             <fieldset>
               <legend className="block text-sm font-medium text-muted">{t('mappers.tokenClaims')}</legend>
               <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-                {MAPPER_TARGETS.map(({ target, key, labelKey }) => (
+                {targetOptions.map(({ target, key, labelKey }) => (
                   <label key={key} className="flex items-center gap-2 text-sm text-fg">
                     <input
                       type="checkbox"

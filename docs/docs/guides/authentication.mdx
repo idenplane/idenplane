@@ -611,8 +611,10 @@ authUrl.searchParams.set('response_type', 'code');
 authUrl.searchParams.set('scope', 'openid profile email');
 authUrl.searchParams.set('acr_values', 'urn:idenplane:acr:mfa');
 
-// User will be prompted for MFA if not already authenticated with MFA
+// On a fresh sign-in, acr_values expresses a preference.
 ```
+
+To require MFA, use [the client's minimum level or an essential ACR request](./roles-and-groups-in-tokens.mdx#require-a-sign-in-level).
 
 ### ID Token ACR Claim
 

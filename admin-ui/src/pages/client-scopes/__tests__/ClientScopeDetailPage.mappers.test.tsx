@@ -118,6 +118,7 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     await screen.findByText('legacy claim');
 
     await user.type(mapperNameInput(), 'department');
+    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-hardcoded-claim-mapper');
     await user.click(checkbox('Add to userinfo'));
     const config = screen.getByLabelText(/config \(json/i);
     await user.clear(config);
@@ -131,7 +132,7 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toEqual({
       name: 'department',
-      mapperType: 'oidc-usermodel-attribute-mapper',
+      mapperType: 'oidc-hardcoded-claim-mapper',
       config: {
         'claim.name': 'dept',
         'claim.value': 'sales',
@@ -140,6 +141,30 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
         'userinfo.token.claim': 'false',
       },
     });
+  });
+
+  it('offers the Keycloak realm role mapper and only the UserInfo switch for authentication claims', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('legacy claim');
+    const type = screen.getByLabelText('Mapper Type');
+    await user.selectOptions(type, 'oidc-usermodel-realm-role-mapper');
+    expect(checkbox('Add to ID token')).toBeChecked();
+    await user.selectOptions(type, 'oidc-acr-amr-mapper');
+    expect(screen.queryByLabelText('Add to ID token')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Add to access token')).not.toBeInTheDocument();
+    expect(checkbox('Add to userinfo')).toBeChecked();
+    await user.type(mapperNameInput(), 'authentication');
+    await user.click(screen.getByRole('button', { name: /^add mapper$/i }));
+    await waitFor(() => expect(posted).toEqual({
+      name: 'authentication',
+      mapperType: 'oidc-acr-amr-mapper',
+      config: {
+        'access.token.claim': 'false',
+        'id.token.claim': 'false',
+        'userinfo.token.claim': 'true',
+      },
+    }));
   });
 
   it('offers the group membership mapper, starting it with the groups claim and full paths', async () => {

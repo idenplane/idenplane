@@ -44,7 +44,7 @@ The policy limits what a registered client can be:
 | `clientRegistrationGrantTypes` | `authorization_code`, `refresh_token` | Grant types, from `authorization_code`, `refresh_token`, `client_credentials` and `urn:ietf:params:oauth:grant-type:device_code`. The password, implicit, token exchange and API key grants are never offered. |
 | `clientRegistrationRedirectHosts` | none | Hosts of redirect URIs and post-logout redirect URIs. `*.example.com` matches the subdomains of `example.com`, not `example.com` itself. With none listed, a registered client cannot have redirect URIs, so it cannot use `authorization_code`. Loopback hosts (`127.0.0.1`, `[::1]`, `localhost`) must be listed like any other. |
 | `clientRegistrationAuthMethods` | `private_key_jwt`, `client_secret_basic` | Token endpoint auth methods, from `private_key_jwt`, `client_secret_basic`, `client_secret_post` and `none` (a public client). Certificate-based methods (`tls_client_auth`) are not offered. |
-| `clientRegistrationScopes` | none | Realm client scopes the client may ask for in `scope`, besides the built-in OpenID Connect scopes (`openid`, `profile`, `email`, ...). |
+| `clientRegistrationScopes` | none | Realm client scopes the client may ask for in `scope`, besides the built-in OpenID Connect scopes (`openid`, `profile`, `email`, ...). Include [`groups`](./roles-and-groups-in-tokens.mdx#request-group-membership) here to allow registered clients to request group names. |
 | `clientRegistrationOpen` | `false` | Registration without an initial access token. See [Open registration](#open-registration). |
 
 Whatever the policy, a registered client:

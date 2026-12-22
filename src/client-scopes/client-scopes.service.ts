@@ -5,39 +5,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { CreateClientScopeDto } from './dto/create-client-scope.dto.js';
 import { UpdateClientScopeDto } from './dto/update-client-scope.dto.js';
-import {
-  DEFAULT_MAPPER_TARGETS,
-  MAPPER_TARGET_CONFIG_KEYS,
-} from '../scopes/protocol-mapper.executor.js';
-
-const TARGET_KEYS: readonly string[] = Object.values(MAPPER_TARGET_CONFIG_KEYS);
-
-/**
- * A target switch is `true` or `false` (as a boolean or, like Keycloak's
- * exports, a string): anything else would silently read as "left out".
- */
-function assertMapperTargets(config: Record<string, unknown>): void {
-  for (const key of TARGET_KEYS) {
-    if (!(key in config)) continue;
-    const value = config[key];
-    if (![true, false, 'true', 'false'].includes(value as never)) {
-      throw new BadRequestException(`config['${key}'] must be true or false`);
-    }
-  }
-}
-
-/** The target switches a stored mapper config has. */
-function storedMapperTargets(config: unknown): Record<string, unknown> {
-  const stored = (config ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(
-    TARGET_KEYS.filter((key) => key in stored).map((key) => [key, stored[key]]),
-  );
-}
+import type {
+  CreateProtocolMapperDto,
+  UpdateProtocolMapperDto,
+} from './dto/protocol-mapper.dto.js';
+import { protocolMapperConfig } from './protocol-mapper-config.js';
 
 /** An assignment that already exists is a 409, not a server error. */
 async function alreadyAssignedAsConflict<T>(create: Promise<T>): Promise<T> {
@@ -131,13 +107,7 @@ export class ClientScopesService {
   async addMapper(
     realm: Realm,
     scopeId: string,
-    data: {
-      name: string;
-      mapperType?: string;
-      protocolMapper?: string;
-      protocol?: string;
-      config?: Record<string, unknown>;
-    },
+    data: CreateProtocolMapperDto,
   ) {
     const resolvedMapperType = data.mapperType ?? data.protocolMapper;
     if (!resolvedMapperType) {
@@ -145,8 +115,10 @@ export class ClientScopesService {
         'mapperType (or protocolMapper) is required',
       );
     }
-    const config = data.config ?? {};
-    assertMapperTargets(config);
+    if (data.protocolMapper && data.protocolMapper !== resolvedMapperType) {
+      throw new BadRequestException('mapperType and protocolMapper must match');
+    }
+    const config = protocolMapperConfig(resolvedMapperType, data.config ?? {});
     await this.findById(realm, scopeId);
     return this.prisma.protocolMapper.create({
       data: {
@@ -154,13 +126,7 @@ export class ClientScopesService {
         name: data.name,
         mapperType: resolvedMapperType,
         protocol: data.protocol ?? 'openid-connect',
-        // A switch left out is on, as the Keycloak admin console creates
-        // a mapper: its claims go to the access token, the ID token and
-        // UserInfo.
-        config: {
-          ...DEFAULT_MAPPER_TARGETS,
-          ...config,
-        } as unknown as Prisma.InputJsonValue,
+        config,
       },
     });
   }
@@ -169,25 +135,26 @@ export class ClientScopesService {
     realm: Realm,
     scopeId: string,
     mapperId: string,
-    data: {
-      name?: string;
-      config?: Record<string, unknown>;
-    },
+    data: UpdateProtocolMapperDto,
   ) {
-    if (data.config) assertMapperTargets(data.config);
     const existing = await this.requireMapper(realm, scopeId, mapperId);
+    if (
+      (data.mapperType && data.mapperType !== existing.mapperType) ||
+      (data.protocolMapper && data.protocolMapper !== existing.mapperType) ||
+      (data.protocol && data.protocol !== existing.protocol)
+    ) {
+      throw new BadRequestException('Cannot change mapperType or protocol');
+    }
     return this.prisma.protocolMapper.update({
       where: { id: mapperId },
       data: {
         name: data.name,
-        // A new config replaces the old one, except for the target switches
-        // it leaves out: those keep their stored values, so editing a claim
-        // name does not move the claim to another token.
         config: data.config
-          ? ({
-              ...storedMapperTargets(existing.config),
-              ...data.config,
-            } as unknown as Prisma.InputJsonValue)
+          ? protocolMapperConfig(
+              existing.mapperType,
+              data.config,
+              existing.config,
+            )
           : undefined,
       },
     });
@@ -206,7 +173,7 @@ export class ClientScopesService {
     const scope = await this.findById(realm, scopeId);
     const mapper = await this.prisma.protocolMapper.findFirst({
       where: { id: mapperId, clientScopeId: scope.id },
-      select: { id: true, config: true },
+      select: { id: true, mapperType: true, protocol: true, config: true },
     });
     if (!mapper) {
       throw new NotFoundException(`Protocol mapper '${mapperId}' not found`);

@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { CacheService } from '../cache/cache.service.js';
 import { ClientsService } from '../clients/clients.service.js';
+import { GROUPS_SCOPE } from '../scopes/group-membership-claim.js';
 import type { UpdateClientDto } from '../clients/dto/update-client.dto.js';
 import { clientJwksProblem } from '../client-auth/client-jwks.js';
 import { safeGet } from '../common/security/safe-http-client.js';
@@ -584,19 +585,20 @@ export class ClientRegistrationService {
 
   /**
    * Gives the client exactly these realm client scopes (as optional scopes),
-   * replacing the ones it had; the built-in scopes stay as they are.
+   * replacing the ones it had. The groups scope, even when seeded, needs
+   * the realm's registration policy and an explicit request.
    */
   private async assignScopes(
     realm: Realm,
     clientDbId: string,
     names: string[],
   ): Promise<void> {
-    const notBuiltIn = {
+    const managed = {
       clientId: clientDbId,
-      clientScope: { builtIn: false },
+      clientScope: { OR: [{ builtIn: false }, { name: GROUPS_SCOPE }] },
     };
-    await this.prisma.clientDefaultScope.deleteMany({ where: notBuiltIn });
-    await this.prisma.clientOptionalScope.deleteMany({ where: notBuiltIn });
+    await this.prisma.clientDefaultScope.deleteMany({ where: managed });
+    await this.prisma.clientOptionalScope.deleteMany({ where: managed });
     if (names.length === 0) return;
     const scopes = await this.prisma.clientScope.findMany({
       where: { realmId: realm.id, name: { in: names } },

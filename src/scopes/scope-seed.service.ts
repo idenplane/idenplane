@@ -3,6 +3,11 @@ import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_MAPPER_TARGETS } from './protocol-mapper.executor.js';
 import { ORGANIZATION_SCOPE_DEFINITION } from './organization-scope.js';
+import {
+  GROUP_MEMBERSHIP_MAPPER_TYPE,
+  GROUPS_CLAIM,
+  GROUPS_SCOPE,
+} from './group-membership-claim.js';
 
 // Exported so non-Nest contexts (prisma/seed.ts, migration scripts) can seed
 // the same canonical OIDC scope catalog without rewriting it.
@@ -94,6 +99,17 @@ export const OPTIONAL_SCOPES = [
     name: 'offline_access',
     description: 'Offline access for long-lived tokens',
     mappers: [],
+  },
+  {
+    name: GROUPS_SCOPE,
+    description: 'Group membership',
+    mappers: [
+      {
+        name: 'group membership',
+        mapperType: GROUP_MEMBERSHIP_MAPPER_TYPE,
+        config: { 'claim.name': GROUPS_CLAIM, 'full.path': 'false' },
+      },
+    ],
   },
 ];
 
