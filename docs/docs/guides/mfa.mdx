@@ -28,6 +28,28 @@ Realm administrators may require MFA step-up verification for sensitive operatio
 
 ---
 
+## Requiring MFA for groups and realm roles
+
+To require MFA for managers who share an application with other staff, leave the realm's `mfaRequired` off and the client's `requiredAcr` unset. In **Groups**, create or open `managers`, enable **Require MFA for members of this group and its subgroups**, and save. In **Roles**, use **Require MFA** when creating a realm role or change its checkbox in the list.
+
+The admin API accepts a boolean `requireMfa`. It defaults to `false` for new and existing groups and roles. Omitting it on update preserves the setting.
+
+| Policy | Create | Update |
+|---|---|---|
+| Group | `POST /api/v1/admin/realms/{realm}/groups` | `PUT /api/v1/admin/realms/{realm}/groups/{groupId}` |
+| Realm role | `POST /api/v1/admin/realms/{realm}/roles` | `PUT` or `PATCH /api/v1/admin/realms/{realm}/roles/{roleName}` |
+
+For example, send this body to the groups endpoint to create the group.
+
+```json
+{ "name": "managers", "requireMfa": true }
+```
+
+- A group requirement applies to direct members and members of any subgroup. A realm-role requirement applies to everyone who holds the role directly, through a group or ancestor group, or through a composite role. Client roles have no MFA switch of their own.
+- Any one enabled requirement is enough. Turning a group or role flag off leaves all other group, role, organization, realm and client requirements in effect.
+- These membership rules apply across clients in the realm. A member signing in with a password must [enrol a factor](#totp-setup) or verify one. A passkey sign-in already satisfies MFA. A user outside the group who has no factor and no other MFA requirement can sign in with a password alone on the same client.
+- An older password-only SSO session can no longer sign the member in unless a valid MFA step-up covers it. Members cannot remove their last factor while policy requires it. Removing the policy leaves existing factors enrolled, so those users still answer a challenge after their password.
+
 ## TOTP Setup
 
 Users enrol an authenticator app on Idenplane's own pages. There is no JSON API for a user to set up TOTP: the pages hold the secret and the QR code.
@@ -35,7 +57,7 @@ Users enrol an authenticator app on Idenplane's own pages. There is no JSON API 
 ### Where users enrol
 
 - **Account page.** A signed-in user opens `/realms/{realm}/account/totp-setup`, scans the QR code, and enters the first code to confirm it. `/realms/{realm}/account/totp-disable` removes the app again.
-- **At sign-in.** In a realm with `mfaRequired` on, a user without a second factor is sent to the enrolment page after the password and has to enrol before the sign-in completes.
+- **At sign-in.** When the realm, client, organization, group or realm role requires MFA, a user without a second factor must enrol before password sign-in completes.
 
 ```mermaid
 sequenceDiagram
@@ -112,7 +134,7 @@ Text messages can be intercepted, for example through SIM swapping, so SMS is we
 With `webAuthnMfaEnabled` on (and passkeys on, `webAuthnEnabled`), a user's passkeys and security keys count as a second factor after the password:
 
 - **Sign-in.** A user who registered one is asked for a second factor after the password. The second-factor page offers **Use security key**; the browser asks for one of the user's own credentials (the challenge is bound to this sign-in). A user who also has an authenticator app, a phone or email codes can switch between them. The ID token's `amr` is `["pwd", "hwk"]`, at the `urn:idenplane:acr:mfa` level. The security key needs JavaScript; without it the page offers the other factors.
-- **Required MFA.** In a realm (or organization) that requires MFA, a user with a passkey or security key already has a second factor: no TOTP enrolment is forced on them. In the account console, the last one cannot be removed while MFA is required and no other factor is left.
+- **Required MFA.** A registered passkey or security key satisfies the second-factor requirement, so the user can skip TOTP enrolment. When a realm, organization, group or realm role requires MFA, users cannot remove their last factor in the account console.
 - **Enrolling one when MFA is required.** A user who has no second factor yet is sent to the enrolment page after the password. Besides the authenticator app (and email codes, when on), it offers **Use a security key instead**: the browser creates a passkey or registers a security key, the registration is bound to that paused sign-in, and the user gets recovery codes. **Continue** finishes the sign-in at `urn:idenplane:acr:mfa` with `amr` `["pwd", "hwk"]`, and an `UPDATE_CREDENTIAL` event (`credentialType: webauthn`) is recorded. This needs JavaScript; without it the page offers the other factors.
 - **Step-up.** `GET /realms/:realm/step-up/challenge?acr=urn:idenplane:acr:mfa` lists `webauthn` in `methods` and returns `webauthn_options`. Answer with `POST /realms/:realm/step-up/verify`, `"method": "webauthn"`, the `mfa_token`, and the assertion fields (`id`, `rawId`, `response`, `type`). A step-up to `urn:idenplane:acr:webauthn` works as before.
 - **Custom auth flows.** A `webauthn` step after a `password` step checks the identified user's own passkey, as before. When the flow must reach MFA and the user has no authenticator app or phone, the flow now uses the passkey for it instead of sending the user to enrol one.

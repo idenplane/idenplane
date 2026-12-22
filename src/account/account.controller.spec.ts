@@ -885,16 +885,33 @@ describe('AccountController', () => {
       ).not.toHaveBeenCalled();
     });
 
-    it('sends the user back to sign in if TOTP was enabled elsewhere meanwhile', async () => {
+    it('fails the pending sign-in if TOTP was enabled elsewhere meanwhile', async () => {
       mfaService.isTotpEnabled.mockResolvedValue(true);
 
-      await controller.showTotpSetup(realm, reqEnrolling, mockRes as any);
+      await expect(
+        controller.showTotpSetup(realm, reqEnrolling, mockRes as any),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(mfaService.markMfaEnrollmentVerified).not.toHaveBeenCalled();
+    });
 
-      expect(mockRes.clearCookie).toHaveBeenCalledWith(
-        'IDENPLANE_MFA_ENROLLMENT',
-        { path: '/realms/test-realm' },
+    it('requires the original SSO session before showing a step-up secret', async () => {
+      (mfaService as any).getMfaEnrollment.mockResolvedValue({
+        userId: enrollingUser.id,
+        realmId: realm.id,
+        stepUpSessionId: 'session-2',
+      });
+      const validate = jest.fn().mockResolvedValue(null);
+      Object.assign(loginService, { validateStepUpSession: validate });
+      await expect(
+        controller.showTotpSetup(realm, reqEnrolling, mockRes as any),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(validate).toHaveBeenCalledWith(
+        realm,
+        'valid-token',
+        'session-2',
+        enrollingUser.id,
       );
-      expect(mockRes.redirect).toHaveBeenCalledWith('/realms/test-realm/login');
+      expect(mfaService.setupTotp).not.toHaveBeenCalled();
     });
 
     describe('with a security key', () => {

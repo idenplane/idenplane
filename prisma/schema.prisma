@@ -776,6 +776,8 @@ model Role {
   clientId    String? @map("client_id")
   name        String
   description String?
+  /// Only realm roles (clientId null) can require MFA.
+  requireMfa  Boolean @default(false) @map("require_mfa")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1043,6 +1045,7 @@ model Group {
   name        String
   description String?
   parentId    String? @map("parent_id")
+  requireMfa  Boolean @default(false) @map("require_mfa")
 
   /// SCIM `externalId` (RFC 7643 §3.1), set and read only by SCIM.
   scimExternalId String? @map("scim_external_id")

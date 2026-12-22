@@ -20,7 +20,7 @@ export async function getGroupById(
 
 export async function createGroup(
   realmName: string,
-  group: { name: string; description?: string; parentId?: string },
+  group: { name: string; description?: string; parentId?: string; requireMfa?: boolean },
 ): Promise<Group> {
   const { data } = await apiClient.post<Group>(
     `/realms/${encodeURIComponent(realmName)}/groups`,
@@ -32,7 +32,7 @@ export async function createGroup(
 export async function updateGroup(
   realmName: string,
   groupId: string,
-  group: { name?: string; description?: string | null; parentId?: string | null },
+  group: { name?: string; description?: string | null; parentId?: string | null; requireMfa?: boolean },
 ): Promise<Group> {
   const { data } = await apiClient.put<Group>(
     `/realms/${encodeURIComponent(realmName)}/groups/${groupId}`,

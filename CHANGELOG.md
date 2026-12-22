@@ -12,6 +12,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Added
 
 - Protocol mappers now emit flat realm role lists under custom claim names, validate mapper settings, and can copy `acr` and `amr` from the access token to UserInfo. A migration adds the optional `groups` scope to realms without one.
+- Groups and realm roles now support `requireMfa` in the admin API and console, including inherited group membership and composite roles. The new database columns default to `false`.
 
 ### Changed
 
@@ -22,6 +23,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - The Java SDK now sends a fresh nonce on sign-in. Save the nonce from `buildAuthorizationRequest` and pass it to `validateIdToken(idToken, expectedNonce)` to reject ID tokens with a missing or mismatched nonce.
 - The server now warns when it refuses a post-logout redirect. Realms with events enabled record a `LOGOUT_ERROR` even without a session. `LOGOUT` events include the client ID when known.
 - The sign-in and account language menus show Español, Français and Português. The plain-HTTP startup warning now skips hostnames ending in `.localhost`.
+- Browser SSO now resumes authorization after required MFA enrolment or verification. Voluntary `acr_values` allows an unenrolled user to continue at the session's actual level. An unreachable mandatory ACR returns `unmet_authentication_requirements`.
 
 ### Documentation
 

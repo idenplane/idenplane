@@ -1,5 +1,6 @@
 import { IsString, IsOptional, MinLength } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { CreateRealmRoleDto } from './create-role.dto.js';
 
 export class UpdateRoleDto {
   @ApiPropertyOptional({ example: 'admin' })
@@ -13,3 +14,7 @@ export class UpdateRoleDto {
   @IsString()
   description?: string;
 }
+
+export class UpdateRealmRoleDto extends PartialType(CreateRealmRoleDto, {
+  skipNullProperties: false,
+}) {}

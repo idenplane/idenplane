@@ -8,11 +8,23 @@ export async function getRealmRoles(realmName: string): Promise<Role[]> {
 
 export async function createRealmRole(
   realmName: string,
-  role: { name: string; description?: string },
+  role: { name: string; description?: string; requireMfa?: boolean },
 ): Promise<Role> {
   const { data } = await apiClient.post<Role>(
     `/realms/${encodeURIComponent(realmName)}/roles`,
     role,
+  );
+  return data;
+}
+
+export async function setRealmRoleMfa(
+  realmName: string,
+  roleName: string,
+  requireMfa: boolean,
+): Promise<Role> {
+  const { data } = await apiClient.patch<Role>(
+    `/realms/${encodeURIComponent(realmName)}/roles/${encodeURIComponent(roleName)}`,
+    { requireMfa },
   );
   return data;
 }

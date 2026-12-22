@@ -84,12 +84,12 @@ describe('RealmExportService', () => {
       }),
     ],
     role: [
-      { id: 'role-1', name: 'admin', clientId: null },
+      { id: 'role-1', name: 'admin', clientId: null, requireMfa: true },
       { id: 'role-2', name: 'client-admin', clientId: 'client-db-1' },
       { id: 'role-3', name: 'device-role', clientId: 'client-db-2' },
     ],
     group: [
-      { id: 'g1', name: 'parent', parentId: null },
+      { id: 'g1', name: 'parent', parentId: null, requireMfa: true },
       { id: 'g2', name: 'child', parentId: 'g1' },
     ],
     groupRole: [
@@ -193,6 +193,7 @@ describe('RealmExportService', () => {
       {
         name: 'admin',
         description: undefined,
+        requireMfa: true,
         clientId: null,
         composites: [{ name: 'client-admin', clientId: 'my-app' }],
       },
@@ -206,6 +207,7 @@ describe('RealmExportService', () => {
     // Sorted by name, so two exports of one realm compare equal.
     expect(out.groups.map((g: any) => g.name)).toEqual(['child', 'parent']);
     expect(out.groups[1].parentName).toBeNull();
+    expect(out.groups[1].requireMfa).toBe(true);
     expect(out.groups[0].parentName).toBe('parent');
     expect(out.groups[0].roles).toEqual([
       { name: 'client-admin', clientId: 'my-app' },

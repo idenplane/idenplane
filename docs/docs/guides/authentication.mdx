@@ -456,7 +456,7 @@ The verification page (`/realms/<realm>/device`) only asks for the code. `verifi
 
 1. **Code.** A code that is mistyped, expired or already used gets a clear message in the user's language. Wrong codes count as failed sign-ins of the IP: after the realm's brute-force limit, the IP is locked out as after wrong passwords, and the page is rate-limited per IP.
 2. **Sign-in.** A browser that is already signed in to the realm reuses its session. Otherwise the user goes through the realm's regular login page: password, passkey, second factor (TOTP, SMS, recovery code), external identity providers, magic link and email code, CAPTCHA, a custom authentication flow and required actions (password change, MFA enrolment). Afterwards the browser comes back to the device page. While the user signs in, the browser holds only an opaque cookie (`IDENPLANE_DEVICE_REQUEST`, HttpOnly, Secure) that points to the verification on the server, never the code itself, so the code does not reach the login pages, an identity provider or the logs.
-3. **Session rules.** An existing session is used only if it is as strong as the authorization endpoint would require for the same client: the client's **Required ACR**, a step-up requested by risk-based authentication, the client's custom flow, and the user's own second factor (a user with TOTP approves with it, even if their session was created before they enrolled it). A weaker session signs in again; if the fresh sign-in is still too weak (for example a client that requires a passkey, and the user signs in with a password), the device gets `access_denied`, as a code flow client would.
+3. **Session rules.** The session must meet the client's **Required ACR**, risk requirements, custom flow and the user's own second-factor requirements. A weaker session signs in again. If the fresh sign-in is still too weak, the device gets `access_denied`.
 4. **Confirmation.** The confirmation screen shows the application's name (and description), the code to compare with the device, what the device will be able to access (its scopes), and who is signed in, with **Not you? Use another account**. It is always shown, even for a client without **Require consent**: [RFC 8628 §5.4](https://www.rfc-editor.org/rfc/rfc8628#section-5.4) asks the user to confirm, so that a code sent by someone else cannot be approved without looking. For a client with **Require consent**, approving records the consent, as the code flow's consent screen does.
 5. **Approve or deny.** Both need the signed-in user the confirmation screen was shown to, and a CSRF token: nobody can deny someone else's device by knowing its code. A code is decided once; entering it again says it has been used.
 
@@ -599,6 +599,14 @@ Step-up authentication allows requesting a higher assurance level for sensitive 
 
 ### Requesting Step-Up
 
+The discovery document lists supported levels in `acr_values_supported`. The request parameter `acr_values` expresses a preference. On both fresh sign-in and SSO, a user without a second factor can receive a code at password level when MFA is only a preference. Check the ID token's `acr` before relying on a particular level.
+
+To require MFA, set the client's **Required ACR** (`requiredAcr`) to `urn:idenplane:acr:mfa`. With `ENFORCE_ACR_ON_FRESH_LOGIN=true`, an essential `acr` in `claims` is also mandatory. A password session then leads to the hosted second-factor page or, for a user without a factor, [enrolment](./mfa.mdx#totp-setup). **Continue** resumes the original request, including consent if needed. A successful SSO step-up can be reused for `stepUpCacheDuration` seconds without extending the session.
+
+With `prompt=none`, a required interactive step returns `interaction_required` for an existing session. If a mandatory level cannot be reached, the browser receives `unmet_authentication_requirements` at the validated callback in the requested response mode. Without a trusted callback, Idenplane shows a hosted error with a link back to sign-in.
+
+Start browser sign-in at the authorization endpoint. The separate `GET /realms/{realm}/step-up/challenge` API still returns challenge data to JSON clients. It requires an enrolled factor for MFA.
+
 ```typescript
 // Request step-up authentication during authorization
 const authUrl = new URL(
@@ -611,7 +619,7 @@ authUrl.searchParams.set('response_type', 'code');
 authUrl.searchParams.set('scope', 'openid profile email');
 authUrl.searchParams.set('acr_values', 'urn:idenplane:acr:mfa');
 
-// On a fresh sign-in, acr_values expresses a preference.
+// acr_values expresses a preference. Check the returned acr.
 ```
 
 To require MFA, use [the client's minimum level or an essential ACR request](./roles-and-groups-in-tokens.mdx#require-a-sign-in-level).

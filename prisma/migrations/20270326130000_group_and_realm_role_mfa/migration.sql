@@ -1,0 +1,2 @@
+ALTER TABLE "groups" ADD COLUMN "require_mfa" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "roles" ADD COLUMN "require_mfa" BOOLEAN NOT NULL DEFAULT false;

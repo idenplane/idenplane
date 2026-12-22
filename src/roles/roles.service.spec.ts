@@ -54,6 +54,21 @@ describe('RolesService', () => {
   // ─── Realm Roles ────────────────────────────────────────
 
   describe('createRealmRole', () => {
+    it('persists an explicit MFA requirement and allows turning it off', async () => {
+      prisma.role.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(mockRole);
+      await service.createRealmRole(mockRealm, 'admin', undefined, true);
+      expect(prisma.role.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ name: 'admin', requireMfa: true }),
+      });
+      await service.updateRealmRole(mockRealm, 'admin', { requireMfa: false });
+      expect(prisma.role.update).toHaveBeenCalledWith({
+        where: { id: mockRole.id },
+        data: { requireMfa: false },
+      });
+    });
+
     it('should create a realm role', async () => {
       prisma.role.findFirst.mockResolvedValue(null);
       prisma.role.create.mockResolvedValue(mockRole);

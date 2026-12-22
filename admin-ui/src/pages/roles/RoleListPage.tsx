@@ -1,13 +1,15 @@
 import { Fragment, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getRealmRoles, createRealmRole, deleteRealmRole } from '../../api/roles';
+import { getRealmRoles, createRealmRole, deleteRealmRole, setRealmRoleMfa } from '../../api/roles';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import RoleCompositesPanel from '../../components/roles/RoleCompositesPanel';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
+
+const emptyRole = { name: '', description: '', requireMfa: false };
 
 export default function RoleListPage() {
   const { t, rich } = useT('roles');
@@ -17,7 +19,7 @@ export default function RoleListPage() {
   const queryClient = useQueryClient();
 
   const [showCreate, setShowCreate] = useState(false);
-  const [newRole, setNewRole] = useState({ name: '', description: '' });
+  const [newRole, setNewRole] = useState(emptyRole);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
@@ -31,9 +33,15 @@ export default function RoleListPage() {
     mutationFn: () => createRealmRole(name!, newRole),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles', name] });
-      setNewRole({ name: '', description: '' });
+      setNewRole(emptyRole);
       setShowCreate(false);
     },
+  });
+
+  const mfaMutation = useMutation({
+    mutationFn: ({ role, required }: { role: string; required: boolean }) =>
+      setRealmRoleMfa(name!, role, required),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['roles', name] }),
   });
 
   const deleteMutation = useMutation({
@@ -122,6 +130,17 @@ export default function RoleListPage() {
             </div>
           </div>
 
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="new-role-requireMfa"
+              checked={newRole.requireMfa}
+              onChange={(e) => setNewRole({ ...newRole, requireMfa: e.target.checked })}
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
+          </label>
+
           {createMutation.isError && (
             <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
               {getErrorMessage(createMutation.error, t('form.createFailed'))}
@@ -133,7 +152,7 @@ export default function RoleListPage() {
               type="button"
               onClick={() => {
                 setShowCreate(false);
-                setNewRole({ name: '', description: '' });
+                setNewRole(emptyRole);
               }}
               className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
@@ -151,6 +170,11 @@ export default function RoleListPage() {
       )}
 
       {/* Role table */}
+      {mfaMutation.isError && (
+        <div role="alert" className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+          {getErrorMessage(mfaMutation.error, t('list.mfaFailed'))}
+        </div>
+      )}
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
         <table aria-label={t('list.tableLabel')} className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
@@ -163,6 +187,9 @@ export default function RoleListPage() {
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 {t('list.columns.composite')}
+              </th>
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('form.requireMfa')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 {t('list.columns.created')}
@@ -185,6 +212,16 @@ export default function RoleListPage() {
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
                     {role.composite ? t('common:status.yes') : t('common:status.no')}
+                  </td>
+                  <td className="px-6 py-4">
+                    <input
+                      type="checkbox"
+                      aria-label={t('list.requireMfaFor', { role: role.name })}
+                      checked={role.requireMfa ?? false}
+                      disabled={!canWrite || mfaMutation.isPending}
+                      onChange={(e) => mfaMutation.mutate({ role: role.name, required: e.target.checked })}
+                      className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                    />
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {format.date(role.createdAt)}
@@ -209,7 +246,7 @@ export default function RoleListPage() {
                 </tr>
                 {expanded === role.name && (
                   <tr>
-                    <td colSpan={5} className="bg-sunken px-6 py-4">
+                    <td colSpan={6} className="bg-sunken px-6 py-4">
                       <RoleCompositesPanel realmName={name!} roleName={role.name} canWrite={canWrite} />
                     </td>
                   </tr>
@@ -218,7 +255,7 @@ export default function RoleListPage() {
               ))
             ) : (
               <tr>
-                <td colSpan={5} className="px-6 py-8 text-center text-sm text-subtle">
+                <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
                   {t('list.empty')}
                 </td>
               </tr>

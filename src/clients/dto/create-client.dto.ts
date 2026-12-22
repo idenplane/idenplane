@@ -285,7 +285,7 @@ export class CreateClientDto {
 
   @ApiPropertyOptional({
     description:
-      'Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.',
+      'Minimum Authentication Context Class Reference required before issuing a code for this client. A weaker session requires a hosted challenge or enrolment. If the level cannot be reached, the client receives unmet_authentication_requirements. Use `null` (or omit) for no enforcement.',
     example: 'urn:idenplane:acr:mfa',
   })
   @IsOptional()

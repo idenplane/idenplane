@@ -793,7 +793,9 @@ describe('Login parity (e2e)', () => {
     });
 
     const url = new URL(res.headers['location'] as string);
-    expect(url.searchParams.get('error')).toBe('access_denied');
+    expect(url.searchParams.get('error')).toBe(
+      'unmet_authentication_requirements',
+    );
   });
 
   it('applies password expiry before a risk step-up', async () => {

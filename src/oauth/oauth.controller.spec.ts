@@ -20,6 +20,9 @@ describe('OAuthController', () => {
       themeRender as any,
       {} as never, // flowRuntime
       {} as never, // requestObjects
+      {} as never, // loginFlow
+      {} as never, // mfa
+      {} as never, // webAuthn
     );
   });
 
@@ -145,6 +148,9 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
       themeRender as any,
       {} as any, // flowRuntime
       requestObjects as never,
+      {} as never, // loginFlow
+      {} as never, // mfa
+      {} as never, // webAuthn
       undefined, // i18n
       par as any,
     );

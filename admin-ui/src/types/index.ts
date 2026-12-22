@@ -349,6 +349,7 @@ export interface Role {
   clientId: string | null;
   name: string;
   description: string | null;
+  requireMfa?: boolean;
   /** Set by role lists: whether the role contains other roles. */
   composite?: boolean;
   createdAt: string;
@@ -525,6 +526,7 @@ export interface Group {
   name: string;
   description: string | null;
   parentId: string | null;
+  requireMfa?: boolean;
   createdAt: string;
   updatedAt: string;
   children?: Group[];

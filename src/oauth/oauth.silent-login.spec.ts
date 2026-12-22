@@ -12,6 +12,8 @@ describe('OIDC silent authorization decisions', () => {
   const redirectUri = 'https://app.example/second-callback?tenant=one';
   const user = { id: 'user-1' };
   let controller: OAuthController;
+  let startMfa: jest.Mock;
+  let isMfaEnabled: jest.Mock;
   let oauth: {
     validateAuthRequest: jest.Mock;
     checkTargets: jest.Mock;
@@ -96,6 +98,8 @@ describe('OIDC silent authorization decisions', () => {
     const flowRuntime = {
       resolveBinding: jest.fn().mockResolvedValue({ kind: 'legacy' }),
     };
+    startMfa = jest.fn();
+    isMfaEnabled = jest.fn().mockResolvedValue(true);
     controller = new OAuthController(
       oauth as never,
       login as never,
@@ -104,6 +108,9 @@ describe('OIDC silent authorization decisions', () => {
       theme as never,
       flowRuntime as never,
       {} as never, // requestObjects
+      { startMfa } as never,
+      { isMfaEnabled } as never,
+      { hasCredentials: jest.fn().mockResolvedValue(false) } as never,
     );
   });
 
@@ -232,12 +239,84 @@ describe('OIDC silent authorization decisions', () => {
     expect(consent.storeConsentRequest).toHaveBeenCalled();
     expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
   });
-  it('retains an interactive step-up when silent mode is not requested', async () => {
+  it.each([true, false])(
+    'starts hosted MFA on the same session (enrolled=%s)',
+    async (enrolled) => {
+      delete query.prompt;
+      client.requiredAcr = ACR_MFA;
+      query.acr_values = ACR_WEBAUTHN;
+      isMfaEnabled.mockResolvedValue(enrolled);
+      await authorize();
+      expect(startMfa).toHaveBeenCalledWith(
+        realm,
+        user,
+        query,
+        { enrolled, primaryAmr: ['pwd'], stepUpSessionId: 'session-1' },
+        res,
+      );
+      expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['none', ''])(
+    'keeps voluntary MFA at password level without a factor (prompt=%s)',
+    async (prompt) => {
+      query.prompt = prompt;
+      query.acr_values = ACR_MFA;
+      isMfaEnabled.mockResolvedValue(false);
+      await authorize();
+      expect(redirect().searchParams.get('code')).toBe('test-code');
+      expect(oauth.authorizeWithUser.mock.calls[0][3].acr).toBe(ACR_PASSWORD);
+      expect(startMfa).not.toHaveBeenCalled();
+    },
+  );
+  it('does not downgrade a risk requirement to a voluntary preference', async () => {
     delete query.prompt;
-    client.requiredAcr = ACR_MFA;
+    stepUp.getRiskRequiredAcr.mockResolvedValue(ACR_MFA);
+    isMfaEnabled.mockResolvedValue(false);
     await authorize();
-    expect(redirect().pathname).toBe('/realms/test/step-up/challenge');
+    expect(startMfa).toHaveBeenCalledWith(
+      realm,
+      user,
+      query,
+      expect.objectContaining({ enrolled: false }),
+      res,
+    );
     expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+  });
+  it('keeps the hosted request, including an empty state, for an enforced essential claim', async () => {
+    const previous = process.env.ENFORCE_ACR_ON_FRESH_LOGIN;
+    process.env.ENFORCE_ACR_ON_FRESH_LOGIN = 'true';
+    try {
+      delete query.prompt;
+      query.state = '';
+      query.claims = JSON.stringify({
+        id_token: { acr: { essential: true, value: ACR_MFA } },
+      });
+      const expected = { ...query };
+      query.unrelated = 'omit';
+      isMfaEnabled.mockResolvedValue(false);
+      await authorize();
+      expect(startMfa).toHaveBeenCalledWith(
+        realm,
+        user,
+        expected,
+        expect.objectContaining({
+          enrolled: false,
+          stepUpSessionId: 'session-1',
+        }),
+        res,
+      );
+      expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.ENFORCE_ACR_ON_FRESH_LOGIN;
+      else process.env.ENFORCE_ACR_ON_FRESH_LOGIN = previous;
+    }
+  });
+  it('refuses a mandatory passkey when unavailable without handing the browser a JSON challenge', async () => {
+    delete query.prompt;
+    client.requiredAcr = ACR_WEBAUTHN;
+    await authorize();
+    expectSilentError('unmet_authentication_requirements');
   });
   it('does not redirect to an invalid redirect URI even in silent mode', async () => {
     oauth.validateAuthRequest.mockRejectedValue(
