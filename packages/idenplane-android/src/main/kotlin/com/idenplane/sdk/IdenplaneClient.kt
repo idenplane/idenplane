@@ -164,11 +164,13 @@ class IdenplaneClient internal constructor(
         val verifier  = PKCEHelper.generateCodeVerifier()
         val challenge = PKCEHelper.generateCodeChallenge(verifier)
         val state     = PKCEHelper.generateState()
+        val nonce     = PKCEHelper.generateState()
 
-        storage.pkceVerifier = verifier
-        storage.authState    = state
+        storage.saveLoginTransaction(state, verifier, nonce)
 
-        val authUri = buildAuthorizationUri(oidc.authorizationEndpoint, config, state, challenge, options, dpopJkt)
+        val authUri = buildAuthorizationUri(
+            oidc.authorizationEndpoint, config, state, challenge, nonce, options, dpopJkt,
+        )
 
         val customTabsIntent = CustomTabsIntent.Builder()
             .setShowTitle(true)
@@ -198,6 +200,7 @@ class IdenplaneClient internal constructor(
      *
      * @param intent The intent received by the Activity.
      * @return `true` if the intent was an Idenplane callback and was handled successfully.
+     * @throws [IdenplaneException.CallbackError] if a returned ID token lacks the expected nonce.
      */
     suspend fun handleRedirectIntent(intent: Intent?): Boolean {
         val uri = intent?.data ?: return false
@@ -227,11 +230,13 @@ class IdenplaneClient internal constructor(
 
         val verifier = storage.pkceVerifier
             ?: throw IdenplaneException.PkceVerifierMissing()
+        val nonce = storage.authNonce
 
         val tokens = exchangeCode(code, verifier, oidc.tokenEndpoint)
+        // The code has been spent even if the ID token fails validation.
+        storage.clearLoginTransaction()
+        assertIdTokenNonce(tokens.idToken, nonce)
         storage.store(tokens)
-        storage.pkceVerifier = null
-        storage.authState    = null
         _authState.value = true
 
         scheduleAutoRefresh()
@@ -365,15 +370,10 @@ class IdenplaneClient internal constructor(
                 signer      = dpopSigner,
             )
         } catch (e: IdenplaneException.ServerError) {
-            // On a 4xx the server definitively rejects the refresh token
-            // (e.g. invalid_grant, revoked session).  Clear stored tokens so
-            // isAuthenticated returns false and the caller can redirect to login.
-            // On 5xx / network errors the tokens may still be valid, so we only
-            // clear on errors that originate from a 4xx response.
-            val message = e.message ?: ""
-            if (storage.refreshToken == refreshToken && (message.startsWith("HTTP 4") ||
-                message.contains("invalid_grant") ||
-                message.contains("Token is not active"))
+            // The server supplies a human-readable error_description alongside invalid_grant.
+            // Keep the session on transient errors and never clear a newer login.
+            if (e.httpStatus in 400..499 && e.oauthError == "invalid_grant" &&
+                storage.refreshToken == refreshToken
             ) {
                 cancelAutoRefresh()
                 storage.clear()
@@ -527,6 +527,13 @@ class IdenplaneClient internal constructor(
     // JWT helpers
     // -----------------------------------------------------------------------
 
+    private fun assertIdTokenNonce(idToken: String?, expected: String?) {
+        if (idToken == null) return
+        if (expected.isNullOrEmpty() || jwtPayload(idToken)?.opt("nonce") != expected) {
+            throw IdenplaneException.CallbackError("ID token nonce mismatch")
+        }
+    }
+
     private fun isTokenExpired(token: String): Boolean {
         val exp = jwtExpiry(token) ?: return true
         return System.currentTimeMillis() / 1_000L >= exp
@@ -618,11 +625,14 @@ class IdenplaneClient internal constructor(
             result = send(result.nonce)
         }
         if (result.status !in 200..299) {
-            val message = if (body == null) "HTTP ${result.status}: ${result.body}" else runCatching {
-                val error = JSONObject(result.body)
-                error.optString("error_description").ifBlank { error.optString("error") }
-            }.getOrNull() ?: "HTTP ${result.status}"
-            throw IdenplaneException.ServerError(message)
+            val error = if (body == null) null else runCatching { JSONObject(result.body) }.getOrNull()
+            val code = error?.optString("error")
+            val message = if (body == null) {
+                "HTTP ${result.status}: ${result.body}"
+            } else {
+                error?.optString("error_description")?.ifBlank { code } ?: "HTTP ${result.status}"
+            }
+            throw IdenplaneException.ServerError(message, result.status, code)
         }
         result.body
     }
@@ -647,6 +657,7 @@ class IdenplaneClient internal constructor(
             config: AuthConfig,
             state: String,
             codeChallenge: String,
+            nonce: String,
             options: LoginOptions = LoginOptions(),
             dpopJkt: String? = null,
         ): Uri {
@@ -656,6 +667,7 @@ class IdenplaneClient internal constructor(
             params["redirect_uri"]          = config.redirectUri
             params["scope"]                 = config.scopes.joinToString(" ")
             params["state"]                 = state
+            params["nonce"]                 = nonce
             params["code_challenge"]        = codeChallenge
             params["code_challenge_method"] = "S256"
 

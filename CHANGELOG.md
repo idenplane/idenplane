@@ -9,6 +9,53 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+A minor release of fixes found by the new end-to-end tests that run every SDK against a real server. There is no database migration.
+- **Sign-in is safer in every browser and mobile SDK.** The JavaScript, Android and iOS SDKs now send a fresh nonce on each sign-in and reject ID tokens whose nonce is missing or does not match.
+- **The Docker image has a new name,** `idenplane/idenplane`. The old name keeps getting the same images until the last release before 2.0.0.
+- **SDK releases that go with this version:** `idenplane-sdk` 2.3.1, `idenplane-vue` 1.3.1, `idenplane-nextjs` 2.1.2, `idenplane-angular` 3.0.1, `idenplane-cli` 1.3.1, `idenplane-android` 1.2.1, the Python SDK 0.7.0, the Go SDK 1.4.0 and the iOS SDK 1.4.0.
+
+### Before you upgrade
+
+- **Go SDK 1.4.0:** `User.Attributes`, `UserRepresentation.Attributes` and the `UserAttributes` placeholder are gone, because the server never accepted inline attributes. Use `client.Users.GetAttributes` and `client.Users.SetAttributes`.
+- **Python SDK 0.7.0:** create and update requests no longer send inline attributes. Use `client.users.set_attributes()` and `client.users.get_attributes()`.
+- **CLI 1.3.1:** commands with `--json` now print exactly one JSON document. Scripts that parsed several documents from one command need updating.
+- **Docker image:** switch `islamawad/idenplane` to `idenplane/idenplane` when convenient. The digests are identical, so nothing else changes.
+
+### Added
+
+- The iOS SDK now has `authorizationURL(options:)` for apps that open their own browser and pass the callback to `handleRedirectURL(_:)`.
+
+### Changed
+
+- The Docker image is now published as `idenplane/idenplane`. The previous name, `islamawad/idenplane`, gets the same images until the last release before 2.0.0, then stops updating. Switch the repository name without changing anything else. The digests are identical.
+
+### Fixed
+
+- The iOS SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce before saving any tokens.
+- The iOS SDK now decodes spaces in OAuth callback error descriptions correctly. For example, a silent sign-in without a session reports `User is not authenticated`.
+- The Android SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce before storing any tokens.
+- The Android SDK now clears stored tokens and reports the user as signed out when the server rejects a refresh with `invalid_grant`, even when it includes an error description.
+- The Angular SDK now emits a single update on each of `isAuthenticated$`, `user$` and `isLoading$` when a sign-in callback succeeds. OAuth error redirects with `state` now reach `authError$`.
+- The Vue SDK now reports OAuth error redirects with `state` through `onError` before trying to restore an existing session. The JavaScript SDK clears the matching pending login.
+- The Go SDK now uses `client.Users.GetAttributes` and `client.Users.SetAttributes` for custom user attributes. Code that references `User.Attributes`, `UserRepresentation.Attributes` or the `UserAttributes` placeholder no longer compiles. Pass a `map[string]string` to `SetAttributes`.
+- The JavaScript SDK now sends a fresh nonce on each sign-in and rejects ID tokens with a missing or mismatched nonce during sign-in and silent refresh.
+- The Next.js middleware now exempts only the login path and its subpaths from authentication on protected routes. Setting `loginPath` to `/` exempts only `/`.
+- The CLI now sends CSV user fields `enabled`, `emailVerified` and `temporary` as booleans. Blank cells use server defaults, and invalid values fail only the affected row.
+- CLI commands with `--json` now write one JSON document to stdout, including bulk imports, migration reports, upgrade previews with no pending migrations, and upgrade history. Full upgrades combine all phases in one report.
+- CLI `migrate` now exits with status 1 when the server returns any report errors, including a missing target realm, even on HTTP 200.
+- The Python SDK sent inline user attributes in create and update requests, which the server rejects. Use `client.users.set_attributes()` and `client.users.get_attributes()` to write and read custom attributes.
+- Creating a realm now preserves the requested login and admin event retention periods and the account deletion grace period.
+- Creating a realm now respects explicitly disabled SCIM user creation and group synchronization.
+- The admin console can edit a custom attribute whose options are null.
+- The custom attribute editor no longer shows or submits unsupported text length and number limits that caused saves to fail.
+- Registration approvals now exclude old accounts, users with sessions and disabled users with a recorded sign-in from both the list and its total.
+- The admin console now shows a newly created SCIM token once so the administrator can copy it.
+- SCIM token creation now preserves the submitted name, description, scopes and expiry. Tokens previously appeared as `anonymous` in the console.
+- The SCIM token list no longer shows an empty prefix column for tokens stored only as hashes.
+- Java SDK (`idenplane-java-core` 1.3.1): `exchangeAuthorizationCode` and `refreshToken` no longer fail on every real token response. The server sends `session_state`, which `TokenResponse` rejected as an unknown field; unknown fields are now ignored, like in the other models.
+
 ## [1.3.0] - 2026-12-15
 
 A minor release: **remote MCP**. Admins can add Idenplane as a connector in claude.ai, ChatGPT or Codex CLI, sign in with their own admin account and approve what the assistant may do. No API key is handed to the assistant.
@@ -233,7 +280,7 @@ SDKs, CLI and MCP:
 - **`idenplane-mcp` 0.2.0** needs this release: on 1.1.0, `set_user_password` with `temporary` sets a permanent password and `list_role_members` returns 404.
 - **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
 
-## [1.1.0] - 2026-12-10
+## [1.1.0] - 2026-12-12
 
 A minor release:
 - **Security profile and SDKs:**
@@ -2185,7 +2232,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/idenplane/idenplane/releases/tag/v1.4.0
 [1.3.0]: https://github.com/idenplane/idenplane/releases/tag/v1.3.0
 [1.2.0]: https://github.com/idenplane/idenplane/releases/tag/v1.2.0
 [1.1.0]: https://github.com/idenplane/idenplane/releases/tag/v1.1.0

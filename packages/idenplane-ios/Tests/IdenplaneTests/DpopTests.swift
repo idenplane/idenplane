@@ -16,7 +16,7 @@ final class DpopTests: XCTestCase {
         let storage = TokenStorage(realm: realm, clientId: clientId)
         defer { storage.clear() }
         storage.refreshToken = "old-refresh-token"
-        let session = testSession([
+        let session = TestURLProtocol.session([
             .init(status: 200, body: #"{"issuer":"https://id.example/realms/refresh-test","authorization_endpoint":"https://id.example/auth","token_endpoint":"https://id.example/token","userinfo_endpoint":"https://id.example/userinfo","jwks_uri":"https://id.example/jwks"}"#),
             .init(status: 200, body: #"{"access_token":"new-access-token","token_type":"Bearer","expires_in":300,"refresh_token":"new-refresh-token"}"#),
         ])
@@ -28,7 +28,7 @@ final class DpopTests: XCTestCase {
         try await first.value
         try await second.value
 
-        XCTAssertEqual(DpopURLProtocol.exchanges.requests().filter { $0.httpMethod == "POST" }.count, 1)
+        XCTAssertEqual(TestURLProtocol.exchanges.requests().filter { $0.httpMethod == "POST" }.count, 1)
         XCTAssertEqual(storage.refreshToken, "new-refresh-token")
     }
 
@@ -55,7 +55,7 @@ final class DpopTests: XCTestCase {
 
     @MainActor
     func testTokenGrantsUseSameKeyAndRetryWithFreshProof() async throws {
-        let session = testSession([
+        let session = TestURLProtocol.session([
             .init(status: 400, headers: ["DPoP-Nonce": "as-1"], body: #"{"error":"use_dpop_nonce"}"#),
             .init(status: 200, headers: ["DPoP-Nonce": "as-2"]),
             .init(status: 200),
@@ -68,6 +68,7 @@ final class DpopTests: XCTestCase {
             authorizationEndpoint: "https://id.example/authorize",
             config: config,
             state: "state",
+            nonce: "login-nonce",
             codeChallenge: "challenge",
             dpopJkt: DpopSigner { .software(key) }.thumbprint()
         )
@@ -75,7 +76,7 @@ final class DpopTests: XCTestCase {
         _ = try await client.postToken(to: tokenURL.absoluteString, form: ["grant_type": "authorization_code"])
         _ = try await client.postToken(to: tokenURL.absoluteString, form: ["grant_type": "refresh_token"])
 
-        let requests = DpopURLProtocol.exchanges.requests()
+        let requests = TestURLProtocol.exchanges.requests()
         XCTAssertEqual(requests.count, 3)
         let proofs = try requests.map { request -> Verified in
             XCTAssertEqual(request.httpMethod, "POST")
@@ -101,7 +102,7 @@ final class DpopTests: XCTestCase {
 
     @MainActor
     func testResourceNonceIsSeparateAndUsedOnRetry() async throws {
-        let session = testSession([
+        let session = TestURLProtocol.session([
             .init(status: 200, headers: ["DPoP-Nonce": "as-1"]),
             .init(status: 401, headers: [
                 "WWW-Authenticate": #"DPoP error="use_dpop_nonce""#,
@@ -115,7 +116,7 @@ final class DpopTests: XCTestCase {
         _ = try await signer.send(URLRequest(url: tokenURL), using: session)
         _ = try await signer.send(URLRequest(url: userinfoURL), using: session, accessToken: "access")
 
-        let requests = Array(DpopURLProtocol.exchanges.requests().dropFirst())
+        let requests = Array(TestURLProtocol.exchanges.requests().dropFirst())
         XCTAssertEqual(requests.count, 2)
         let proofs = try requests.map { request -> Verified in
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "DPoP access")
@@ -129,7 +130,7 @@ final class DpopTests: XCTestCase {
 
     @MainActor
     func testOtherErrorsAndSecondNonceChallengeAreReturned() async throws {
-        let session = testSession([
+        let session = TestURLProtocol.session([
             .init(status: 400, headers: ["DPoP-Nonce": "unused"], body: #"{"error":"invalid_grant"}"#),
             .init(status: 400, headers: ["DPoP-Nonce": "as-1"], body: #"{"error":"use_dpop_nonce"}"#),
             .init(status: 400, headers: ["DPoP-Nonce": "as-2"], body: #"{"error":"use_dpop_nonce"}"#),
@@ -139,15 +140,15 @@ final class DpopTests: XCTestCase {
 
         let (_, first) = try await signer.send(URLRequest(url: tokenURL), using: session)
         XCTAssertEqual((first as? HTTPURLResponse)?.statusCode, 400)
-        XCTAssertEqual(DpopURLProtocol.exchanges.requests().count, 1)
+        XCTAssertEqual(TestURLProtocol.exchanges.requests().count, 1)
         let (_, second) = try await signer.send(URLRequest(url: tokenURL), using: session)
         XCTAssertEqual((second as? HTTPURLResponse)?.statusCode, 400)
-        XCTAssertEqual(DpopURLProtocol.exchanges.requests().count, 3)
+        XCTAssertEqual(TestURLProtocol.exchanges.requests().count, 3)
     }
 
     @MainActor
     func testDefaultConfigSendsNoProofAndNeverLoadsAKey() async throws {
-        let session = testSession([.init(status: 200)])
+        let session = TestURLProtocol.session([.init(status: 200)])
         defer { session.invalidateAndCancel() }
         let config = AuthConfig(serverUrl: tokenURL, realm: "acme", clientId: "mobile",
                                 redirectUri: "test.app://callback")
@@ -157,7 +158,7 @@ final class DpopTests: XCTestCase {
         }
 
         _ = try await client.postToken(to: tokenURL.absoluteString, form: ["grant_type": "refresh_token"])
-        XCTAssertNil(DpopURLProtocol.exchanges.requests().first?.value(forHTTPHeaderField: "DPoP"))
+        XCTAssertNil(TestURLProtocol.exchanges.requests().first?.value(forHTTPHeaderField: "DPoP"))
         XCTAssertNil(try client.createDpopProof(method: "GET", url: userinfoURL, accessToken: "access"))
     }
 
@@ -176,13 +177,6 @@ final class DpopTests: XCTestCase {
     private func config(dpop: Bool) -> AuthConfig {
         AuthConfig(serverUrl: URL(string: "https://id.example")!, realm: "acme", clientId: "dpop-tests",
                    redirectUri: "test.app://callback", autoRefresh: false, dpop: dpop)
-    }
-
-    private func testSession(_ replies: [DpopURLProtocol.Reply]) -> URLSession {
-        DpopURLProtocol.exchanges.configure(replies)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [DpopURLProtocol.self]
-        return URLSession(configuration: config)
     }
 
     private struct Verified {
@@ -218,58 +212,4 @@ final class DpopTests: XCTestCase {
         let padding = String(repeating: "=", count: (4 - base64.count % 4) % 4)
         return try XCTUnwrap(Data(base64Encoded: base64 + padding))
     }
-}
-
-private final class DpopURLProtocol: URLProtocol {
-    struct Reply {
-        let status: Int
-        var headers: [String: String] = [:]
-        var body: String = "{}"
-    }
-
-    final class Exchanges: @unchecked Sendable {
-        private let lock = NSLock()
-        private var replies: [Reply] = []
-        private var seen: [URLRequest] = []
-
-        func configure(_ replies: [Reply]) {
-            lock.lock()
-            defer { lock.unlock() }
-            self.replies = replies
-            seen = []
-        }
-
-        func next(_ request: URLRequest) -> Reply? {
-            lock.lock()
-            defer { lock.unlock() }
-            seen.append(request)
-            return replies.isEmpty ? nil : replies.removeFirst()
-        }
-
-        func requests() -> [URLRequest] {
-            lock.lock()
-            defer { lock.unlock() }
-            return seen
-        }
-    }
-
-    static let exchanges = Exchanges()
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        guard let reply = Self.exchanges.next(request), let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: reply.status,
-                                             httpVersion: "HTTP/1.1", headerFields: reply.headers) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-            return
-        }
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
 }

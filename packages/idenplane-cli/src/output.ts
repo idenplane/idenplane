@@ -1,4 +1,28 @@
 import chalk from 'chalk';
+import { stripVTControlCharacters } from 'node:util';
+
+/** A successful request can return 204 with no response body. */
+export function printJson(data: unknown): void {
+  console.log(JSON.stringify(data ?? null, null, 2));
+}
+
+/** Keep the human-readable diagnostic on stderr, even for JSON callers. */
+export function reportError(error: unknown, json?: boolean): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(message);
+  if (json) printJson({ error: stripVTControlCharacters(message) });
+  process.exitCode = 1;
+}
+
+/** Keep upgrade progress and interactive prompts together, away from JSON results. */
+export function progressOutput({ json }: { json?: boolean }) {
+  return {
+    stream: json ? process.stderr : process.stdout,
+    log: json ? console.error : console.log,
+    success: json ? console.error : success,
+    warn: json ? console.warn : warn,
+  };
+}
 
 // Stored auth credentials (persisted in the user's config file) — never useful
 // to echo back and a leak risk via shell history / CI logs. They are replaced
@@ -38,7 +62,7 @@ export function printResult(data: unknown, opts: { json?: boolean }): void {
   const safe = redactCredentials(data);
 
   if (opts.json) {
-    console.log(JSON.stringify(safe, null, 2));
+    printJson(safe);
     return;
   }
 

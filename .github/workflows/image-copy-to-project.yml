@@ -1,0 +1,175 @@
+name: Copy Docker Hub releases to the project
+
+# Backfill existing releases without rebuilding or issuing new signatures.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List the tags without logging in or copying anything
+        type: boolean
+        default: true
+      tags:
+        description: Space-separated tags (leave empty for all eligible tags)
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-copy-to-project
+  cancel-in-progress: false
+
+env:
+  SOURCE: islamawad/idenplane
+  IMAGE: idenplane/idenplane
+  COSIGN_VERSION: v3.1.4
+  ORAS_VERSION: 1.3.0
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: List release tags
+        id: plan
+        env:
+          REQUESTED_TAGS: ${{ inputs.tags }}
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          from urllib.request import urlopen
+
+          url = 'https://hub.docker.com/v2/repositories/islamawad/idenplane/tags?page_size=100'
+          tags = set()
+          while url:
+              with urlopen(url, timeout=30) as response:
+                  page = json.load(response)
+              tags.update(item['name'] for item in page['results'])
+              url = page['next']
+
+          # Intersect with the public list so a manual selection cannot add
+          # a build tag or an arbitrary registry reference to the copy step.
+          release = re.compile(r'[0-9]+\.[0-9]+(?:\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)?')
+          requested = set(os.environ['REQUESTED_TAGS'].split())
+          selected = sorted(tag for tag in tags if (not requested or tag in requested)
+                            and (tag == 'latest' or release.fullmatch(tag)))
+          with open('tags.txt', 'w') as output:
+              for tag in selected:
+                  print(tag, file=output)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'count={len(selected)}', file=output)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('### Tags to copy from islamawad/idenplane to idenplane/idenplane', file=summary)
+              print(', '.join(f'`{tag}`' for tag in selected) or 'None', file=summary)
+              print('\n### Skipped tags', file=summary)
+              print(', '.join(f'`{tag}`' for tag in sorted(tags.difference(selected))) or 'None', file=summary)
+              if requested - tags:
+                  print('\nSome requested tags were not found on Docker Hub.', file=summary)
+
+      - name: Install cosign
+        if: ${{ !inputs.dry_run && steps.plan.outputs.count != '0' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Install ORAS
+        if: ${{ !inputs.dry_run && steps.plan.outputs.count != '0' }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          release="https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}"
+          archive="oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL "$release/$archive" -o "$archive"
+          curl -fsSL "$release/oras_${ORAS_VERSION}_checksums.txt" -o checksums.txt
+          awk -v file="$archive" '$2 == file { print $1 "  " file }' checksums.txt | sha256sum --check --strict -
+          mkdir -p oras-bin
+          tar -xzf "$archive" -C oras-bin oras
+          echo "$RUNNER_TEMP/oras-bin" >> "$GITHUB_PATH"
+
+      # The source is public. Only the destination needs write access.
+      - name: Log in to Docker Hub as idenplane
+        if: ${{ !inputs.dry_run && steps.plan.outputs.count != '0' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_PROJECT_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PROJECT_TOKEN }}
+
+      - name: Copy tags and compare release signatures
+        if: ${{ !inputs.dry_run && steps.plan.outputs.count != '0' }}
+        env:
+          WORKFLOW: https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml
+        run: |
+          set -euo pipefail
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{ json .Manifest }}' \
+              | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))'
+          }
+
+          copy_evidence() {
+            local digest=$1 tag=$2
+            # cosign copy handles the legacy .sig and .att tags. Also follow
+            # OCI referrers with ORAS for cosign 3's Sigstore bundles. Older
+            # releases can have neither, so absence alone is not an error.
+            if ! cosign copy --only=sig,att "$SOURCE@$digest" "$IMAGE@$digest" > copy.log 2>&1; then
+              cat copy.log >&2
+              grep -Eiq 'nothing to copy|no (matching )?(signatures|attestations) found|\.(sig|att).*MANIFEST_UNKNOWN' copy.log || return 1
+            fi
+            oras cp -r "docker.io/$SOURCE@$digest" "docker.io/$IMAGE:$tag"
+          }
+
+          check_digest() {
+            local tag=$1 digest=$2 actual
+            actual=$(digest_of "$IMAGE:$tag")
+            if [ "$actual" != "$digest" ]; then
+              echo "| $tag | $digest | no | - | - | - | - |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::$IMAGE:$tag resolved to $actual, expected $digest"
+              exit 1
+            fi
+          }
+
+          # An unsigned source and a missing copy need to be distinguishable.
+          verified() {
+            if cosign "$@" --certificate-identity "$identity" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null; then
+              echo yes
+            else
+              echo no
+            fi
+          }
+
+          {
+            echo '### Release images'
+            echo
+            echo '| Tag | Digest | Copied | Project signature verified | Project attestation verified | Source signature verified | Source attestation verified |'
+            echo '|---|---|---|---|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          declare -A copied=()
+          while IFS= read -r tag; do
+            digest=$(digest_of "$SOURCE:$tag")
+            # Preserve a single-platform manifest too, if an old tag has one.
+            docker buildx imagetools create --tag "$IMAGE:$tag" --prefer-index=false "$SOURCE@$digest"
+            check_digest "$tag" "$digest"
+            if [[ -z "${copied[$digest]:-}" ]]; then
+              copy_evidence "$digest" "$tag"
+              # ORAS also writes the destination tag when copying referrers.
+              check_digest "$tag" "$digest"
+              copied[$digest]=yes
+            fi
+
+            # Moving aliases do not identify a unique signing workflow ref.
+            if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              identity="$WORKFLOW@refs/tags/v$tag"
+              project_sig=$(verified verify "$IMAGE@$digest")
+              project_att=$(verified verify-attestation "$IMAGE@$digest" --type spdxjson)
+              source_sig=$(verified verify "$SOURCE@$digest")
+              source_att=$(verified verify-attestation "$SOURCE@$digest" --type spdxjson)
+              echo "| $tag | $digest | yes | $project_sig | $project_att | $source_sig | $source_att |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $tag | $digest | yes | - | - | - | - |" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done < tags.txt

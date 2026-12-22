@@ -174,7 +174,7 @@ services:
     restart: unless-stopped
 
   app:
-    image: islamawad/idenplane:latest
+    image: idenplane/idenplane:latest
     env_file: .env
     environment:
       DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD}@db:5432/idenplane
@@ -204,7 +204,7 @@ volumes:
 docker compose up -d --wait --wait-timeout 300
 ```
 
-Compose reads `.env` to substitute `POSTGRES_PASSWORD` into the file, and `env_file: .env` passes every value, `ACME_WEB_CLIENT_SECRET` included, into the container. `--wait` returns once the app is healthy, and fails if bootstrap failed. Put a TLS-terminating proxy in front of port 3000 (see [Docker Compose Deployment](docker.mdx)). Pin the image to a version (`islamawad/idenplane:X.Y.Z`) for repeatable installs.
+Compose reads `.env` to substitute `POSTGRES_PASSWORD` into the file, and `env_file: .env` passes every value, `ACME_WEB_CLIENT_SECRET` included, into the container. `--wait` returns once the app is healthy, and fails if bootstrap failed. Put a TLS-terminating proxy in front of port 3000 (see [Docker Compose Deployment](docker.mdx)). Pin the image to a version (`idenplane/idenplane:X.Y.Z`) for repeatable installs.
 
 Without a mount, pass the document itself:
 
@@ -212,7 +212,7 @@ Without a mount, pass the document itself:
 docker run -d --env-file .env \
   -e DATABASE_URL=postgresql://idenplane:...@db:5432/idenplane \
   -e BOOTSTRAP_JSON="$(cat bootstrap.json)" \
-  islamawad/idenplane:latest
+  idenplane/idenplane:latest
 ```
 
 ## After bootstrap

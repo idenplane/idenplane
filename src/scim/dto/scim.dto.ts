@@ -3,7 +3,9 @@
  */
 
 import {
+  IsArray,
   IsBoolean,
+  IsDateString,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -18,10 +20,26 @@ import {
 } from '../scim-attribute-mappings.js';
 
 export class CreateScimTokenDto {
-  name: string;
+  @ApiProperty({ example: 'Directory sync' })
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   description?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   scopes?: string[];
-  expiresAt?: Date;
+
+  @ApiPropertyOptional({ example: '2027-01-01T00:00:00.000Z' })
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
 }
 
 export class CreateScimAttributeMappingDto {

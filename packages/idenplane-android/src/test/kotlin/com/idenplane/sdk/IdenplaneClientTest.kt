@@ -13,6 +13,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -31,9 +32,8 @@ import java.util.Base64
  * (Robolectric-backed) [TokenStorage], via the internal test-only constructor — so this covers
  * actual discovery caching, JSON parsing, and HTTP error handling, not a mock of them.
  *
- * [IdenplaneClient.login] is not covered here: it launches a real Chrome Custom Tab against a
- * [androidx.fragment.app.FragmentActivity], which needs a real device/emulator instrumentation
- * test, not a JVM unit test.
+ * [com.idenplane.sdk.live.LiveServerTest] covers [IdenplaneClient.login] by capturing the
+ * Custom Tab intent and driving the hosted pages over HTTP.
  */
 @RunWith(RobolectricTestRunner::class)
 class IdenplaneClientTest {
@@ -101,6 +101,23 @@ class IdenplaneClientTest {
         val token = fakeJwt(expiresInSeconds = 300)
         storage.accessToken = token
         assertEquals(token, client.getAccessToken())
+    }
+
+    @Test
+    fun `login stores and sends a fresh nonce independent of state on every request`() = runTest {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        suspend fun loginNonce(): String {
+            client.login(activity)
+            val uri = checkNotNull(shadowOf(activity).nextStartedActivity?.data)
+            val nonce = uri.getQueryParameters("nonce").single()
+            assertTrue(nonce.matches(Regex("[A-Za-z0-9_-]{22,}")))
+            assertNotEquals(uri.getQueryParameter("state"), nonce)
+            assertEquals(nonce, storage.authNonce)
+            return nonce
+        }
+
+        val first = loginNonce()
+        assertNotEquals(first, loginNonce())
     }
 
     // -------------------------------------------------------------------
@@ -172,10 +189,10 @@ class IdenplaneClientTest {
     }
 
     @Test
-    fun `handleRedirectIntent exchanges the code and stores tokens on success`() = runTest {
-        storage.authState = "expected-state"
-        storage.pkceVerifier = "verifier-123"
-        server.tokenBody = """{"access_token":"at-new","token_type":"Bearer","expires_in":300,"refresh_token":"rt-new"}"""
+    fun `handleRedirectIntent stores tokens when the ID token nonce matches`() = runTest {
+        storage.saveLoginTransaction("expected-state", "verifier-123", "expected-nonce")
+        val idToken = fakeJwt(300, nonce = "expected-nonce")
+        server.tokenBody = tokensWithIdToken(idToken)
         val intent = Intent().apply { data = Uri.parse("$redirectUri?code=auth-code-1&state=expected-state") }
 
         val handled = client.handleRedirectIntent(intent)
@@ -183,12 +200,58 @@ class IdenplaneClientTest {
         assertTrue(handled)
         assertEquals("at-new", storage.accessToken)
         assertEquals("rt-new", storage.refreshToken)
+        assertEquals(idToken, storage.idToken)
         assertNull("PKCE verifier must be cleared after use", storage.pkceVerifier)
         assertNull("Auth state must be cleared after use", storage.authState)
+        assertNull("Nonce must be cleared after use", storage.authNonce)
         val requestBody = server.tokenRequestBodies.single()
         assertTrue(requestBody.contains("code=auth-code-1"))
         assertTrue(requestBody.contains("code_verifier=verifier-123"))
         assertTrue(requestBody.contains("grant_type=authorization_code"))
+    }
+
+    @Test
+    fun `handleRedirectIntent rejects an ID token without a nonce`() = runTest {
+        assertNonceMismatch(fakeJwt(300))
+    }
+
+    @Test
+    fun `handleRedirectIntent rejects an ID token from another login`() = runTest {
+        assertNonceMismatch(fakeJwt(300, nonce = "other-login"))
+    }
+
+    @Test
+    fun `handleRedirectIntent rejects a malformed ID token`() = runTest {
+        assertNonceMismatch("not-a-jwt")
+    }
+
+    @Test
+    fun `handleRedirectIntent rejects an ID token when both the pending login and token lack a nonce`() = runTest {
+        assertNonceMismatch(fakeJwt(300), storedNonce = null)
+    }
+
+    private suspend fun assertNonceMismatch(idToken: String, storedNonce: String? = "expected-nonce") {
+        storage.authState = "expected-state"
+        storage.pkceVerifier = "verifier-123"
+        storage.authNonce = storedNonce
+        server.tokenBody = tokensWithIdToken(idToken)
+        val intent = Intent().apply { data = Uri.parse("$redirectUri?code=abc&state=expected-state") }
+
+        try {
+            client.handleRedirectIntent(intent)
+            fail("Expected CallbackError")
+        } catch (e: IdenplaneException.CallbackError) {
+            assertEquals("ID token nonce mismatch", e.message)
+        }
+
+        assertEquals(1, server.tokenRequestBodies.size)
+        assertNull(storage.accessToken)
+        assertNull(storage.refreshToken)
+        assertNull(storage.idToken)
+        assertFalse(client.authState.value)
+        assertNull(storage.pkceVerifier)
+        assertNull(storage.authState)
+        assertNull(storage.authNonce)
     }
 
     // -------------------------------------------------------------------
@@ -214,6 +277,19 @@ class IdenplaneClientTest {
 
         assertEquals("at-refreshed", storage.accessToken)
         assertTrue(server.tokenRequestBodies.single().contains("grant_type=refresh_token"))
+    }
+
+    @Test
+    fun `refreshToken accepts an ID token without a nonce and leaves a pending login alone`() = runTest {
+        storage.refreshToken = "old-refresh-token"
+        storage.saveLoginTransaction("state", "verifier", "pending-nonce")
+        val idToken = fakeJwt(300)
+        server.tokenBody = tokensWithIdToken(idToken)
+
+        client.refreshToken()
+
+        assertEquals(idToken, storage.idToken)
+        assertEquals("pending-nonce", storage.authNonce)
     }
 
     @Test
@@ -260,13 +336,13 @@ class IdenplaneClientTest {
         storage.accessToken = "stale-access-token"
         storage.refreshToken = "revoked-refresh-token"
         server.tokenStatus = 400
-        server.tokenBody = """{"error":"invalid_grant","error_description":"Token is not active"}"""
+        server.tokenBody = """{"error":"invalid_grant","error_description":"Invalid or expired refresh token"}"""
 
         try {
             client.refreshToken()
             fail("Expected ServerError")
         } catch (e: IdenplaneException.ServerError) {
-            // expected
+            assertEquals("Invalid or expired refresh token", e.message)
         }
 
         assertNull("Access token must be cleared after a definitive 4xx rejection", storage.accessToken)
@@ -402,14 +478,18 @@ class IdenplaneClientTest {
 
     @Test
     fun `buildAuthorizationUri sends only the fixed parameters by default`() {
-        val uri = IdenplaneClient.buildAuthorizationUri(authEndpoint, authConfig, "the-state", "the-challenge")
+        val uri = IdenplaneClient.buildAuthorizationUri(
+            authEndpoint, authConfig, "the-state", "the-challenge", nonce = "the-nonce",
+        )
 
         assertEquals(
-            setOf("response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"),
+            setOf("response_type", "client_id", "redirect_uri", "scope", "state", "nonce",
+                "code_challenge", "code_challenge_method"),
             uri.queryParameterNames,
         )
         assertEquals("code", uri.getQueryParameter("response_type"))
         assertEquals("openid profile email", uri.getQueryParameter("scope"))
+        assertEquals("the-nonce", uri.getQueryParameter("nonce"))
         assertEquals("the-challenge", uri.getQueryParameter("code_challenge"))
         assertEquals("S256", uri.getQueryParameter("code_challenge_method"))
     }
@@ -417,7 +497,7 @@ class IdenplaneClientTest {
     @Test
     fun `buildAuthorizationUri adds the login options`() {
         val uri = IdenplaneClient.buildAuthorizationUri(
-            authEndpoint, authConfig, "s", "c",
+            authEndpoint, authConfig, "s", "c", "n",
             LoginOptions(
                 uiLocales = listOf("ar", "en"),
                 loginHint = "alice@example.com",
@@ -441,14 +521,15 @@ class IdenplaneClientTest {
     fun `buildAuthorizationUri uses the configured uiLocales unless the login overrides them`() {
         val config = authConfig.copy(uiLocales = listOf("fr"))
 
-        assertEquals("fr", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c")
+        assertEquals("fr", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c", "n")
             .getQueryParameter("ui_locales"))
-        assertEquals("ar", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c",
+        assertEquals("ar", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c", "n",
             LoginOptions(uiLocales = listOf("ar"))).getQueryParameter("ui_locales"))
     }
 
     @Test
     fun `LoginOptions refuses every protected parameter in extraParams`() {
+        assertTrue("nonce" in LoginOptions.PROTECTED_PARAMS)
         for (key in LoginOptions.PROTECTED_PARAMS) {
             try {
                 LoginOptions(extraParams = mapOf(key to "attacker"))
@@ -487,15 +568,15 @@ class IdenplaneClientTest {
     }
 
     @Test
-    fun `authState flips to true after a successful redirect handling`() = runTest {
-        storage.authState = "expected-state"
-        storage.pkceVerifier = "verifier-123"
+    fun `authState flips to true after a successful code exchange without an ID token`() = runTest {
+        storage.saveLoginTransaction("expected-state", "verifier-123", "expected-nonce")
         server.tokenBody = """{"access_token":"at-new","token_type":"Bearer","expires_in":300}"""
         val intent = Intent().apply { data = Uri.parse("$redirectUri?code=auth-code-1&state=expected-state") }
 
         assertFalse(client.authState.value)
         client.handleRedirectIntent(intent)
         assertTrue(client.authState.value)
+        assertNull(storage.authNonce)
     }
 
     @Test
@@ -569,11 +650,17 @@ class IdenplaneClientTest {
     // Test helpers
     // -------------------------------------------------------------------
 
-    /** Builds an unsigned JWT with only an `exp` claim — IdenplaneClient never verifies signatures locally. */
-    private fun fakeJwt(expiresInSeconds: Long): String {
+    private fun tokensWithIdToken(idToken: String) = """
+        {"access_token":"at-new","token_type":"Bearer","expires_in":300,"refresh_token":"rt-new","id_token":"$idToken"}
+    """.trimIndent()
+
+    /** Builds an unsigned JWT — IdenplaneClient never verifies signatures locally. */
+    private fun fakeJwt(expiresInSeconds: Long, nonce: String? = null): String {
         val header = base64Url("""{"alg":"none","typ":"JWT"}""")
         val exp = System.currentTimeMillis() / 1000L + expiresInSeconds
-        val payload = base64Url(JSONObject().put("exp", exp).toString())
+        val claims = JSONObject().put("exp", exp)
+        if (nonce != null) claims.put("nonce", nonce)
+        val payload = base64Url(claims.toString())
         return "$header.$payload.sig"
     }
 

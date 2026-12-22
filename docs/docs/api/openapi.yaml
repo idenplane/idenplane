@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 1.3.0
+  version: 1.4.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -16759,10 +16759,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Function'
+              $ref: '#/components/schemas/CreateScimTokenDto'
       responses:
         '201':
           description: Token created (plain token shown once)
+        '400':
+          description: Invalid SCIM token settings
         '409':
           description: Token name already exists
       security:
@@ -22774,7 +22776,7 @@ components:
       properties:
         version:
           type: string
-          example: 1.3.0
+          example: 1.4.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'
@@ -23229,9 +23231,23 @@ components:
     AuthentikImportDto:
       type: object
       properties: {}
-    Function:
+    CreateScimTokenDto:
       type: object
-      properties: {}
+      properties:
+        name:
+          type: string
+          example: Directory sync
+        description:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          example: '2027-01-01T00:00:00.000Z'
+      required:
+        - name
     CreateScimAttributeMappingDto:
       type: object
       properties:

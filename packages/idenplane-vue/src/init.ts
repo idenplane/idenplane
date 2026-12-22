@@ -23,7 +23,7 @@ export function getInitRecord(client: IdenplaneClient): InitRecord | undefined {
   return initRecords.get(client);
 }
 
-/** Restore an existing session or exchange the callback code, once per client. */
+/** Handle a sign-in redirect or restore an existing session, once per client. */
 export function getOrStartInit(client: IdenplaneClient): Promise<boolean> {
   const existing = initRecords.get(client);
   if (existing) return existing.promise;
@@ -34,8 +34,9 @@ export function getOrStartInit(client: IdenplaneClient): Promise<boolean> {
   };
   const startup = async () => {
     const params = typeof window !== 'undefined' ? new URL(window.location.href).searchParams : undefined;
-    if (params?.has('code') && params.has('state')) {
+    if (params?.has('state') && (params.has('code') || params.has('error'))) {
       try {
+        // The SDK reports OAuth errors through onError and returns false.
         if (await client.handleCallback()) return true;
       } catch {
         // Restore any existing session if the callback exchange fails.

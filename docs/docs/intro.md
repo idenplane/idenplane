@@ -48,7 +48,7 @@ Idenplane fills that gap with a complete, self-hosted solution with Docker Compo
 
 | Feature | Description |
 |---------|-------------|
-| **OAuth 2.0 / OpenID Connect** | Authorization Code (with PKCE), Client Credentials, Password, Refresh Token grants |
+| **OAuth 2.0 / OpenID Connect** | Authorization Code (with PKCE), Client Credentials, Refresh Token, and Device Authorization grants |
 | **SAML 2.0** | Identity Provider for SAML service providers, with signed assertions. Idenplane is not a SAML service provider |
 | **WebAuthn / Passkeys** | FIDO2 passwordless authentication with biometric support |
 | **Multi-Factor Authentication** | TOTP-based 2FA with QR provisioning and recovery codes |
@@ -134,7 +134,7 @@ graph TB
 
 | Standard | Support |
 |----------|---------|
-| OAuth 2.0 (RFC 6749) | Authorization Code, Client Credentials, Password, Refresh Token |
+| OAuth 2.0 (RFC 6749) | Authorization Code, Client Credentials, Refresh Token |
 | PKCE (RFC 7636) | S256 method |
 | OpenID Connect Core 1.0 | ID tokens, UserInfo, Discovery, Backchannel Logout |
 | Device Authorization (RFC 8628) | Full device code flow |

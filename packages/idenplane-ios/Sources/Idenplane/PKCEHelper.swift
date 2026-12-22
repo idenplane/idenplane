@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Security
 
 /// Helpers for generating OAuth 2.0 PKCE parameters (RFC 7636).
 public enum PKCEHelper {
@@ -11,14 +12,7 @@ public enum PKCEHelper {
     /// The verifier is a high-entropy random string of 43–128 characters,
     /// Base64URL-encoded without padding, as required by RFC 7636.
     public static func generateCodeVerifier() -> String {
-        var buffer = [UInt8](repeating: 0, count: 32)
-        let result = SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer)
-        guard result == errSecSuccess else {
-            // Fallback to Swift's built-in random if SecRandom fails
-            buffer = (0..<32).map { _ in UInt8.random(in: 0...255) }
-            return Data(buffer).base64URLEncodedString()
-        }
-        return Data(buffer).base64URLEncodedString()
+        randomBase64URL(byteCount: 32)
     }
 
     // MARK: - Code Challenge
@@ -36,10 +30,17 @@ public enum PKCEHelper {
 
     // MARK: - State
 
-    /// Generate a random state parameter for CSRF protection.
+    /// Generate a fresh 128-bit value for OAuth state or an OIDC nonce.
     public static func generateState() -> String {
-        var buffer = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer)
+        randomBase64URL(byteCount: 16)
+    }
+
+    private static func randomBase64URL(byteCount: Int) -> String {
+        var buffer = [UInt8](repeating: 0, count: byteCount)
+        if SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer) != errSecSuccess {
+            // Fall back to Swift's system random number generator.
+            buffer = (0..<byteCount).map { _ in UInt8.random(in: 0...255) }
+        }
         return Data(buffer).base64URLEncodedString()
     }
 }

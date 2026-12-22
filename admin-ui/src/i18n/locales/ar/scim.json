@@ -31,7 +31,6 @@
   "tokens.loading": "جارٍ تحميل الرموز...",
   "tokens.empty": "لم يُنشأ أي رمز SCIM.",
   "tokens.table.name": "الاسم",
-  "tokens.table.prefix": "البادئة",
   "tokens.table.enabled": "مفعّل",
   "tokens.table.expires": "ينتهي في",
   "tokens.revoked": "مُبطل",

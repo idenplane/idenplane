@@ -88,7 +88,7 @@ curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/t
   -d resource=https://api.example.com -d "scope=orders:read roles"
 ```
 
-`resource` works with every token grant (authorization code, refresh token, client credentials, password, device code). It may be repeated: the token's `aud` is then the list.
+`resource` works with every token grant (authorization code, refresh token, client credentials, device code). It may be repeated: the token's `aud` is then the list.
 
 The access token for the API:
 

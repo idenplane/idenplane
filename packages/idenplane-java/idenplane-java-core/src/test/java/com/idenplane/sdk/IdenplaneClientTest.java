@@ -384,7 +384,9 @@ class IdenplaneClientTest {
                 + "\"token_type\":\"Bearer\","
                 + "\"expires_in\":300,"
                 + "\"refresh_token\":\"rt-456\","
-                + "\"id_token\":\"idtok-789\""
+                + "\"id_token\":\"idtok-789\","
+                + "\"session_state\":\"session-123\","
+                + "\"scope\":\"openid profile\""
                 + "}");
 
         TokenResponse response = client.exchangeAuthorizationCode("auth-code", "https://app.example.com/cb", "verifier-1");
@@ -392,6 +394,7 @@ class IdenplaneClientTest {
         assertThat(response.getAccessToken()).isEqualTo("at-123");
         assertThat(response.getRefreshToken()).isEqualTo("rt-456");
         assertThat(response.getIdToken()).isEqualTo("idtok-789");
+        assertThat(response.getScope()).isEqualTo("openid profile");
         Map<String, String> form = transport.postedForms.get(0);
         assertThat(form).containsEntry("grant_type", "authorization_code");
         assertThat(form).containsEntry("code", "auth-code");
@@ -415,11 +418,18 @@ class IdenplaneClientTest {
 
     @Test
     void refreshToken_postsRefreshTokenGrant() {
-        transport.withPostResponse(TOKEN_ENDPOINT, "{\"access_token\":\"new-at\",\"token_type\":\"Bearer\",\"expires_in\":300}");
+        transport.withPostResponse(TOKEN_ENDPOINT, "{"
+                + "\"access_token\":\"new-at\","
+                + "\"token_type\":\"Bearer\","
+                + "\"expires_in\":300,"
+                + "\"session_state\":\"session-123\","
+                + "\"scope\":\"openid profile\""
+                + "}");
 
         TokenResponse response = client.refreshToken("old-refresh-token");
 
         assertThat(response.getAccessToken()).isEqualTo("new-at");
+        assertThat(response.getScope()).isEqualTo("openid profile");
         assertThat(transport.postedForms.get(0)).containsEntry("grant_type", "refresh_token");
         assertThat(transport.postedForms.get(0)).containsEntry("refresh_token", "old-refresh-token");
     }

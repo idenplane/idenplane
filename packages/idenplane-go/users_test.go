@@ -3,8 +3,13 @@ package idenplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -865,9 +870,6 @@ func TestUserRepresentationToUser(t *testing.T) {
 		FirstName:     "Test",
 		LastName:      "User",
 		Groups:        []string{"admin", "users"},
-		Attributes: map[string][]string{
-			"custom_attr": {"value1", "value2"},
-		},
 	}
 
 	user := rep.toUser()
@@ -952,11 +954,142 @@ func TestExtractUserID(t *testing.T) {
 	}
 }
 
-// TestUserAttributes tests UserAttributes struct
-func TestUserAttributes(t *testing.T) {
-	// UserAttributes is currently a placeholder, test that it can be instantiated
-	attrs := UserAttributes{}
-	if attrs != (UserAttributes{}) {
-		t.Error("Expected empty UserAttributes")
+func TestUserModelsExcludeInlineAttributes(t *testing.T) {
+	// Even an omitempty field would let callers construct an invalid request.
+	for _, model := range []any{CreateUserRequest{}, UpdateUserRequest{}, UserRepresentation{}, User{}} {
+		if _, ok := reflect.TypeOf(model).FieldByName("Attributes"); ok {
+			t.Errorf("%T exposes inline Attributes", model)
+		}
+	}
+}
+
+func TestUserServiceGetAttributes(t *testing.T) {
+	server := mockUsersServer(map[string]func(http.ResponseWriter, *http.Request){
+		"GET /admin/realms/test-realm/users/foo/bar/attributes": func(w http.ResponseWriter, r *http.Request) {
+			if got := r.URL.EscapedPath(); got != "/admin/realms/test-realm/users/foo%2Fbar/attributes" {
+				t.Errorf("escaped path = %q", got)
+			}
+			if got := r.Header.Get("Authorization"); got != "Bearer admin-jwt" {
+				t.Errorf("Authorization = %q", got)
+			}
+			_, _ = io.WriteString(w, `[{"attributeId":"a1","name":"team","displayName":"Team","type":"text","value":""}]`)
+		},
+		"GET /admin/realms/test-realm/users/empty/attributes": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `[]`)
+		},
+	})
+	defer server.Close()
+	client := NewClient(Config{ServerURL: server.URL + "/", Realm: "test-realm", ClientID: "test-client", AdminToken: "admin-jwt"})
+	ctx := context.Background()
+
+	got, err := client.Users.GetAttributes(ctx, "foo/bar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []UserAttribute{{AttributeID: "a1", Name: "team", DisplayName: "Team", Type: "text", Value: ""}}
+	if !slices.Equal(got, want) {
+		t.Errorf("GetAttributes = %+v, want %+v", got, want)
+	}
+	empty, err := client.Users.GetAttributes(ctx, "empty")
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Errorf("GetAttributes for a user without values = %#v, %v, want an empty list", empty, err)
+	}
+}
+
+func TestUserServiceSetAttributes(t *testing.T) {
+	server := mockUsersServer(map[string]func(http.ResponseWriter, *http.Request){
+		"PUT /admin/realms/test-realm/users/u1/attributes": func(w http.ResponseWriter, r *http.Request) {
+			if got := r.Header.Get("x-admin-api-key"); got != "test-key" {
+				t.Errorf("x-admin-api-key = %q", got)
+			}
+			if got := r.Header.Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type = %q", got)
+			}
+			var body map[string]map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode PUT body: %v", err)
+			}
+			if len(body) != 1 || len(body["attributes"]) != 1 || body["attributes"]["level"] != "7" {
+				t.Errorf("unexpected PUT body: %#v", body)
+			}
+			_, _ = io.WriteString(w, `[
+				{"attributeId":"a1","name":"team","displayName":"Team","type":"text","value":"Support"},
+				{"attributeId":"a2","name":"level","displayName":"Job level","type":"number","value":"7"}
+			]`)
+		},
+	})
+	defer server.Close()
+	client := NewClient(Config{ServerURL: server.URL, Realm: "test-realm", ClientID: "test-client", AdminAPIKey: "test-key"})
+
+	got, err := client.Users.SetAttributes(context.Background(), "u1", map[string]string{"level": "7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []UserAttribute{
+		{AttributeID: "a1", Name: "team", DisplayName: "Team", Type: "text", Value: "Support"},
+		{AttributeID: "a2", Name: "level", DisplayName: "Job level", Type: "number", Value: "7"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("SetAttributes = %+v, want the full PUT response %+v", got, want)
+	}
+}
+
+func TestUserServiceAttributeErrors(t *testing.T) {
+	server := mockUsersServer(map[string]func(http.ResponseWriter, *http.Request){
+		"GET /admin/realms/test-realm/users/missing/attributes": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		},
+		"PUT /admin/realms/test-realm/users/u1/attributes": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"message":"Unknown attribute 'team' for this realm"}`)
+		},
+	})
+	defer server.Close()
+	users := NewClient(Config{ServerURL: server.URL, Realm: "test-realm", ClientID: "test-client"}).Users
+	ctx := context.Background()
+	values := map[string]string{"team": "Support"}
+
+	if _, err := users.GetAttributes(ctx, ""); !errors.Is(err, ErrInvalidConfig("")) {
+		t.Errorf("GetAttributes with empty user ID: %v", err)
+	}
+	if _, err := users.SetAttributes(ctx, "", values); !errors.Is(err, ErrInvalidConfig("")) {
+		t.Errorf("SetAttributes with empty user ID: %v", err)
+	}
+	if _, err := users.SetAttributes(ctx, "u1", nil); !errors.Is(err, ErrInvalidConfig("")) {
+		t.Errorf("SetAttributes with nil map: %v", err)
+	}
+	if _, err := users.GetAttributes(ctx, "missing"); !errors.Is(err, ErrUserNotFound("missing")) {
+		t.Errorf("GetAttributes for missing user: %v", err)
+	}
+	_, err := users.SetAttributes(ctx, "u1", values)
+	if !errors.Is(err, ErrServerError("")) || !strings.Contains(err.Error(), "status 400: Unknown attribute 'team'") {
+		t.Errorf("SetAttributes lost the server error: %v", err)
+	}
+}
+
+func TestUserServiceMalformedAttributes(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"invalid JSON", `invalid JSON`},
+		{"null list", `null`},
+		{"object", `{"team":"Support"}`},
+		{"null record", `[null]`},
+		{"missing metadata", `[{"name":"team"}]`},
+		{"null value", `[{"attributeId":"a1","name":"team","displayName":"Team","type":"text","value":null}]`},
+		{"list value", `[{"attributeId":"a1","name":"team","displayName":"Team","type":"text","value":["Support"]}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			users := NewClient(Config{ServerURL: server.URL, Realm: "test-realm", ClientID: "test-client"}).Users
+			ctx := context.Background()
+			if _, err := users.GetAttributes(ctx, "u1"); !errors.Is(err, ErrServerError("")) {
+				t.Errorf("GetAttributes expected a server error, got %v", err)
+			}
+			if _, err := users.SetAttributes(ctx, "u1", map[string]string{}); !errors.Is(err, ErrServerError("")) {
+				t.Errorf("SetAttributes expected a server error, got %v", err)
+			}
+		})
 	}
 }

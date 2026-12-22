@@ -99,6 +99,34 @@ public final class IdenplaneClient: NSObject {
 
     // MARK: - Login
 
+    /// Start a login in an external browser. Open the returned URL and pass the
+    /// callback to `handleRedirectURL(_:)`. Each call replaces the pending state,
+    /// OIDC nonce and PKCE verifier for this realm and client.
+    public func authorizationURL(options: LoginOptions = LoginOptions()) async throws -> URL {
+        try AuthorizationRequest.validate(options)
+        let oidc = try await fetchDiscovery()
+        let dpopJkt = try dpopSigner?.thumbprint()
+
+        let verifier = PKCEHelper.generateCodeVerifier()
+        let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
+        let state     = PKCEHelper.generateState()
+        let nonce     = PKCEHelper.generateState()
+
+        storage.pkceVerifier = verifier
+        storage.authState    = state
+        storage.authNonce    = nonce
+
+        return try AuthorizationRequest.url(
+            authorizationEndpoint: oidc.authorizationEndpoint,
+            config: config,
+            state: state,
+            nonce: nonce,
+            codeChallenge: challenge,
+            options: options,
+            dpopJkt: dpopJkt
+        )
+    }
+
     /// Open an `ASWebAuthenticationSession` to perform the OAuth 2.0 PKCE login flow.
     ///
     /// On success the tokens are stored in the Keychain and auto-refresh is scheduled.
@@ -113,25 +141,7 @@ public final class IdenplaneClient: NSObject {
         options: LoginOptions = LoginOptions(),
         presentationContextProvider: ASWebAuthenticationPresentationContextProviding? = nil
     ) async throws {
-        try AuthorizationRequest.validate(options)
-        let oidc = try await fetchDiscovery()
-        let dpopJkt = try dpopSigner?.thumbprint()
-
-        let verifier = PKCEHelper.generateCodeVerifier()
-        let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
-        let state     = PKCEHelper.generateState()
-
-        storage.pkceVerifier = verifier
-        storage.authState    = state
-
-        let authURL = try AuthorizationRequest.url(
-            authorizationEndpoint: oidc.authorizationEndpoint,
-            config: config,
-            state: state,
-            codeChallenge: challenge,
-            options: options,
-            dpopJkt: dpopJkt
-        )
+        let authURL = try await authorizationURL(options: options)
 
         guard let callbackScheme = URL(string: config.redirectUri)?.scheme else {
             throw IdenplaneError.invalidRedirectURI(config.redirectUri)
@@ -172,8 +182,7 @@ public final class IdenplaneClient: NSObject {
             session.start()
         }
 
-        try await handleCallback(url: callbackURL, oidcConfig: oidc)
-        scheduleAutoRefresh()
+        try await handleRedirectURL(callbackURL)
     }
 
     // MARK: - Callback handling
@@ -181,14 +190,14 @@ public final class IdenplaneClient: NSObject {
     /// Handle an inbound redirect URI after authorization — call from your AppDelegate/SceneDelegate
     /// `openURL` handler if using a custom URL scheme outside of ASWebAuthenticationSession.
     public func handleRedirectURL(_ url: URL) async throws {
-        let oidc = try await fetchDiscovery()
-        try await handleCallback(url: url, oidcConfig: oidc)
-        scheduleAutoRefresh()
-    }
-
-    private func handleCallback(url: URL, oidcConfig: OIDCConfiguration) async throws {
-        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let params     = Dictionary(
+        let oidcConfig = try await fetchDiscovery()
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        // OAuth query responses use form encoding. Decode "+" as a space
+        // before URLComponents decodes percent escapes, preserving "%2B".
+        if let query = components?.percentEncodedQuery {
+            components?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%20")
+        }
+        let params = Dictionary(
             uniqueKeysWithValues: (components?.queryItems ?? []).compactMap { item -> (String, String)? in
                 guard let value = item.value else { return nil }
                 return (item.name, value)
@@ -196,6 +205,9 @@ public final class IdenplaneClient: NSObject {
         )
 
         if let error = params["error"] {
+            if let state = params["state"], state == storage.authState {
+                storage.clearPendingLogin()
+            }
             let description = params["error_description"] ?? error
             throw IdenplaneError.callbackError(description)
         }
@@ -212,6 +224,7 @@ public final class IdenplaneClient: NSObject {
         guard let verifier = storage.pkceVerifier else {
             throw IdenplaneError.pkceVerifierMissing
         }
+        let expectedNonce = storage.authNonce
 
         let tokens = try await exchangeCode(
             code: code,
@@ -219,9 +232,13 @@ public final class IdenplaneClient: NSObject {
             tokenEndpoint: oidcConfig.tokenEndpoint
         )
 
+        // A new login may have replaced this one during the exchange.
+        guard storage.authState == storedState else { throw IdenplaneError.stateMismatch }
+        // The code is spent even if the ID token fails validation.
+        storage.clearPendingLogin()
+        try assertIdTokenNonce(tokens.idToken, expected: expectedNonce)
         storage.store(tokens)
-        storage.pkceVerifier = nil
-        storage.authState    = nil
+        scheduleAutoRefresh()
     }
 
     // MARK: - Logout
@@ -461,6 +478,15 @@ public final class IdenplaneClient: NSObject {
 
     // MARK: - JWT helpers
 
+    private func assertIdTokenNonce(_ idToken: String?, expected: String?) throws {
+        guard let idToken else { return }
+        guard let expected, !expected.isEmpty,
+              let nonce = jwtPayload(from: idToken)?["nonce"] as? String,
+              nonce.utf8.elementsEqual(expected.utf8) else {
+            throw IdenplaneError.callbackError("ID token nonce mismatch")
+        }
+    }
+
     private func isTokenExpired(_ token: String) -> Bool {
         guard let expiry = jwtExpiry(from: token) else { return true }
         return Date().timeIntervalSince1970 >= expiry
@@ -471,8 +497,8 @@ public final class IdenplaneClient: NSObject {
     }
 
     private func jwtPayload(from token: String) -> [String: Any]? {
-        let parts = token.split(separator: ".")
-        guard parts.count == 3 else { return nil }
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ !$0.isEmpty }) else { return nil }
 
         var base64 = String(parts[1])
         // Pad to a multiple of 4

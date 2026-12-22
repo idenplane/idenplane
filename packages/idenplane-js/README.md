@@ -394,7 +394,9 @@ const idenplane = new IdenplaneClient({ /* ... */ pushedAuthorizationRequests: t
 
 ## Login transaction and logout behavior
 
-Tokens default to memory. Only the PKCE verifier and state are saved in tab-scoped `sessionStorage` during a login redirect. This transaction is isolated by server, realm, client, and callback URI, expires after ten minutes, and is removed after successful login or logout. Login fails before redirecting if the browser cannot save the transaction. Memory tokens are lost on a full page reload; persistent token storage remains an explicit opt-in.
+Tokens default to memory. During a login redirect, the SDK saves the PKCE verifier, state, and a fresh nonce in tab-scoped `sessionStorage`. This transaction is isolated by server, realm, client, and callback URI, expires after ten minutes, and is removed after a successful code exchange or logout. Login fails before redirecting if the browser cannot save the transaction. Memory tokens are lost on a full page reload. Persistent token storage remains an explicit opt-in.
+
+If a code exchange returns an ID token, its `nonce` must match the one sent in the authorization request. A missing or mismatched nonce causes `handleCallback()` to emit an `error` event and reject with an `Error` before storing any tokens. With the silent iframe strategy, `refreshTokens()` also rejects on a nonce failure and leaves the existing tokens in place. This check does not apply to the refresh token grant.
 
 In a browser, `logout()` revokes the refresh token, clears local authentication, and navigates to the discovered OpenID Connect logout endpoint to end the browser SSO session. The ID token is sent as `id_token_hint`; access and refresh tokens are not placed in the navigation URL. Set `postLogoutRedirectUri` to a URI registered in the client's `postLogoutRedirectUris` to return to your application. Without an ID token the SDK omits the return URI. If discovery is unavailable, local logout still occurs but provider logout cannot be guaranteed. Server-side logout uses POST without browser navigation.
 
@@ -852,6 +854,7 @@ idenplane.on('error', (error) => {
   // - "No refresh token available" — user needs to re-login
   // - "State mismatch — possible CSRF attack"
   // - "Missing PKCE verifier"
+  // - "ID token nonce mismatch" — start a new login
   // - "token_exchange_failed" — authorization code invalid or expired
 });
 ```

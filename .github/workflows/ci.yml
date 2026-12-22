@@ -218,7 +218,8 @@ jobs:
     # idenplane-go had no server-facing integration coverage at all: their
     # unit suites mock every HTTP call, so nothing ever checked that a
     # request either SDK builds actually matches what this server expects.
-    # This job boots a real backend and runs all three against it.
+    # This job boots a real backend and runs the SDK suites against it,
+    # including Java's hosted login and authorization code exchange.
     name: SDK Integration Tests
     runs-on: ubuntu-latest
     services:
@@ -242,6 +243,8 @@ jobs:
       PORT: '3000'
       IDENPLANE_URL: http://localhost:3000
       IDENPLANE_ADMIN_TOKEN: dev-admin-key
+      # The suites share one IP and each creates and removes its own test data.
+      ADMIN_API_KEY_RL_PER_MINUTE: '300'
       IDENPLANE_ADMIN_USER: admin
       IDENPLANE_ADMIN_PASSWORD: e2e-test-admin-password
       ADMIN_USER: admin
@@ -279,7 +282,7 @@ jobs:
           cat backend.log
           exit 1
 
-      # mcp consumes @idenplane/http-internal through
+      # mcp and cli consume @idenplane/http-internal through
       # `file:../idenplane-http-internal`, and its dist/ is gitignored — so on
       # a fresh checkout it has no compiled output to resolve. Build it first
       # (mirrors the same step in the sdk-packages job).
@@ -302,6 +305,15 @@ jobs:
           npm ci
           npm run test:integration
 
+      - name: idenplane-cli live suite
+        working-directory: packages/idenplane-cli
+        run: |
+          npm ci
+          npm run build
+          # The local skip for an unavailable server must not hide a dead backend in CI.
+          curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
+          npm run test:integration
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: packages/idenplane-go/go.mod
@@ -310,6 +322,33 @@ jobs:
       - name: idenplane-go integration suite
         working-directory: packages/idenplane-go
         run: go test -tags=integration -v ./...
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: idenplane-java live suite
+        working-directory: packages/idenplane-java
+        run: |
+          # The live tests skip when the server is unreachable; a backend that
+          # died during the earlier suites must fail CI instead.
+          curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
+          ./mvnw -B -pl idenplane-java-core -am -Plive test
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: idenplane-python live suite
+        working-directory: packages/idenplane-python
+        run: |
+          python -m pip install --require-hashes -r requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e .
+          # A backend that died during the earlier suites must fail CI.
+          curl -fsS --max-time 5 "$IDENPLANE_URL/health" > /dev/null
+          python -m pytest -m live
 
   admin-ui-e2e:
     # The existing "E2E Tests" job drives the NestJS app in-process via
@@ -430,7 +469,7 @@ jobs:
     name: Fresh-install walkthrough
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       IDENPLANE_IMAGE: idenplane:walkthrough
       COMPOSE_PROJECT_NAME: idenplane-walkthrough
@@ -765,7 +804,7 @@ jobs:
       # android-quickstart example's) against Gradle's published checksums
       # before ./gradlew runs one. Those jars are the binaries Scorecard's
       # Binary-Artifacts check lists; this is what makes them trustworthy.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           min-wrapper-count: 2
 
@@ -780,7 +819,7 @@ jobs:
       # runs: a run then fetches little or nothing from Maven Central, whose
       # occasional refusals (HTTP 429/5xx) failed this job with no code change.
       # Saved from dev and read by pull requests.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Unit tests
         run: ./gradlew $GRADLE_RETRY testDebugUnitTest --stacktrace
@@ -799,6 +838,101 @@ jobs:
 
       - name: Assemble (debug + release AAR)
         run: ./gradlew $GRADLE_RETRY assembleDebug assembleRelease --stacktrace
+
+  android-live:
+    name: Android SDK live
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: idenplane_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: idenplane_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://idenplane_test:test_password@localhost:5432/idenplane_test
+      ADMIN_API_KEY: dev-admin-key
+      NODE_ENV: test
+      PORT: '3000'
+      IDENPLANE_URL: http://localhost:3000
+      ADMIN_API_KEY_RL_PER_MINUTE: '300'
+      ADMIN_MFA_REQUIRED: 'false'
+      GRADLE_RETRY: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=2000
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Build backend
+        run: npm run build
+
+      - name: Start backend
+        run: |
+          node dist/main.js > backend.log 2>&1 &
+          echo "Waiting for backend on :3000/health..."
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:3000/health > /dev/null; then
+              echo "Backend is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend did not become healthy in time."
+          cat backend.log
+          exit 1
+
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          min-wrapper-count: 2
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Android live tests
+        working-directory: packages/idenplane-android
+        env:
+          IDENPLANE_LIVE_URL: http://localhost:3000
+          IDENPLANE_LIVE_ADMIN_KEY: dev-admin-key
+          IDENPLANE_LIVE_REQUIRED: "1"
+        run: ./gradlew $GRADLE_RETRY testDebugUnitTest --tests 'com.idenplane.sdk.live.*' --stacktrace
+
+      - name: Check Robolectric downloaded nothing
+        working-directory: packages/idenplane-android
+        run: |
+          ls -l build/robolectric-android-all
+          if [ -d ~/.m2/repository/org/robolectric ]; then
+            find ~/.m2/repository/org/robolectric -type f
+            exit 1
+          fi
+
+      - name: Upload backend log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-live
+          path: backend.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   android-quickstart:
     # examples/android-quickstart depends on packages/idenplane-android via a composite build
@@ -823,7 +957,7 @@ jobs:
       # android-quickstart example's) against Gradle's published checksums
       # before ./gradlew runs one. Those jars are the binaries Scorecard's
       # Binary-Artifacts check lists; this is what makes them trustworthy.
-      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           min-wrapper-count: 2
 
@@ -838,7 +972,7 @@ jobs:
       # runs: a run then fetches little or nothing from Maven Central, whose
       # occasional refusals (HTTP 429/5xx) failed this job with no code change.
       # Saved from dev and read by pull requests.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Assemble (debug + release APK)
         run: ./gradlew $GRADLE_RETRY :app:assembleDebug :app:assembleRelease --stacktrace
@@ -867,6 +1001,89 @@ jobs:
       # rather than whatever Maven the runner image happens to ship.
       - name: Verify (build, test, coverage gate)
         run: ./mvnw -B verify
+
+  framework-sign-in:
+    # The angular-aot and examples-build jobs only build framework code.
+    # This job signs in through a real browser with each framework package
+    # against a real server: hosted login, callback, protected API call,
+    # reload and sign-out (IDENP-74). Each framework owns
+    # e2e-frameworks/<fw>/ci.sh, which builds the packages and the app,
+    # serves it and runs its Playwright spec.
+    name: Framework sign-in — ${{ matrix.fw }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        fw:
+          - angular
+          - vue
+          - nextjs
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: idenplane_test
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: idenplane_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://idenplane_test:test_password@localhost:5432/idenplane_test
+      ADMIN_API_KEY: dev-admin-key
+      NODE_ENV: test
+      PORT: '3000'
+      IDENPLANE_URL: http://localhost:3000
+      IDENPLANE_ADMIN_TOKEN: dev-admin-key
+      ADMIN_MFA_REQUIRED: 'false'
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Build backend
+        run: npm run build
+
+      - name: Start backend
+        run: |
+          node dist/main.js > backend.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:3000/health > /dev/null; then
+              echo "Backend is up."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend did not become healthy in time."
+          cat backend.log
+          exit 1
+
+      - name: Sign in with ${{ matrix.fw }}
+        run: bash e2e-frameworks/${{ matrix.fw }}/ci.sh
+
+      - name: Upload the Playwright report and backend log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framework-sign-in-${{ matrix.fw }}
+          path: |
+            backend.log
+            e2e-frameworks/${{ matrix.fw }}/playwright-report/
+            e2e-frameworks/${{ matrix.fw }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   examples-build:
     # Nothing ever built these — examples/nextjs-quickstart was silently

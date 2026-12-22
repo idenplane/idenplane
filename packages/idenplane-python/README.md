@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.6.1-blue" alt="v0.6.1" />
+  <img src="https://img.shields.io/badge/version-0.7.0-blue" alt="v0.7.0" />
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />
@@ -32,7 +32,7 @@ python -m pip install idenplane
 
 Requires Python 3.10 or newer. The runtime dependencies are `requests`, `PyJWT[crypto]` and `typing-extensions`. The FastAPI and Flask integrations are extras: `pip install "idenplane[fastapi]"` or `"idenplane[flask]"`.
 
-The admin examples need `idenplane` 0.6.1 or later. 0.6.0 added `admin_api_key` and the server’s current pagination and password reset formats (`users.list` sends `first`/`max`), but on Python 3.11 and later it fails at import without `typing-extensions`, which 0.6.1 declares.
+The admin examples need `idenplane` 0.6.1 or later. 0.6.0 added `admin_api_key` and the server’s current pagination and password reset formats (`users.list` sends `first`/`max`), but on Python 3.11 and later it fails at import without `typing-extensions`, which 0.6.1 declares. Custom attributes need 0.7.0 or later: earlier versions sent them inline, which the server rejects.
 
 ---
 

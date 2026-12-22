@@ -403,7 +403,8 @@ describe('Dynamic client registration (e2e)', () => {
         const realm = await ctx.prisma.realm.findUniqueOrThrow({
           where: { name: REALM },
         });
-        // Events are written in the background.
+        // Login and admin events are both written in the background, so
+        // wait for every expected row of each before asserting.
         const types = async () =>
           (
             await ctx.prisma.loginEvent.findMany({
@@ -411,11 +412,19 @@ describe('Dynamic client registration (e2e)', () => {
               select: { type: true, clientId: true },
             })
           ).map((e) => e.type);
-        for (let i = 0; i < 20; i++) {
+        const findAdminEvents = () =>
+          ctx.prisma.adminEvent.findMany({
+            where: { realmId: realm.id, resourcePath: { contains: clientId } },
+          });
+        for (let i = 0; i < 50; i++) {
           const seen = await types();
+          const ops = (await findAdminEvents()).map((e) => e.operationType);
           if (
+            seen.includes('CLIENT_REGISTER') &&
             seen.includes('CLIENT_DELETE') &&
-            seen.includes('CLIENT_REGISTER_ERROR')
+            seen.includes('CLIENT_REGISTER_ERROR') &&
+            ops.includes('CREATE') &&
+            ops.includes('DELETE')
           ) {
             break;
           }
@@ -428,9 +437,7 @@ describe('Dynamic client registration (e2e)', () => {
             'CLIENT_REGISTER_ERROR',
           ]),
         );
-        const adminEvents = await ctx.prisma.adminEvent.findMany({
-          where: { realmId: realm.id, resourcePath: { contains: clientId } },
-        });
+        const adminEvents = await findAdminEvents();
         expect(adminEvents.map((e) => e.operationType)).toEqual(
           expect.arrayContaining(['CREATE', 'DELETE']),
         );

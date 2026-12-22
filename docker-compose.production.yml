@@ -59,7 +59,7 @@ services:
     restart: unless-stopped
 
   app:
-    image: islamawad/idenplane:latest
+    image: idenplane/idenplane:latest
     environment:
       DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/idenplane
       PORT: "3000"
@@ -102,7 +102,7 @@ services:
 
   mcp:
     profiles: ["mcp"]
-    image: islamawad/idenplane:latest
+    image: idenplane/idenplane:latest
     command: mcp
     environment:
       IDENPLANE_MCP_TRANSPORT: http

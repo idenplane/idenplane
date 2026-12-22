@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/mocks/server';
 import { render } from '../../test/utils';
+import CustomAttributesPage from '../custom-attributes/CustomAttributesPage';
 import GroupDetailPage from '../groups/GroupDetailPage';
 import IdpDetailPage from '../identity-providers/IdpDetailPage';
 import RegistrationFieldsPage from '../registration/RegistrationFieldsPage';
+import ScimConfigPage from '../scim/ScimConfigPage';
 import ServiceAccountDetailPage from '../service-accounts/ServiceAccountDetailPage';
 import WebhookDetailPage from '../webhooks/WebhookDetailPage';
 
@@ -23,6 +25,29 @@ function recordPut(path: string, resource: unknown) {
 }
 
 describe('Admin settings request bodies', () => {
+  it.each(['text', 'number'])('edits a %s attribute with null options and omits unsupported limits', async (type) => {
+    const path = `${ADMIN}/custom-attributes`;
+    const fields = {
+      name: 'department', displayName: 'Department', type,
+      required: false, showOnRegistration: false, showOnProfile: true,
+    };
+    const attribute = { id: 'attr-1', ...fields, options: null };
+    server.use(http.get(path, () => HttpResponse.json([attribute])));
+    const sent = recordPut(`${path}/${attribute.id}`, attribute);
+    const user = userEvent.setup();
+    render(<CustomAttributesPage />, {
+      initialUrl: `/console/realms/${REALM}/custom-attributes`,
+      routePattern: '/console/realms/:name/custom-attributes',
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Display Name')).toHaveValue('Department');
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Show on Registration' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent.body).toEqual({ ...fields, showOnRegistration: true, options: [] }));
+  });
+
   it('leaves the registration field name out of the update', async () => {
     const path = `/realms/${REALM}/registration/admin/fields`;
     const field = {
@@ -157,5 +182,36 @@ describe('Admin settings request bodies', () => {
     await user.clear(await screen.findByDisplayValue('Old description'));
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => expect(sent.body).toMatchObject({ description: null }));
+  });
+});
+
+describe('SCIM token responses', () => {
+  it('shows the one-time token from creation and lists only the saved metadata', async () => {
+    const path = `${ADMIN}/scim`;
+    const saved = { id: 'token-1', name: 'Directory import', enabled: true, revoked: false };
+    let created = false;
+    server.use(
+      http.get(`${path}/status`, () => HttpResponse.json({ activeTokens: created ? 1 : 0 })),
+      http.get(`${path}/attribute-mappings`, () => HttpResponse.json([])),
+      http.get(`${path}/tokens`, () => HttpResponse.json(created ? [saved] : [])),
+      http.post(`${path}/tokens`, () => {
+        created = true;
+        return HttpResponse.json({ ...saved, token: 'one-time-value' }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ScimConfigPage />, {
+      initialUrl: `/console/realms/${REALM}/scim`,
+      routePattern: '/console/realms/:name/scim',
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Create Token' }));
+    await user.type(screen.getByLabelText('Name'), saved.name);
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('one-time-value')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('one-time-value')).not.toBeInTheDocument();
+    expect(await screen.findByText(saved.name)).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'Prefix' })).not.toBeInTheDocument();
   });
 });

@@ -72,7 +72,13 @@ export default async function setup(config: FullConfig) {
       expect(confidential.clientSecret, 'The console issues a secret for the confidential application').toBeTruthy();
       realms[theme] = { name, confidential, publicClient, mfaClient };
     }
-    process.env.WALKTHROUGH_SETUP = JSON.stringify({ origin: listener.origin, realms, adminTotp, adminCode } satisfies Install);
+    // Reuse the enrolled session in fresh browser contexts without replaying
+    // a one-time code or writing browser state to the test artifacts.
+    const adminCookie = (await context.cookies()).find(({ name }) => name === 'admin_rt');
+    if (!adminCookie) throw new Error('The console did not issue an admin session cookie');
+    process.env.WALKTHROUGH_SETUP = JSON.stringify({
+      origin: listener.origin, realms, adminTotp, adminCode, adminCookie,
+    } satisfies Install);
     await context.tracing.stop();
   } catch (error) {
     await mkdir('test-results/setup', { recursive: true });

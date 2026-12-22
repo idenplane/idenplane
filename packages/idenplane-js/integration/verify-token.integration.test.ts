@@ -16,35 +16,10 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { verifyToken } from '../src/server.js';
+import { adminFetch, IDENPLANE_URL, skipReason } from './live-server.js';
 
-const IDENPLANE_URL = process.env['IDENPLANE_URL'] ?? 'http://localhost:3000';
-const IDENPLANE_ADMIN_TOKEN = process.env['IDENPLANE_ADMIN_TOKEN'] ?? 'dev-admin-key';
 const TEST_REALM = `sdk-it-${Date.now()}`;
 const TEST_CLIENT_ID = 'sdk-it-client';
-
-async function skipReason(): Promise<string | false> {
-  try {
-    const res = await fetch(`${IDENPLANE_URL}/health`, { signal: AbortSignal.timeout(3000) });
-    return res.ok ? false : `Idenplane at ${IDENPLANE_URL} answered /health with ${res.status}`;
-  } catch {
-    return `no Idenplane instance reachable at ${IDENPLANE_URL} — start one and set IDENPLANE_URL/IDENPLANE_ADMIN_TOKEN`;
-  }
-}
-
-async function adminFetch(path: string, init: RequestInit = {}) {
-  const res = await fetch(`${IDENPLANE_URL}${path}`, {
-    ...init,
-    headers: {
-      'content-type': 'application/json',
-      'x-admin-api-key': IDENPLANE_ADMIN_TOKEN,
-      ...init.headers,
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`${init.method ?? 'GET'} ${path} -> ${res.status}: ${await res.text()}`);
-  }
-  return res.json();
-}
 
 describe.skipIf(await skipReason())('verifyToken against a live server', () => {
   let clientSecret: string;
@@ -68,10 +43,7 @@ describe.skipIf(await skipReason())('verifyToken against a live server', () => {
   });
 
   afterAll(async () => {
-    await fetch(`${IDENPLANE_URL}/admin/realms/${TEST_REALM}`, {
-      method: 'DELETE',
-      headers: { 'x-admin-api-key': IDENPLANE_ADMIN_TOKEN },
-    }).catch(() => undefined);
+    await adminFetch(`/admin/realms/${TEST_REALM}`, { method: 'DELETE' }).catch(() => undefined);
   });
 
   it('validates a real access token issued by the server', async () => {

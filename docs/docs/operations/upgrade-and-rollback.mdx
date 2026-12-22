@@ -59,7 +59,7 @@ A tag can move; a digest cannot. Resolve the release's tag to its digest once, c
 
 ```bash
 V=0.27.0
-DIGEST=$(docker buildx imagetools inspect "islamawad/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest)
+DIGEST=$(docker buildx imagetools inspect "idenplane/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest)
 echo "$DIGEST"
 ```
 
@@ -71,12 +71,12 @@ Write down the digest of the image you are leaving too: it is your way back.
 
 ### Docker Compose
 
-Set the image with its digest on the `app` service (in `docker-compose.production.yml` it is `islamawad/idenplane:latest`):
+Set the image with its digest on the `app` service (in `docker-compose.production.yml` it is `idenplane/idenplane:latest`):
 
 ```yaml
 services:
   app:
-    image: islamawad/idenplane:0.27.0@sha256:<digest>
+    image: idenplane/idenplane:0.27.0@sha256:<digest>
 ```
 
 ```bash
@@ -125,13 +125,13 @@ When the database needs different TLS settings for the migration than for the se
 BASE=https://auth.example.com
 REALM=master
 
-curl -fsS "$BASE/health/ready"                                     # database, memory and Redis: "status":"ok"
+curl -fsS "$BASE/health/ready"                                     # database and memory: "status":"ok"
 curl -fsS "$BASE/realms/$REALM/.well-known/openid-configuration" | jq -r .issuer
 curl -fsS "$BASE/realms/$REALM/protocol/openid-connect/certs" | jq -r '.keys[].kid'
 curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$BASE/admin/system/version"
 ```
 
-- `/health/ready` answers `200` only when the database (and Redis, if configured) answers.
+- `/health/ready` answers `200` when the database answers and the heap is below its limit. A configured Redis that is down does not fail it: the server keeps serving from PostgreSQL and its local fallbacks, and `details.redis` reports `degraded: true`. Check that field too if you run Redis.
 - The discovery document's `issuer` is unchanged, and the JWKS lists the same `kid`s as before the upgrade: tokens issued before it still verify.
 - `/admin/system/version` reports the new `version`, the last migration as `schemaVersion`, and `"databaseUpToDate": true` with no `pendingMigrations`.
 
@@ -172,7 +172,7 @@ Finally, sign in to the admin console and to one application.
 3. **Start the previous image, by its digest**, with the same environment and keys:
 
    ```bash
-   # Docker Compose: set image: islamawad/idenplane:0.26.0@sha256:<previous digest>, then
+   # Docker Compose: set image: idenplane/idenplane:0.26.0@sha256:<previous digest>, then
    docker compose up -d app
 
    # Helm: from a checkout of the previous tag

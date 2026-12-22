@@ -15,6 +15,7 @@ import {
 import { getRolesFromToken, isTokenExpired, parseJwt } from './token.js';
 import { createStorage, type TokenStorage } from './storage.js';
 import {
+  assertIdTokenNonce,
   saveLoginTransaction,
   readLoginTransaction,
   clearLoginTransaction,
@@ -294,7 +295,7 @@ export class IdenplaneClient {
 
   /**
    * Redirect the user to the Idenplane login page.
-   * Generates PKCE challenge and state parameter automatically.
+   * Generates a PKCE challenge, state (unless supplied), and a fresh OIDC nonce.
    *
    * Optional authorization parameters (`uiLocales`, `loginHint`, `prompt`,
    * `acrValues`, `idpHint`, `extraParams`) are added to the request, e.g.
@@ -311,9 +312,10 @@ export class IdenplaneClient {
     const verifier = generateCodeVerifier();
     const challenge = await generateCodeChallenge(verifier);
     const state = options?.state ?? generateState();
+    const nonce = generateState();
     const scopes = options?.scope ?? this.config.scopes;
 
-    saveLoginTransaction(this.config, this.storage, state, verifier);
+    saveLoginTransaction(this.config, this.storage, state, verifier, nonce);
 
     const params = new URLSearchParams({
       response_type: 'code',
@@ -321,6 +323,7 @@ export class IdenplaneClient {
       redirect_uri: this.config.redirectUri,
       scope: scopes.join(' '),
       state,
+      nonce,
       code_challenge: challenge,
       code_challenge_method: 'S256',
     });
@@ -403,6 +406,7 @@ export class IdenplaneClient {
    * Handle the callback after login redirect. Exchanges the authorization
    * code for tokens. Call this on your redirect URI page.
    * Returns true if tokens were obtained successfully.
+   * Rejects if a returned ID token has a missing or mismatched nonce.
    */
   async handleCallback(url?: string): Promise<boolean> {
     // Deduplicate concurrent calls (e.g. React StrictMode double-mount)
@@ -424,6 +428,13 @@ export class IdenplaneClient {
     const error = params.get('error');
 
     if (error) {
+      try {
+        if (state && readLoginTransaction(this.config, this.storage)?.state === state) {
+          clearLoginTransaction(this.config, this.storage);
+        }
+      } catch {
+        // Blocked browser storage must not prevent reporting the OAuth error.
+      }
       const description = params.get('error_description') ?? error;
       this.events.emit('error', new Error(description));
       return false;
@@ -435,8 +446,7 @@ export class IdenplaneClient {
 
     // Verify state — fail-closed: reject if stored state is missing or mismatched
     const transaction = readLoginTransaction(this.config, this.storage);
-    const storedState = transaction?.state;
-    if (!storedState || state !== storedState) {
+    if (!transaction?.state || state !== transaction.state) {
       this.events.emit(
         'error',
         new Error('State mismatch — possible CSRF attack'),
@@ -444,7 +454,7 @@ export class IdenplaneClient {
       return false;
     }
 
-    const verifier = transaction?.verifier;
+    const verifier = transaction.verifier;
     if (!verifier) {
       this.events.emit('error', new Error('Missing PKCE verifier'));
       return false;
@@ -474,11 +484,16 @@ export class IdenplaneClient {
     }
 
     const tokens: TokenResponse = await response.json();
+    // The code has been spent even if the ID token fails validation.
+    clearLoginTransaction(this.config, this.storage);
+    try {
+      assertIdTokenNonce(tokens.id_token, transaction.nonce);
+    } catch (error) {
+      if (error instanceof Error) this.events.emit('error', error);
+      throw error;
+    }
     this.storeTokens(tokens);
     this.tokenRefresher.scheduleRefresh();
-
-    // Clean up PKCE state
-    clearLoginTransaction(this.config, this.storage);
 
     // Clean authorization code from URL
     if (typeof window !== 'undefined') {
@@ -681,7 +696,8 @@ export class IdenplaneClient {
   // ── Token Refresh ───────────────────────────────────────────────
 
   /**
-   * Manually refresh the access token using the refresh token.
+   * Manually refresh using the configured strategy. Silent iframe refresh
+   * rejects if a returned ID token has a missing or mismatched nonce.
    * This is called automatically when autoRefresh is enabled.
    */
   refreshTokens(): Promise<TokenResponse> {

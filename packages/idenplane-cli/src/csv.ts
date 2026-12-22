@@ -25,6 +25,20 @@ export function parseCsv(raw: string): Record<string, string>[] {
   return rows;
 }
 
+/** Convert a boolean column only when the importer requests it. */
+export function parseCsvBoolean(field: string, value: string): boolean | undefined {
+  switch (value.trim().toLowerCase()) {
+    case '': return undefined;
+    case 'true':
+    case '1':
+    case 'yes': return true;
+    case 'false':
+    case '0':
+    case 'no': return false;
+    default: throw new Error(`Invalid "${field}" field. Expected true, false, 1, 0, yes, no or an empty cell.`);
+  }
+}
+
 function splitCsvLine(line: string): string[] {
   const fields: string[] = [];
   let current = '';

@@ -43,6 +43,7 @@ from idenplane.users import (
     ListUsersResult,
     UpdateUserRequest,
     User,
+    UserAttribute,
     UserService,
 )
 from idenplane.verify import (
@@ -84,6 +85,7 @@ __all__ = [
     "UpdateRoleRequest",
     "UpdateUserRequest",
     "User",
+    "UserAttribute",
     "UserService",
     "__version__",
 ]

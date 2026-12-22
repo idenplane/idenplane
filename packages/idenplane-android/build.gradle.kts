@@ -119,6 +119,8 @@ dependencies {
     // classpath — MockWebServer is the standard substitute for exercising real HTTP/JSON
     // handling in Android JVM unit tests.
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Parse the hosted login form and its escaped hidden fields in the live JVM tests.
+    testImplementation("org.jsoup:jsoup:1.21.2")
     // Plain JVM unit tests run against a stub android.jar whose methods throw
     // ("not mocked") rather than doing anything — Robolectric swaps in real
     // framework-class implementations (needed here for android.util.Base64).
@@ -164,6 +166,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(robolectricAndroidAll).withPropertyName("robolectricAndroidAll")
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricJarDir.get().asFile.absolutePath)
+    // Print each test with its result, so CI logs show the live tests ran rather than skipped.
+    testLogging { events("passed", "skipped", "failed") }
 }
 
 // Real Maven Central publishing via the Central Portal (the old OSSRH
@@ -180,7 +184,7 @@ tasks.withType<Test>().configureEach {
 // on an actual publish is triggering publish-android.yml (tag push or
 // workflow_dispatch), which nothing in this change does.
 mavenPublishing {
-    coordinates("com.idenplane", "idenplane-android", "1.2.0")
+    coordinates("com.idenplane", "idenplane-android", "1.2.1")
 
     // Explicit rather than relying on the plugin's auto-detected default for
     // com.android.library — this is the "release" component, with sources

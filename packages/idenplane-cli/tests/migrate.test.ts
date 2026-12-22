@@ -29,7 +29,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function run(args: string[], credential: 'ADMIN_API_KEY' | 'IDENPLANE_TOKEN' = 'ADMIN_API_KEY') {
+async function run(
+  args: string[],
+  credential: 'ADMIN_API_KEY' | 'IDENPLANE_TOKEN' = 'ADMIN_API_KEY',
+  report: MigrationReport = REPORT,
+) {
   const keys = ['IDENPLANE_SERVER_URL', 'ADMIN_API_KEY', 'IDENPLANE_TOKEN', 'AUTHME_TOKEN'];
   const previous = keys.map((key) => process.env[key]);
   for (const key of keys) delete process.env[key];
@@ -40,28 +44,32 @@ async function run(args: string[], credential: 'ADMIN_API_KEY' | 'IDENPLANE_TOKE
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     calls.push({ url: new URL(String(input)), init, body: JSON.parse(String(init.body)) });
-    return new Response(JSON.stringify(REPORT));
+    return new Response(JSON.stringify(report));
   };
   const program = new Command();
   program.exitOverride();
   registerMigrateCommand(program);
 
-  const out: string[] = [];
-  const originalLog = console.log;
-  console.log = (...parts: unknown[]) => {
-    out.push(parts.join(' '));
-  };
+  let out = '';
+  const originalWrite = process.stdout.write;
+  process.stdout.write = ((chunk: string) => {
+    out += chunk;
+    return true;
+  }) as typeof process.stdout.write;
+  const previousExitCode = process.exitCode;
+  process.exitCode = undefined;
   try {
     await program.parseAsync(['node', 'idenplane', ...args]);
+    return { calls, out, exitCode: process.exitCode };
   } finally {
-    console.log = originalLog;
+    process.exitCode = previousExitCode;
+    process.stdout.write = originalWrite;
     globalThis.fetch = originalFetch;
     keys.forEach((key, i) => {
       if (previous[i] === undefined) delete process.env[key];
       else process.env[key] = previous[i];
     });
   }
-  return { calls, out: out.join('\n') };
 }
 
 test('migrate authentik posts the file to /admin/migration/authentik', async () => {
@@ -92,9 +100,39 @@ test('migrate authentik --add-memberships-to-existing-users opts in', async () =
 test('migrate authentik --json prints the report as JSON', async () => {
   const file = join(dir, 'authentik-export.json');
   writeFileSync(file, '{}');
-  const { calls, out } = await run(['migrate', 'authentik', '--file', file, '--realm', 'r', '--json']);
+  const { calls, out, exitCode } = await run(['migrate', 'authentik', '--file', file, '--realm', 'r', '--json']);
   assert.equal(calls[0].body.dryRun, false);
-  assert.deepEqual(JSON.parse(out.slice(out.indexOf('{'))), REPORT);
+  assert.deepEqual(JSON.parse(out), REPORT);
+  assert.equal(exitCode, undefined, 'warnings alone should not fail a migration');
+});
+
+test('a missing target realm in an HTTP 200 report fails even with zero failed users', async () => {
+  const file = join(dir, 'auth0-export.json');
+  writeFileSync(file, '{}');
+  const report: MigrationReport = {
+    ...REPORT, source: 'auth0', dryRun: false,
+    summary: { users: { created: 0, skipped: 0, failed: 0 } },
+    errors: [{ entity: 'realm', name: 'missing', error: 'Target realm does not exist' }],
+  };
+  const { out, exitCode } = await run(
+    ['migrate', 'auth0', '--file', file, '--realm', 'missing'], 'ADMIN_API_KEY', report,
+  );
+  assert.match(out, /missing: Target realm does not exist/);
+  assert.equal(exitCode, 1);
+});
+
+test('any error entry sets exit code 1 and preserves the complete dry-run JSON report', async () => {
+  const file = join(dir, 'keycloak-export.json');
+  writeFileSync(file, '{}');
+  const report: MigrationReport = {
+    ...REPORT, source: 'keycloak',
+    errors: [{ entity: 'user', name: 'alice', error: 'Invalid user' }],
+  };
+  const { out, exitCode } = await run(
+    ['migrate', 'keycloak', '--file', file, '--dry-run', '--json'], 'ADMIN_API_KEY', report,
+  );
+  assert.deepEqual(JSON.parse(out), report);
+  assert.equal(exitCode, 1);
 });
 
 test('migrate authentik requires --realm', async () => {

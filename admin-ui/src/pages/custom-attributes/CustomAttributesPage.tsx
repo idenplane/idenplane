@@ -24,8 +24,6 @@ const TYPE_LABELS = {
 } as const satisfies Record<AttributeType, string>;
 
 const NEEDS_OPTIONS: AttributeType[] = ['select', 'multi-select'];
-const NEEDS_LENGTH: AttributeType[] = ['text'];
-const NEEDS_RANGE: AttributeType[] = ['number'];
 
 interface FormState {
   name: string;
@@ -35,10 +33,6 @@ interface FormState {
   showOnRegistration: boolean;
   showOnProfile: boolean;
   options: string;
-  minLength: string;
-  maxLength: string;
-  min: string;
-  max: string;
 }
 
 const emptyForm: FormState = {
@@ -49,10 +43,6 @@ const emptyForm: FormState = {
   showOnRegistration: false,
   showOnProfile: false,
   options: '',
-  minLength: '',
-  maxLength: '',
-  min: '',
-  max: '',
 };
 
 function attributeToForm(attr: CustomAttribute): FormState {
@@ -63,11 +53,7 @@ function attributeToForm(attr: CustomAttribute): FormState {
     required: attr.required,
     showOnRegistration: attr.showOnRegistration,
     showOnProfile: attr.showOnProfile,
-    options: attr.options.join(', '),
-    minLength: attr.minLength !== null ? String(attr.minLength) : '',
-    maxLength: attr.maxLength !== null ? String(attr.maxLength) : '',
-    min: attr.min !== null ? String(attr.min) : '',
-    max: attr.max !== null ? String(attr.max) : '',
+    options: (attr.options ?? []).join(', '),
   };
 }
 
@@ -82,22 +68,6 @@ function formToPayload(form: FormState): Partial<CustomAttribute> {
     options: NEEDS_OPTIONS.includes(form.type)
       ? form.options.split(',').map((s) => s.trim()).filter(Boolean)
       : [],
-    minLength:
-      NEEDS_LENGTH.includes(form.type) && form.minLength !== ''
-        ? Number(form.minLength)
-        : null,
-    maxLength:
-      NEEDS_LENGTH.includes(form.type) && form.maxLength !== ''
-        ? Number(form.maxLength)
-        : null,
-    min:
-      NEEDS_RANGE.includes(form.type) && form.min !== ''
-        ? Number(form.min)
-        : null,
-    max:
-      NEEDS_RANGE.includes(form.type) && form.max !== ''
-        ? Number(form.max)
-        : null,
   };
 }
 
@@ -195,66 +165,6 @@ function AttributeForm({
             placeholder={t('form.optionsPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
-        </div>
-      )}
-
-      {NEEDS_LENGTH.includes(form.type) && (
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="attr-min-length" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('form.minLength')}
-            </label>
-            <input
-              id="attr-min-length"
-              type="number"
-              min={0}
-              value={form.minLength}
-              onChange={(e) => set({ minLength: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="attr-max-length" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('form.maxLength')}
-            </label>
-            <input
-              id="attr-max-length"
-              type="number"
-              min={0}
-              value={form.maxLength}
-              onChange={(e) => set({ maxLength: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-        </div>
-      )}
-
-      {NEEDS_RANGE.includes(form.type) && (
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="attr-min" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('form.min')}
-            </label>
-            <input
-              id="attr-min"
-              type="number"
-              value={form.min}
-              onChange={(e) => set({ min: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="attr-max" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('form.max')}
-            </label>
-            <input
-              id="attr-max"
-              type="number"
-              value={form.max}
-              onChange={(e) => set({ max: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
         </div>
       )}
 

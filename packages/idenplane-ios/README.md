@@ -115,6 +115,10 @@ Button("Sign in") {
 
 `login()` opens an `ASWebAuthenticationSession` (Safari-based in-app browser) that navigates to the Idenplane authorization endpoint. When the user completes authentication, the browser redirects back to your app, and the SDK automatically exchanges the authorization code for tokens.
 
+If your app manages the browser, open the URL returned by `try await authMe.authorizationURL()`. Pass the callback URL to `try await authMe.handleRedirectURL(callbackURL)`.
+
+Both flows save the state, PKCE verifier and a fresh OIDC nonce in the Keychain. If the code exchange returns an ID token, the SDK checks that its nonce matches the request before saving any tokens. Starting another login for the same realm and client replaces the pending one.
+
 ### Open the login page in the app's language
 
 `login(options:)` takes optional authorization request parameters (Idenplane 0.21.0+ tags):
@@ -284,7 +288,7 @@ do {
 | `serverError` | Non-2xx response from Idenplane server |
 | `biometricAuthFailed` | Face ID / Touch ID / passcode authentication failed |
 | `discoveryFailed` | Could not fetch the OIDC discovery document |
-| `callbackError` | Error received in the authorization callback URL |
+| `callbackError` | Authorization callback error, including a missing or mismatched ID token nonce |
 
 ## Thread safety
 
@@ -346,6 +350,10 @@ struct ContentView: View {
     }
 }
 ```
+
+## Live tests
+
+On macOS, run `swift test --filter LiveServerTests` from the repository root with `IDENPLANE_LIVE_URL` set to the test server's base URL and `IDENPLANE_LIVE_ADMIN_KEY` set to its admin API key. Without both variables, the tests skip. Each test creates and deletes its own realm and uses the macOS Keychain.
 
 ## License
 

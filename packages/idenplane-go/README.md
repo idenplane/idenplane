@@ -279,6 +279,12 @@ The SDK sends pagination as `first` and `max`. The server ignores the `temporary
 
 `Create` follows the admin API's `201` + `Location` header response with a `GET` to populate the full record, unless the `POST` body already carried one.
 
+### Custom user attributes
+
+Define each attribute in the realm first. For example, once the realm defines `team`, call `client.Users.SetAttributes(ctx, user.ID, map[string]string{"team": "Support"})` after creating the user. Omitted attributes keep their values.
+
+Both `SetAttributes` and `client.Users.GetAttributes(ctx, user.ID)` return `([]idenplane.UserAttribute, error)`. Each record includes the definition ID, name, display name, type and string value.
+
 ---
 
 ## Role CRUD
