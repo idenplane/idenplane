@@ -1,4 +1,4 @@
-import { decodeProtectedHeader } from 'jose';
+import { decodeProtectedHeader, type JWTPayload } from 'jose';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { loadUserGrants } from '../auth/user-grants.js';
 import {
@@ -31,8 +31,12 @@ import {
   BackchannelLogoutService,
   LOGOUT_TOKEN_TYPE,
 } from './backchannel-logout.service.js';
-import { EventsService } from '../events/events.service.js';
+import {
+  EventsService,
+  type RecordLoginEventParams,
+} from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { redactUrl } from '../common/logging/redact-url.js';
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import {
   assertCertificateBinding,
@@ -67,6 +71,11 @@ import { DpopTokenError } from '../dpop/dpop-binding.js';
 export interface ResourceTokenPresentation extends DpopRequest {
   scheme: 'Bearer' | 'DPoP';
 }
+
+type LogoutContext = Pick<
+  RecordLoginEventParams,
+  'clientId' | 'userId' | 'ipAddress'
+>;
 
 @Injectable()
 export class TokensService {
@@ -460,7 +469,12 @@ export class TokensService {
     }
   }
 
-  async logout(realm: Realm, ip?: string, refreshToken?: string) {
+  async logout(
+    realm: Realm,
+    ip?: string,
+    refreshToken?: string,
+    requestedClientId?: string,
+  ) {
     if (!refreshToken) {
       // No refresh token provided — nothing to revoke, return gracefully
       return;
@@ -476,12 +490,14 @@ export class TokensService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    await this.endSession(
-      realm,
-      storedToken.sessionId,
-      storedToken.session.userId,
-      ip,
-    );
+    await this.endSession(realm, storedToken.sessionId, {
+      userId: storedToken.session.userId,
+      ipAddress: ip,
+      clientId:
+        storedToken.clientId ??
+        storedToken.session.clientId ??
+        logoutField(requestedClientId),
+    });
   }
 
   private async verifyLogoutHint(realm: Realm, token: string) {
@@ -502,43 +518,55 @@ export class TokensService {
     if (payload['typ'] === 'ID') return payload;
   }
 
-  async logoutByIdToken(realm: Realm, ip?: string, idTokenHint?: string) {
-    if (!idTokenHint) {
-      // No id_token_hint — best-effort logout, nothing to revoke
-      return;
+  async logoutByIdToken(
+    realm: Realm,
+    ip?: string,
+    idTokenHint?: string,
+    options: { clientId?: string; rejectedRedirectUri?: string } = {},
+  ) {
+    let payload: JWTPayload | undefined;
+    if (idTokenHint) {
+      // cert-binding: exempt: the ID token identifies a session to end
+      const hint = this.verifyLogoutHint(realm, idTokenHint);
+      payload = await hint.catch(() => undefined);
+      if (!payload) {
+        this.logger.warn('logoutByIdToken failed: invalid ID token hint');
+      }
+    }
+
+    const sid = payload?.['sid'] as string | undefined;
+    const aud = payload?.aud;
+    const context = {
+      userId: payload?.sub,
+      ipAddress: ip,
+      clientId:
+        logoutField(options.clientId) ||
+        logoutField(Array.isArray(aud) ? aud[0] : aud) ||
+        logoutField(payload?.['azp']),
+    };
+
+    // A redirect can be refused even when there is no session to end.
+    if (options.rejectedRedirectUri) {
+      const uri = rejectedLogoutUri(options.rejectedRedirectUri);
+      this.logger.warn(
+        `Rejected post_logout_redirect_uri=${JSON.stringify(uri)} for client_id=${JSON.stringify(context.clientId ?? 'unknown')} in realm ${realm.name}`,
+      );
+      await this.eventsService
+        .recordLoginEvent({
+          realmId: realm.id,
+          type: LoginEventType.LOGOUT_ERROR,
+          ...context,
+          sessionId: sid,
+          error: 'invalid_post_logout_redirect_uri',
+          details: { post_logout_redirect_uri: uri },
+        })
+        .catch(() => this.logger.warn('Failed to record LOGOUT_ERROR'));
     }
 
     try {
-      // cert-binding: exempt: the ID token identifies a session to end
-      const payload = await this.verifyLogoutHint(realm, idTokenHint);
-      if (!payload) {
-        this.logger.warn('logoutByIdToken failed: invalid ID token hint');
-        return;
-      }
-      const sid = (payload as Record<string, unknown>)['sid'] as
-        string | undefined;
-      const sub = (payload as Record<string, unknown>)['sub'] as
-        string | undefined;
-
-      if (sid) {
-        await this.endSession(realm, sid, sub, ip);
-      } else if (sub) {
-        // A token naming only the user ends the user's sessions, but not
-        // their offline sessions (Back-Channel Logout 1.0 §2.7): the RP did
-        // not name those, and they exist to outlive a sign-out.
-        const sessions = await this.prisma.session.findMany({
-          where: onlineSessionsOf(realm, sub),
-          select: { id: true },
-        });
-        await Promise.all(
-          sessions.map((session) =>
-            this.endSession(realm, session.id, sub, ip),
-          ),
-        );
-      }
+      await this.endTokenSessions(realm, sid, context);
     } catch (err) {
-      // Invalid id_token — best-effort logout, don't throw
-      // Log for debugging purposes
+      // Session teardown is best-effort.
       this.logger.warn(
         `logoutByIdToken failed: ${(err as Error)?.message ?? 'Unknown error'}`,
       );
@@ -620,11 +648,30 @@ export class TokensService {
     }
   }
 
+  /** A hint or back-channel token can identify a session or just a user. */
+  private async endTokenSessions(
+    realm: Realm,
+    sid: string | undefined,
+    context: LogoutContext,
+  ) {
+    if (sid) return this.endSession(realm, sid, context);
+    if (!context.userId) return;
+
+    // A token naming only the user leaves offline sessions in place
+    // (Back-Channel Logout 1.0 §2.7).
+    const sessions = await this.prisma.session.findMany({
+      where: onlineSessionsOf(realm, context.userId),
+      select: { id: true },
+    });
+    await Promise.all(
+      sessions.map((session) => this.endSession(realm, session.id, context)),
+    );
+  }
+
   private async endSession(
     realm: Realm,
     sessionId: string,
-    userId?: string | null,
-    ip?: string,
+    context: LogoutContext,
   ) {
     // The clients to tell, read while the session's refresh tokens (which
     // name them) still exist.
@@ -643,9 +690,8 @@ export class TokensService {
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
       type: LoginEventType.LOGOUT,
-      userId: userId ?? undefined,
+      ...context,
       sessionId,
-      ipAddress: ip,
     });
 
     // Delete the session. It may already be deleted, by whatever ended it
@@ -975,7 +1021,7 @@ export class TokensService {
       audiences.length > 0
         ? await this.prisma.client.findFirst({
             where: { realmId: realm.id, clientId: { in: audiences } },
-            select: { id: true },
+            select: { clientId: true },
           })
         : null;
     if (!audienceClient) {
@@ -1013,21 +1059,32 @@ export class TokensService {
       throw new BadRequestException('Invalid logout token: missing sub or sid');
     }
 
-    if (sid) {
-      await this.endSession(realm, sid, sub, undefined);
-    } else if (sub) {
-      // As in logoutByIdToken: the user's sessions, not their offline ones.
-      const sessions = await this.prisma.session.findMany({
-        where: onlineSessionsOf(realm, sub),
-        select: { id: true },
-      });
-      await Promise.all(
-        sessions.map((session) =>
-          this.endSession(realm, session.id, sub, undefined),
-        ),
-      );
-    }
+    await this.endTokenSessions(realm, sid, {
+      userId: sub,
+      clientId: audienceClient.clientId,
+    });
   }
+}
+
+// Include line separators and lone surrogates left by the length limit.
+const LOGOUT_CONTROLS = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu;
+
+/** Only for diagnostics. Validation always compares the original values. */
+function logoutField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  return value.slice(0, 512).replace(LOGOUT_CONTROLS, '');
+}
+
+function rejectedLogoutUri(value: unknown): string {
+  if (typeof value !== 'string') return '[invalid]';
+  // redactUrl handles secret query parameters and invitation paths. A
+  // rejected URI can also contain credentials or a fragment.
+  const uri = value
+    .replace(LOGOUT_CONTROLS, '')
+    .trimStart()
+    .replace(/^([a-z][a-z\d+.-]*:)?\/\/[^/?#]*@/i, '$1//[REDACTED]@')
+    .replace(/#.*/s, '#[REDACTED]');
+  return logoutField(redactUrl(uri)) || '[invalid]';
 }
 
 /**

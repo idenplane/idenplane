@@ -9,7 +9,8 @@ export function warnIfInsecureBaseUrl(
   const url = URL.parse(baseUrl);
   if (
     url?.protocol === 'http:' &&
-    !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+    !url.hostname.endsWith('.localhost')
   ) {
     logger.warn(
       '[SECURITY] BASE_URL uses plain HTTP. Browsers will not keep sign-in cookies. ' +

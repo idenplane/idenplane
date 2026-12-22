@@ -117,11 +117,11 @@ Each entry below is sourced from an actual commit, PR description, or the projec
 
 **Status**: Accepted
 
-**Context**: The identity-provider space is dominated by JVM-based incumbents (Keycloak) that are powerful but heavy to self-host and unfamiliar to a large share of potential contributors.
+**Context**: Identity providers such as Keycloak use the JVM, which can be unfamiliar to potential contributors.
 
 **Decision**: Build the server on TypeScript/NestJS rather than Java or another JVM stack.
 
-**Rationale**: The README frames this directly: "Most identity solutions are either too complex to self-host (Java, heavy runtimes) or too limited for production (simple JWT libraries)… Modern stack — TypeScript, NestJS, React, PostgreSQL. No Java, no XML." A TypeScript/NestJS stack is also easier for contributors to pick up than a Java or Go one, which matters because the project has a single maintainer.
+**Rationale**: A TypeScript/NestJS stack is easier for contributors to pick up, which matters because the project has a single maintainer.
 
 **References**: README.md § Why Idenplane and § Comparison.
 

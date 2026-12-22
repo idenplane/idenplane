@@ -78,6 +78,8 @@ NODE_ENV=production
 BASE_URL=https://auth.example.com
 ```
 
+Startup warns when `BASE_URL` uses plain HTTP except on `localhost`, hostnames ending in `.localhost` (such as `idp.localhost`), `127.0.0.1` and `[::1]`. Use HTTPS in production.
+
 An access-log line for every request costs throughput on the busiest endpoints (token, introspection, discovery), so by default only failed requests are logged. Set `LOG_ACCESS=all` to log every request, for example while investigating traffic. Application logs (sign-in failures, admin changes, errors) are written whatever `LOG_ACCESS` says.
 
 ---
@@ -234,7 +236,7 @@ By default an Idenplane container runs one Node.js process, which uses about one
 
 "Usable" means the CPUs the container may actually use: its cpuset (`--cpuset-cpus`) and its CPU quota (`--cpus`, or a Kubernetes `resources.limits.cpu`), whichever is smaller. A pod limited to 2 CPUs on a 64-core node runs 2 workers, not 64.
 
-Each worker is a full process: it needs roughly another 150–200 MiB of memory. Per-container budgets are split between the workers rather than given to each:
+Allow memory for each worker process. The following budgets apply to the whole container.
 
 - **Argon2 concurrency:** one hash at a time per usable CPU, across all workers.
 - **Database pool:** about `2 × CPUs + 1` connections in total, but at least 5 per worker.

@@ -736,6 +736,8 @@ https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
 
 `post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token. The endpoint returns `state` to the registered redirect URI when supplied.
 
+If the browser lands back on the sign-in page with `msgLogoutReturnFailed`, [check the warning and the realm's logout events](../api/oauth.md#troubleshooting-a-refused-logout-redirect).
+
 - **With a verified `id_token_hint`**, Idenplane ends the OAuth session named by the hint and invalidates the browser's SSO session when the browser sends its `IDENPLANE_SESSION` cookie. The session's refresh tokens are revoked, and Idenplane endpoints that check the session refuse its access tokens. APIs that verify a JWT locally can still accept it until expiry. An expired ID token works as a hint while its signing key is still published. This includes ID tokens issued with a double slash before `realms` by older installations whose `BASE_URL` ended in a slash. Send the ID token hint when signing out should revoke the application's token session.
 - **With only `client_id`**, Idenplane clears the browser's `IDENPLANE_SESSION` cookie and invalidates the browser session if the cookie was sent. The application's OAuth session and tokens remain valid. This sends no OIDC back-channel logout.
 - **With `refresh_token` in a POST**, Idenplane ends the OAuth session identified by that token and returns 204.

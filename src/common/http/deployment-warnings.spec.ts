@@ -5,9 +5,13 @@ import {
 } from './deployment-warnings.js';
 
 describe('deployment warnings', () => {
-  it('warns when browsers cannot keep sign-in cookies over plain HTTP', () => {
+  it.each([
+    'http://auth.example.com:3000',
+    'http://notlocalhost:3000',
+    'http://idp.localhost.example.com',
+  ])('warns about plain HTTP outside loopback (%s)', (url) => {
     const warn = jest.fn();
-    warnIfInsecureBaseUrl('http://auth.example.com:3000', { warn });
+    warnIfInsecureBaseUrl(url, { warn });
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('TLS is required for sign-in'),
       'Startup',
@@ -19,6 +23,8 @@ describe('deployment warnings', () => {
     'not a URL',
     'https://auth.example.com',
     'http://localhost:3000',
+    'http://idp.localhost:3000',
+    'http://auth.dev.LOCALHOST',
     'http://127.0.0.1:3000',
     'http://[::1]:3000',
   ])('allows a secure or loopback URL without a warning (%s)', (url) => {

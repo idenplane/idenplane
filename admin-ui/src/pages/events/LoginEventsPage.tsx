@@ -13,6 +13,7 @@ const EVENT_TYPES = [
   'LOGIN',
   'LOGIN_ERROR',
   'LOGOUT',
+  'LOGOUT_ERROR',
   'TOKEN_REFRESH',
   'TOKEN_REFRESH_ERROR',
   'CODE_TO_TOKEN',
@@ -50,6 +51,7 @@ const SUCCESS_TYPES: EventType[] = [
 
 const ERROR_TYPES: EventType[] = [
   'LOGIN_ERROR',
+  'LOGOUT_ERROR',
   'TOKEN_REFRESH_ERROR',
   'MFA_VERIFY_ERROR',
   'AUTHZ_DENIED',

@@ -484,7 +484,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'doc',
       id: 'benchmarks',
-      label: 'Benchmarks',
+      label: 'Benchmark report (2026-11-09)',
     },
     {
       type: 'doc',

@@ -28,6 +28,14 @@ describe('redactUrl', () => {
     expect(redactUrl('/x?%74oken=abc')).toBe('/x?%74oken=[REDACTED]');
   });
 
+  it('keeps the raw nested logout URI out of request logs and traces', () => {
+    expect(
+      redactUrl(
+        '/logout?client_id=app&post_logout_redirect_uri=https%3A%2F%2Fapp.test%2F',
+      ),
+    ).toBe('/logout?client_id=app&post_logout_redirect_uri=[REDACTED]');
+  });
+
   it('keeps URLs without secrets unchanged', () => {
     expect(redactUrl('/health/ready')).toBe('/health/ready');
     expect(redactUrl('/realms/r/login?lang=en&ui_locales=ar')).toBe(

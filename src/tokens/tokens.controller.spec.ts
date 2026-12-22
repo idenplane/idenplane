@@ -321,8 +321,8 @@ describe('TokensController', () => {
   });
 
   describe('logout', () => {
-    it('should call tokensService.logout with realm, ip, and refresh_token', async () => {
-      const body = { refresh_token: 'rt-123' };
+    it('passes client_id along with the refresh token for logout events', async () => {
+      const body = { refresh_token: 'rt-123', client_id: 'my-app' };
       const req = mockReq();
 
       const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
@@ -332,6 +332,7 @@ describe('TokensController', () => {
         realm,
         '127.0.0.1',
         'rt-123',
+        'my-app',
       );
     });
   });
@@ -407,6 +408,7 @@ describe('TokensController', () => {
         realm,
         '127.0.0.1',
         'id-token',
+        { clientId: 'public-app' },
       );
       expect(mockTokensService.invalidateLoginSession).toHaveBeenCalledWith(
         'sso-token-abc',
@@ -532,7 +534,7 @@ describe('TokensController', () => {
       );
     });
 
-    it('redirects invalid logout with a login message key', async () => {
+    it('passes the refused URI for auditing and redirects with a login message key', async () => {
       mockTokensService.validatePostLogoutRedirectUri.mockRejectedValue(
         new BadRequestException(
           'post_logout_redirect_uri is not valid for this client',
@@ -550,7 +552,19 @@ describe('TokensController', () => {
         res,
       );
 
+      expect(mockTokensService.logoutByIdToken).toHaveBeenCalledWith(
+        realm,
+        '127.0.0.1',
+        'id-token-hint',
+        {
+          clientId: undefined,
+          rejectedRedirectUri: 'https://evil.example.com/steal',
+        },
+      );
       // Clear the session cookie even when the redirect URI is invalid.
+      expect(mockTokensService.invalidateLoginSession).toHaveBeenCalledWith(
+        'sso-token-abc',
+      );
       expect(res.clearCookie).toHaveBeenCalledWith(
         'IDENPLANE_SESSION',
         expect.objectContaining({ path: `/realms/${realm.name}` }),
