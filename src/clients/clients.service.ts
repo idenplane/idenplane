@@ -10,6 +10,7 @@ import type { PageRequest } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { ScopeSeedService } from '../scopes/scope-seed.service.js';
+import { GROUPS_SCOPE } from '../scopes/group-membership-claim.js';
 import { CacheService } from '../cache/cache.service.js';
 import { CorsOriginService } from '../cors/cors-origin.service.js';
 import { redirectUriListProblem } from '../common/redirect-uri.utils.js';
@@ -776,7 +777,12 @@ export class ClientsService {
       .filter((s) => defaultNames.includes(s.name))
       .map((s) => s.id);
     const optionalScopeIds = allScopes
-      .filter((s) => optionalNames.includes(s.name))
+      // A realm may already have its own groups scope with different claims.
+      .filter(
+        (s) =>
+          optionalNames.includes(s.name) &&
+          (s.name !== GROUPS_SCOPE || s.builtIn),
+      )
       .map((s) => s.id);
 
     if (defaultScopeIds.length > 0) {

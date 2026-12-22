@@ -21,6 +21,8 @@ export const SECRET_QUERY_PARAM_NAMES: readonly string[] = [
   'id_token',
   'refresh_token',
   'id_token_hint',
+  // The logout warning records a bounded, redacted copy of this nested URL.
+  'post_logout_redirect_uri',
   'logout_token',
   'client_secret',
   'client_assertion',

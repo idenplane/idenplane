@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsOptional, IsUUID } from 'class-validator';
+import {
+  IsBoolean,
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsUUID,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateGroupDto {
   @ApiProperty()
@@ -16,6 +23,14 @@ export class CreateGroupDto {
   @IsOptional()
   @IsUUID()
   parentId?: string | null;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Require MFA for members of this group and its subgroups.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  requireMfa?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -116,6 +116,29 @@ export function withoutReservedClaims(
 
 /** Keycloak's audience mapper (`oidc-audience-mapper`). */
 export const AUDIENCE_MAPPER_TYPE = 'oidc-audience-mapper';
+export const REALM_ROLE_MAPPER_TYPE = 'oidc-usermodel-realm-role-mapper';
+export const ACR_AMR_MAPPER_TYPE = 'oidc-acr-amr-mapper';
+
+/** Types the admin API accepts, including the server-managed claims. */
+export const PROTOCOL_MAPPER_TYPES = [
+  'oidc-usermodel-attribute-mapper',
+  'oidc-hardcoded-claim-mapper',
+  'oidc-role-list-mapper',
+  REALM_ROLE_MAPPER_TYPE,
+  AUDIENCE_MAPPER_TYPE,
+  'oidc-full-name-mapper',
+  ORGANIZATION_MAPPER_TYPE,
+  GROUP_MEMBERSHIP_MAPPER_TYPE,
+  ACR_AMR_MAPPER_TYPE,
+] as const;
+
+export const USER_MODEL_ATTRIBUTES = [
+  'username',
+  'email',
+  'emailVerified',
+  'firstName',
+  'lastName',
+] as const;
 
 /**
  * The audiences the audience mappers among `mappers` add to the access
@@ -244,9 +267,10 @@ export class ProtocolMapperExecutor {
         this.executeHardcodedClaimMapper(config, payload);
         break;
       case 'oidc-role-list-mapper':
-        this.executeRoleListMapper(config, context, payload);
+      case REALM_ROLE_MAPPER_TYPE:
+        this.executeRoleListMapper(mapper, context, payload);
         break;
-      case 'oidc-audience-mapper':
+      case AUDIENCE_MAPPER_TYPE:
         this.executeAudienceMapper(config, payload);
         break;
       case 'oidc-full-name-mapper':
@@ -272,15 +296,9 @@ export class ProtocolMapperExecutor {
     const claimName = config['claim.name'] as string | undefined;
     if (!userAttribute || !claimName) return;
 
-    const attributeMap: Record<string, unknown> = {
-      username: context.username,
-      email: context.email,
-      emailVerified: context.emailVerified,
-      firstName: context.firstName,
-      lastName: context.lastName,
-    };
-
-    const value = attributeMap[userAttribute];
+    const field = USER_MODEL_ATTRIBUTES.find((name) => name === userAttribute);
+    if (!field) return;
+    const value = context[field];
     if (value !== undefined && value !== null) {
       payload[claimName] = value;
     }
@@ -297,14 +315,21 @@ export class ProtocolMapperExecutor {
   }
 
   private executeRoleListMapper(
-    config: Record<string, unknown>,
+    mapper: ProtocolMapper,
     context: MapperContext,
     payload: Record<string, unknown>,
   ): void {
-    const claimName = (config['claim.name'] as string) ?? 'realm_access';
-    if (claimName === 'realm_access') {
+    const config = mapper.config as Record<string, unknown>;
+    const claimName = config['claim.name'];
+    if (
+      mapper.mapperType === 'oidc-role-list-mapper' &&
+      (claimName ?? 'realm_access') === 'realm_access'
+    ) {
       payload['realm_access'] = { roles: context.realmRoles };
       payload['resource_access'] = context.resourceAccess;
+    } else if (typeof claimName === 'string' && claimName.trim()) {
+      // As for attribute and group mappers, dots are part of the key.
+      payload[claimName] = context.realmRoles;
     }
   }
 

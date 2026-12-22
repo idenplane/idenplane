@@ -1,0 +1,136 @@
+---
+id: roles-and-groups-in-tokens
+title: Roles and groups in tokens
+description: Choose which role, group and authentication claims an OpenID Connect client receives in its tokens and UserInfo response.
+---
+
+# Roles and groups in tokens
+
+For **group names**, request `scope=openid groups` on a new client. For **realm roles**, the built-in `roles` scope puts them in the access token. If your application reads only UserInfo or the ID token, enable that output on the role mapper or [add a flat role list](#add-a-flat-role-list).
+
+## Where roles appear by default
+
+Clients created through the admin API get `roles` as a default scope. In the authorization code flow, an access token for a user with the realm role `manager` and the client role `approve` on `orders` includes these claims.
+
+```json
+{
+  "realm_access": { "roles": ["manager"] },
+  "resource_access": { "orders": { "roles": ["approve"] } }
+}
+```
+
+These are effective roles, including roles inherited through groups and composite roles. The default follows Keycloak. APIs use the access token for authorization, and keeping roles there avoids sending the same permissions in every identity response. Requesting `roles` alone does not turn on additional outputs. Discovery lists supported claims, even when a client receives only some of them.
+
+Each client scope has **protocol mappers** that run when the scope is granted. The built-in `realm roles` mapper has these settings.
+
+| Config key | Built-in value | Where the mapper writes |
+|---|---|---|
+| `access.token.claim` | `"true"` | Access token |
+| `id.token.claim` | `"false"` | ID token |
+| `userinfo.token.claim` | `"false"` | UserInfo response |
+
+Switches accept booleans or the strings `"true"` and `"false"`. New mappers created through the admin API default all three to on. For stored or imported mappers, a missing access switch defaults to on, a missing ID switch to off, and a missing UserInfo switch follows the ID switch. The server also includes the standard nested roles in access tokens granted `roles`, independently of the mapper. Turning off the mapper's access switch alone will not remove those standard claims.
+
+## Change the outputs with the admin API
+
+**A shared scope affects every client that gets it.** To limit a change to one application, [create a separate client scope](../configuration/options.md#client-scopes), put the mapper there and assign it only to that client.
+
+The examples use `curl`, `jq` and an admin API key in `ADMIN_API_KEY`. Replace `acme` and `orders-web` with your realm and client ID. List scopes and inspect their mappers before changing them.
+
+```bash
+ADMIN=https://iam.example.com/api/v1/admin/realms/acme
+CLIENT=orders-web
+SCOPES=$(curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$ADMIN/client-scopes")
+echo "$SCOPES" | jq '.[] | {id, name, builtIn, protocolMappers}'
+ROLES_ID=$(echo "$SCOPES" | jq -er '.[] | select(.name == "roles") | .id')
+MAPPERS="$ADMIN/client-scopes/$ROLES_ID/protocol-mappers"
+MAPPER_ID=$(curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$MAPPERS" |
+  jq -er '.[] | select(.name == "realm roles" and .mapperType == "oidc-role-list-mapper") | .id')
+```
+
+To include the nested role claims in both the ID token and UserInfo, update the built-in mapper.
+
+```bash
+curl -fsS -X PUT "$MAPPERS/$MAPPER_ID" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"config":{"claim.name":"realm_access","access.token.claim":true,
+                 "id.token.claim":true,"userinfo.token.claim":true}}'
+```
+
+`PUT` accepts `name`, `config` or both. A supplied `config` replaces the mapper's settings except for omitted target switches, which retain their stored values. Send every other key you want to keep. The type and protocol are fixed. To restore the defaults above, send the same body with the ID and UserInfo switches set to `false`.
+
+## Add a flat role list
+
+For an application that expects `{"role_names":["manager"]}`, add a second mapper. This leaves the built-in nested claims in place.
+
+```bash
+curl -fsS -X POST "$MAPPERS" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"Realm role names","mapperType":"oidc-role-list-mapper",
+       "config":{"claim.name":"role_names","access.token.claim":true,
+                 "id.token.claim":true,"userinfo.token.claim":true}}'
+```
+
+Any claim name other than `realm_access` gives a flat array of realm roles, including `[]` when there are none. It excludes client roles. Dots are literal characters in output names. If an application requires the name `groups` for roles, use that name only when no group membership mapper writes to it.
+
+## Request group membership
+
+The realm's discovery document lists `groups` in both `scopes_supported` and `claims_supported`. A client still needs a scope assignment.
+
+The optional built-in `groups` client scope sends direct group names in the access token, ID token and UserInfo. A user in `/engineering/backend` receives `{"groups":["backend"]}`. Names are sorted and deduplicated. Users without groups get no `groups` claim. Set `full.path` to `true` for paths. The [group membership mapper](../configuration/options.md#groups-claim) also adds the claim to introspection unless `introspection.token.claim` is off.
+
+New clients created through the admin API get the built-in scope as optional. On upgrade, the migration adds the scope only where its name is free. It leaves existing clients and any pre-existing `groups` scope and its mappers untouched. If the scope already existed, check its configuration and assignments. For [dynamic client registration](./dynamic-client-registration.mdx), allow `groups` in `clientRegistrationScopes` and request it at registration.
+
+To let an existing client request the scope, assign it once.
+
+```bash
+GROUPS_ID=$(echo "$SCOPES" | jq -er '.[] | select(.name == "groups") | .id')
+curl -fsS -X POST "$ADMIN/clients/$CLIENT/optional-client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"clientScopeId\":\"$GROUPS_ID\"}"
+```
+
+Start a new authorization request with `scope=openid groups`. Check the `scope` in the token response, then call `GET /realms/acme/protocol/openid-connect/userinfo` with the access token. UserInfo reads current roles and memberships. Issued tokens keep the values they had at issuance.
+
+## Return authentication details in UserInfo
+
+No built-in scope enables `oidc-acr-amr-mapper`. Add it to a scope granted to the application. This example uses the same `roles` scope as above.
+
+```bash
+curl -fsS -X POST "$MAPPERS" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"Authentication details","mapperType":"oidc-acr-amr-mapper",
+       "config":{"userinfo.token.claim":true}}'
+```
+
+UserInfo copies the authentication context (`acr`) and methods (`amr`) from the verified access token used for that call. Each missing claim stays absent. A later step-up cannot raise the level reported for an earlier token. Only the UserInfo switch matters for this mapper. The server controls these claims in both tokens.
+
+```json
+{ "acr": "urn:idenplane:acr:mfa", "amr": ["pwd", "otp"] }
+```
+
+### Require a sign-in level
+
+On a fresh sign-in, `acr_values` is a **voluntary preference** under OpenID Connect Core §3.1.2.1. To require MFA for a client, set its `requiredAcr` to `urn:idenplane:acr:mfa`. For a requirement on one request, enable `ENFORCE_ACR_ON_FRESH_LOGIN=true` on the server and send an essential `acr` in the URL-encoded `claims` parameter (OIDC Core §5.5.1.1).
+
+```json
+{ "id_token": { "acr": { "essential": true, "values": ["urn:idenplane:acr:mfa"] } } }
+```
+
+The [server switch](../configuration/environment-variables.md) is off by default. When enabled, a fresh sign-in that cannot meet the essential requirement ends with `unmet_authentication_requirements`. Plain `acr_values` remains voluntary. Adding the UserInfo mapper only reports the authentication that took place.
+
+## Protocol mapper reference
+
+`POST` takes a unique `name` within the scope, `mapperType` (or its Keycloak alias `protocolMapper`), optional `protocol` (default `openid-connect`) and a `config` object where needed. The admin API returns HTTP 400 for unknown types, missing required keys, invalid target switches or a reserved output name such as `sub` or `acr`. The three target switches above apply unless the table specifies a single output.
+
+| `mapperType` | Config keys besides the switches | Example claim |
+|---|---|---|
+| `oidc-usermodel-attribute-mapper` | Required `claim.name` and `user.attribute`. Choose `username`, `email`, `emailVerified`, `firstName` or `lastName`. | `{"login":"sara"}` |
+| `oidc-hardcoded-claim-mapper` | Required `claim.name` and `claim.value`. | `{"tenant":"acme"}` |
+| `oidc-full-name-mapper` | None. Combines the available first and last names. | `{"name":"Sara Ali"}` |
+| `oidc-role-list-mapper` | Optional `claim.name`. The default `realm_access` also writes `resource_access`. Other names give a flat list. | `{"role_names":["manager"]}` |
+| `oidc-usermodel-realm-role-mapper` | Required `claim.name`. Always an array of realm role names. | `{"roles":["manager"]}` |
+| `oidc-group-membership-mapper` | Optional `claim.name` (default `groups`), `full.path` (off), `introspection.token.claim` (on). | `{"groups":["sales"]}` |
+| `oidc-organization-membership-mapper` | Optional `claim.name` (default `organization`), `addOrganizationId` and `addOrganizationAttributes` (both off). Either switch gives an [object keyed by alias](./organizations.mdx#mapper-options). | `{"organization":["acme"]}` |
+| `oidc-audience-mapper` | At least one of `included.client.audience` and `included.custom.audience`. Access token only. Explicit `resource` indicators take precedence. | `{"aud":["orders-web","orders-api"]}` |
+| `oidc-acr-amr-mapper` | None. UserInfo only. | `{"acr":"urn:idenplane:acr:password","amr":["pwd"]}` |

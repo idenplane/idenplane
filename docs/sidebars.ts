@@ -165,6 +165,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/oracle-apex',
+          label: 'Oracle APEX',
+        },
+        {
+          type: 'doc',
           id: 'guides/saml-identity-providers',
           label: 'SAML Identity Providers',
         },
@@ -177,6 +182,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/identity-provider-mappers',
           label: 'Identity Provider Mappers',
+        },
+        {
+          type: 'doc',
+          id: 'guides/roles-and-groups-in-tokens',
+          label: 'Roles and Groups in Tokens',
         },
         {
           type: 'doc',
@@ -484,7 +494,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'doc',
       id: 'benchmarks',
-      label: 'Benchmarks',
+      label: 'Benchmark report (2026-11-09)',
     },
     {
       type: 'doc',

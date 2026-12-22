@@ -271,6 +271,14 @@ describe('ClientRegistrationService', () => {
       expect(stored['registrationAccessTokenHash']).toBe(
         sha256(res['registration_access_token'] as string),
       );
+      // Drop the optional groups assignment made by ClientsService.create
+      // before applying the scopes allowed by the registration policy.
+      expect(prisma['clientOptionalScope'].deleteMany).toHaveBeenCalledWith({
+        where: {
+          clientId: 'db-1',
+          clientScope: { OR: [{ builtIn: false }, { name: 'groups' }] },
+        },
+      });
       expect(prisma['clientOptionalScope'].createMany).toHaveBeenCalledWith({
         data: [{ clientId: 'db-1', clientScopeId: 'scope-orders:read' }],
       });

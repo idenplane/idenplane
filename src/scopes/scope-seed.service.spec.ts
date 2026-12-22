@@ -20,8 +20,49 @@ describe('ScopeSeedService', () => {
 
       await service.seedDefaultScopes('realm-1');
 
-      // 4 default + 2 optional + organization (assigned to no client) = 7
-      expect(prisma.clientScope.create).toHaveBeenCalledTimes(7);
+      // 4 default + 3 optional + organization (assigned to no client).
+      expect(prisma.clientScope.create).toHaveBeenCalledTimes(8);
+    });
+
+    it('seeds direct group names for all three outputs on an optional scope', async () => {
+      prisma.clientScope.findUnique.mockResolvedValue(null);
+      await service.seedDefaultScopes('realm-1');
+
+      expect(prisma.clientScope.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          name: 'groups',
+          builtIn: true,
+          protocolMappers: {
+            create: [
+              {
+                name: 'group membership',
+                mapperType: 'oidc-group-membership-mapper',
+                config: {
+                  'claim.name': 'groups',
+                  'full.path': 'false',
+                  'access.token.claim': 'true',
+                  'id.token.claim': 'true',
+                  'userinfo.token.claim': 'true',
+                },
+              },
+            ],
+          },
+        }),
+      });
+      expect(service.getDefaultScopeNames()).not.toContain('groups');
+    });
+
+    it('leaves an existing groups scope and its mappers alone', async () => {
+      prisma.clientScope.findUnique.mockImplementation(
+        ({ where }: { where: { realmId_name: { name: string } } }) =>
+          where.realmId_name.name === 'groups' ? { id: 'custom-groups' } : null,
+      );
+      await service.seedDefaultScopes('realm-1');
+      expect(prisma.clientScope.create).not.toHaveBeenCalledWith({
+        data: expect.objectContaining({ name: 'groups' }),
+      });
+      expect(prisma.clientScope.update).not.toHaveBeenCalled();
+      expect(prisma.protocolMapper.create).not.toHaveBeenCalled();
     });
 
     it('creates the organization scope with its mapper, but never assigns it to new clients', async () => {
@@ -67,8 +108,7 @@ describe('ScopeSeedService', () => {
 
       await service.seedDefaultScopes('realm-1');
 
-      // 7 total - 2 existing = 5 created
-      expect(prisma.clientScope.create).toHaveBeenCalledTimes(5);
+      expect(prisma.clientScope.create).toHaveBeenCalledTimes(6);
     });
 
     it('should create scopes with protocol mappers', async () => {
@@ -120,7 +160,11 @@ describe('ScopeSeedService', () => {
             call[0] as {
               data: {
                 protocolMappers: {
-                  create: { name: string; config: Record<string, string> }[];
+                  create: {
+                    name: string;
+                    mapperType: string;
+                    config: Record<string, string>;
+                  }[];
                 };
               };
             }
@@ -128,6 +172,9 @@ describe('ScopeSeedService', () => {
       );
       const config = (name: string) =>
         mappers.find((m) => m.name === name)?.config;
+      expect(mappers.map((m) => m.mapperType)).not.toContain(
+        'oidc-acr-amr-mapper',
+      );
       expect(config('email')).toEqual({
         'user.attribute': 'email',
         'claim.name': 'email',
@@ -181,7 +228,8 @@ describe('ScopeSeedService', () => {
 
       expect(names).toContain('web-origins');
       expect(names).toContain('offline_access');
-      expect(names).toHaveLength(2);
+      expect(names).toContain('groups');
+      expect(names).toHaveLength(3);
     });
   });
 });

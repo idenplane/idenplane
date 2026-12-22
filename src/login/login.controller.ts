@@ -10,6 +10,7 @@ import {
   Get,
   Logger,
   Post,
+  UseFilters,
   UseGuards,
   Query,
   Body,
@@ -26,8 +27,6 @@ import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { Prisma, type Client, type Realm, type User } from '@prisma/client';
-import { ACR_MFA } from '../authn-core/acr.js';
-import { amrForFactor } from '../authn-core/auth-context.js';
 import {
   MFA_CHALLENGE_COOKIE,
   MFA_ENROLLMENT_COOKIE,
@@ -50,6 +49,7 @@ import {
 } from '../rate-limit/rate-limit.guard.js';
 import { LoginService } from './login.service.js';
 import { LoginFlowService } from './login-flow.service.js';
+import { HostedMfaErrorFilter } from './hosted-mfa-error.filter.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import {
@@ -142,7 +142,7 @@ import {
 } from '../user-federation/ldap.client.js';
 import { RegistrationService } from '../registration/registration.service.js';
 import { findUserByEmail } from './login-identifier.js';
-import { mfaRestartParams } from './hosted-oauth.js';
+import { mfaRestartParams, sendMfaFailure } from './hosted-oauth.js';
 import { describeScopes } from '../consent/scope-descriptions.js';
 
 /** The second-factor page's forms, in the order one is picked by default. */
@@ -770,6 +770,7 @@ export class LoginController {
   // ─── MFA / TOTP ───────────────────────────────────────────
 
   @Get('totp')
+  @UseFilters(HostedMfaErrorFilter)
   async showTotpForm(
     @CurrentRealm() realm: Realm,
     @Query('error') error: string,
@@ -898,6 +899,7 @@ export class LoginController {
    * sign-in and per user (EmailOtpService).
    */
   @Post('totp/email')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async sendTotpEmail(
@@ -999,6 +1001,7 @@ export class LoginController {
    * code is bound to this sign-in's challenge.
    */
   @Post('totp/sms')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async sendTotpSms(
@@ -1048,6 +1051,7 @@ export class LoginController {
   }
 
   @Post('totp')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async handleTotp(
@@ -1165,34 +1169,34 @@ export class LoginController {
 
     // MFA verified — complete login
     const user = await this.loginService.findUserById(challenge.userId);
-    if (!user) {
-      return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgUserNotFound'))}`,
+    if (!user?.enabled) {
+      return sendMfaFailure(
+        realm,
+        res,
+        this.themeRender,
+        this.oauthService,
+        challenge.oauthParams,
       );
     }
 
-    // First factor + TOTP completed — second factor satisfied (RFC 8176).
-    return await this.loginFlow.completeLogin(
+    return this.loginFlow.completeMfa(
       realm,
       user,
-      challenge.oauthParams ?? {},
+      challenge,
+      result.factor,
       req,
       res,
-      {
-        acr: ACR_MFA,
-        amr: amrForFactor(challenge.primaryAmr, result.factor),
-      },
-      { rememberMe: !!challenge.rememberMe },
     );
   }
 
   /**
    * Finish a sign-in that was paused for required-MFA enrolment. Reached from
    * the "Continue" button on the recovery-codes page once TOTP is active: the
-   * user has now proven the password and the new authenticator, so the SSO
-   * session is created at the MFA level and the original OAuth request resumes.
+   * user has now proven the first factor and the new authenticator. Resume
+   * the pending login or step up the existing session for the original request.
    */
   @Post('mfa-enrollment/continue')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async continueAfterMfaEnrollment(
@@ -1224,27 +1228,29 @@ export class LoginController {
       return this.flowRuntime.resumeAfterEnrolment(realm, enrollment, req, res);
     }
 
+    res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
     const user = await this.loginService.findUserById(enrollment.userId);
     if (
       !user ||
       !user.enabled ||
       !(await this.mfaService.isMfaEnabled(user.id))
     ) {
-      return loginAgain(serverText('msgPleaseSignInAgain'));
+      return sendMfaFailure(
+        realm,
+        res,
+        this.themeRender,
+        this.oauthService,
+        enrollment.oauthParams,
+      );
     }
 
-    res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
-    return await this.loginFlow.completeLogin(
+    return this.loginFlow.completeMfa(
       realm,
       user,
-      enrollment.oauthParams ?? {},
+      enrollment,
+      enrollment.factor,
       req,
       res,
-      {
-        acr: ACR_MFA,
-        amr: amrForFactor(enrollment.primaryAmr, enrollment.factor),
-      },
-      { rememberMe: enrollment.rememberMe },
     );
   }
 

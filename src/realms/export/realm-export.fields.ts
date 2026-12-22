@@ -381,7 +381,11 @@ export const EXPORT_MODELS = {
 
   Role: {
     section: 'roles[]',
-    fields: { name: 'String', description: 'String?' },
+    fields: {
+      name: 'String',
+      description: 'String?',
+      requireMfa: 'Boolean @default',
+    },
     refs: { clientId: 'clientId: the OAuth client_id, null for a realm role' },
     excluded: {
       id: ID,
@@ -403,7 +407,11 @@ export const EXPORT_MODELS = {
 
   Group: {
     section: 'groups[]',
-    fields: { name: 'String', description: 'String?' },
+    fields: {
+      name: 'String',
+      description: 'String?',
+      requireMfa: 'Boolean @default',
+    },
     refs: { parentId: 'parentName: the parent group name' },
     excluded: {
       id: ID,

@@ -1,6 +1,8 @@
 # Support
 
-Idenplane is maintained by one person ([@Islamawad132](https://github.com/Islamawad132)) in their own time. All support is best effort. There is no paid support and no response-time guarantee.
+Community support is best effort, with no response-time guarantee.
+
+The maintainer, [@Islamawad132](https://github.com/Islamawad132), offers paid implementation and an optional support subscription. For enquiries, [contact the maintainer](https://idenplane.com/contact/).
 
 ## Where to go
 

@@ -50,6 +50,21 @@ describe('GroupsService', () => {
   // ─── create ─────────────────────────────────────────────
 
   describe('create', () => {
+    it('persists an explicit MFA requirement and allows turning it off', async () => {
+      prisma.group.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(mockGroup);
+      await service.create(mockRealm, { name: 'managers', requireMfa: true });
+      expect(prisma.group.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ name: 'managers', requireMfa: true }),
+      });
+      await service.update(mockRealm, mockGroup.id, { requireMfa: false });
+      expect(prisma.group.update).toHaveBeenCalledWith({
+        where: { id: mockGroup.id },
+        data: expect.objectContaining({ requireMfa: false }),
+      });
+    });
+
     it('should create a group successfully', async () => {
       prisma.group.findFirst.mockResolvedValue(null);
       prisma.group.create.mockResolvedValue(mockGroup);

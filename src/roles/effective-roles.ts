@@ -136,6 +136,11 @@ export async function wouldCreateCycle(
   return (await compositeDescendantIds(prisma, childIds)).has(parentId);
 }
 
+type MembershipDb = Pick<
+  PrismaService,
+  'roleComposite' | 'userRole' | 'userGroup' | 'group'
+>;
+
 /**
  * Every role user `userId` holds: assigned directly, through each group
  * they are in and that group's ancestors, and through composite roles, each
@@ -147,12 +152,17 @@ export async function wouldCreateCycle(
  * level of the group tree and one per level of composites.
  */
 export async function loadEffectiveRoles(
-  prisma: Pick<
-    PrismaService,
-    'roleComposite' | 'userRole' | 'userGroup' | 'group'
-  >,
+  prisma: MembershipDb,
   userId: string,
 ): Promise<EffectiveRole[]> {
+  return (await loadEffectiveMemberships(prisma, userId)).roles;
+}
+
+/** Also expose the ancestor groups visited during role resolution. */
+export async function loadEffectiveMemberships(
+  prisma: MembershipDb,
+  userId: string,
+): Promise<{ roles: EffectiveRole[]; groupIds: Set<string> }> {
   const [userRoles, memberships] = await Promise.all([
     prisma.userRole.findMany({
       where: { userId },
@@ -188,5 +198,8 @@ export async function loadEffectiveRoles(
     frontier = [...new Set(frontier)];
   }
 
-  return expandCompositeRoles(prisma, roles);
+  return {
+    roles: await expandCompositeRoles(prisma, roles),
+    groupIds: visited,
+  };
 }

@@ -25,6 +25,7 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.login` | A user signed in (also through an external identity provider) |
 | `user.login_error` | A sign-in failed |
 | `user.logout` | A user signed out |
+| `user.logout_error` | Idenplane refused a post-logout redirect, even if there was no session to end |
 | `user.register` | A user registered through the hosted registration page (`/realms/{realm}/register`; it does not send `user.registered` or `user.approval_pending`) |
 | `user.token_refresh` | A refresh token was used |
 | `user.token_refresh_error` | A refresh token grant failed |

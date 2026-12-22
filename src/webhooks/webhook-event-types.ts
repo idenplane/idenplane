@@ -26,6 +26,7 @@ const LOGIN_EVENT_DESCRIPTIONS: Record<LoginEventTypeValue, string | null> = {
   LOGIN: 'A user signed in (also through an external identity provider)',
   LOGIN_ERROR: 'A sign-in failed',
   LOGOUT: 'A user signed out',
+  LOGOUT_ERROR: 'A post-logout redirect was refused',
   REGISTER: 'A user registered through the hosted registration page',
   TOKEN_REFRESH: 'A refresh token was used',
   TOKEN_REFRESH_ERROR: 'A refresh token grant failed',

@@ -103,6 +103,20 @@ class ReactiveIdenplaneClientTest {
     }
 
     @Test
+    void validateIdToken_checksTheExpectedNonceAndPropagatesErrors() {
+        String token = tokens.sign(new JWTClaimsSet.Builder(validClaims("ID"))
+                .claim("nonce", "for-this-login").build());
+
+        StepVerifier.create(reactiveClient.validateIdToken(token, "for-this-login"))
+                .assertNext(claims -> assertThat(claims.getNonce()).isEqualTo("for-this-login"))
+                .verifyComplete();
+        StepVerifier.create(reactiveClient.validateIdToken(token, "another-login"))
+                .expectErrorSatisfies(error -> assertThat(error).isInstanceOf(TokenValidationException.class)
+                        .hasMessageContaining("nonce"))
+                .verify();
+    }
+
+    @Test
     void exchangeAuthorizationCode_emitsTokenResponse() {
         StepVerifier.create(reactiveClient.exchangeAuthorizationCode("code", "https://app.example.com/cb", "verifier"))
                 .assertNext((TokenResponse response) -> assertThat(response.getAccessToken()).isEqualTo("at-123"))
@@ -120,6 +134,31 @@ class ReactiveIdenplaneClientTest {
     void getUserInfo_emitsUserInfo() {
         StepVerifier.create(reactiveClient.getUserInfo("some-access-token"))
                 .assertNext((UserInfo info) -> assertThat(info.getPreferredUsername()).isEqualTo("ada"))
+                .verifyComplete();
+    }
+
+    @Test
+    void buildAuthorizationRequest_generatesANewNoncePerSubscription() {
+        var request = reactiveClient.buildAuthorizationRequest("https://app.example.com/cb", List.of());
+
+        StepVerifier.create(request.zipWith(request))
+                .assertNext(pair -> {
+                    var first = pair.getT1();
+                    assertThat(first.getUrl()).contains("nonce=" + first.getNonce(), "state=" + first.getState());
+                    assertThat(first.getNonce()).isNotBlank().isNotEqualTo(pair.getT2().getNonce());
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void buildAuthorizationRequest_forwardsTheSuppliedNonce() {
+        var options = AuthorizationRequestOptions.builder().nonce("for-this-login").build();
+
+        StepVerifier.create(reactiveClient.buildAuthorizationRequest("https://app.example.com/cb", List.of(), options))
+                .assertNext(login -> {
+                    assertThat(login.getNonce()).isEqualTo("for-this-login");
+                    assertThat(login.getUrl()).contains("nonce=for-this-login");
+                })
                 .verifyComplete();
     }
 

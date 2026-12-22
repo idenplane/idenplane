@@ -172,6 +172,20 @@ GET /realms/master/protocol/openid-connect/logout \
 
 A client with a registered back-channel logout URI is notified when its OAuth session ends. A request with only `client_id` clears browser SSO and leaves OAuth sessions active.
 
+### Troubleshooting a refused logout redirect
+
+If Idenplane refuses `post_logout_redirect_uri` on GET or form POST, it still signs the browser out and ends the session named by a verified hint. The browser receives a 302 to `/realms/{realmName}/login?error=msgLogoutReturnFailed`. Check the URI against the client's [registered redirects](./clients.md#redirect-uri-matching), including the path, query and trailing slash.
+
+The server logs a warning with the realm, client and rejected URI. With `eventsEnabled` on, the admin API also returns the refusal even when the request had no session.
+
+```http
+GET /api/v1/admin/realms/{realmName}/events?type=LOGOUT_ERROR&clientId=my-app
+```
+
+The event has `error: invalid_post_logout_redirect_uri` and the URI in `details.post_logout_redirect_uri`. The warning and event omit control characters, redact known secret query values, credentials and fragments, and limit the URI to 512 characters. Request logs and traces mask the entire parameter.
+
+The client comes from `client_id` or the verified ID token's audience. Omit the `clientId` filter if neither is available. When a session ends, its separate `LOGOUT` event also includes the client when known. For refresh-token logout, the stored token or session identifies the client, with the submitted `client_id` as a fallback for older tokens. For back-channel logout, the client comes from the verified logout token's audience.
+
 ## OpenID Connect Discovery
 
 ```

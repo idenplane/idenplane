@@ -18,6 +18,7 @@ import type {
 import { ImportUserCollisions } from './import-user-collisions.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { GROUP_MEMBERSHIP_MAPPER_TYPE } from '../scopes/group-membership-claim.js';
+import { REALM_ROLE_MAPPER_TYPE } from '../scopes/protocol-mapper.executor.js';
 import { keycloakPassword } from './password-import.js';
 import type { Prisma } from '@prisma/client';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
@@ -842,15 +843,23 @@ export class KeycloakImporterService {
           report.summary.scopes.skipped++;
           continue;
         }
-        // Its group membership mappers (the groups claim), type and config
-        // as Keycloak has them: the server reads the config's switches and
-        // `claim.name` / `full.path` as Keycloak does. Other mapper types
-        // are not imported.
-        const groupMappers = (scope.protocolMappers ?? []).filter(
-          (m) =>
-            m.protocolMapper === GROUP_MEMBERSHIP_MAPPER_TYPE &&
-            (m.protocol ?? 'openid-connect') === 'openid-connect',
-        );
+        // Keep Keycloak's target switches. Only import flat realm role
+        // lists: a nested path such as realm_access.roles would become
+        // a literal key here, and a role prefix would be lost.
+        const mappers = (scope.protocolMappers ?? []).filter((m) => {
+          if ((m.protocol ?? 'openid-connect') !== 'openid-connect')
+            return false;
+          if (m.protocolMapper === GROUP_MEMBERSHIP_MAPPER_TYPE) return true;
+          const claim = m.config?.['claim.name'];
+          return (
+            m.protocolMapper === REALM_ROLE_MAPPER_TYPE &&
+            typeof claim === 'string' &&
+            claim.trim() !== '' &&
+            !claim.includes('.') &&
+            !m.config?.['usermodel.realmRoleMapping.rolePrefix'] &&
+            m.config?.['multivalued'] !== 'false'
+          );
+        });
         if (!dryRun) {
           await db.clientScope.create({
             data: {
@@ -858,13 +867,13 @@ export class KeycloakImporterService {
               name: scope.name,
               description: scope.description,
               protocol: scope.protocol ?? 'openid-connect',
-              ...(groupMappers.length > 0
+              ...(mappers.length > 0
                 ? {
                     protocolMappers: {
-                      create: groupMappers.map((m) => ({
+                      create: mappers.map((m) => ({
                         name: m.name,
                         protocol: 'openid-connect',
-                        mapperType: GROUP_MEMBERSHIP_MAPPER_TYPE,
+                        mapperType: m.protocolMapper,
                         config: { ...(m.config ?? {}) },
                       })),
                     },

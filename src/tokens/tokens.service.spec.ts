@@ -39,6 +39,7 @@ const asAccessToken = (verify: jest.Mock) =>
 describe('TokensService', () => {
   let service: TokensService;
   let prisma: MockPrismaService;
+  let recordLoginEvent: jest.Mock;
   let cryptoService: {
     sha256: jest.Mock;
     hashPassword: jest.Mock;
@@ -56,6 +57,7 @@ describe('TokensService', () => {
     getScopeMappers: jest.Mock;
     groupsForClaim: jest.Mock;
   };
+  let customAttributesService: { getOidcClaimsForUser: jest.Mock };
   let certificateResolvers: { bindingActive: jest.Mock };
   let backchannelLogoutService: {
     endedSessions: jest.Mock;
@@ -111,11 +113,12 @@ describe('TokensService', () => {
       endedSessions: jest.fn().mockResolvedValue([]),
       notifySessionsEnded: jest.fn(),
     };
+    recordLoginEvent = jest.fn().mockResolvedValue(undefined);
     const eventsService = {
-      recordLoginEvent: jest.fn().mockResolvedValue(undefined),
+      recordLoginEvent,
       recordAdminEvent: jest.fn().mockResolvedValue(undefined),
     };
-    const customAttributesService = {
+    customAttributesService = {
       getOidcClaimsForUser: jest.fn().mockResolvedValue({}),
     };
 
@@ -1323,6 +1326,83 @@ describe('TokensService', () => {
         });
       });
 
+      it('copies only the verified token authentication claims even after a session step-up', async () => {
+        const token = {
+          sub: 'user-1',
+          sid: 'session-1',
+          scope: 'openid profile',
+          acr: 'urn:idenplane:acr:password',
+          amr: ['pwd'],
+        };
+        jwkService.verifyJwt.mockResolvedValue(token);
+        prisma.session.findUnique = jest.fn().mockResolvedValue({
+          id: token.sid,
+          satisfiedAcr: 'urn:idenplane:acr:mfa',
+          amr: ['pwd', 'otp'],
+        });
+        const mapper = {
+          mapperType: 'oidc-acr-amr-mapper',
+          config: { 'userinfo.token.claim': true },
+        };
+        scopesService.getScopeMappers.mockResolvedValue([
+          mapper,
+          claim('acr', 'forged', mapper.config),
+          claim('amr', 'forged', mapper.config),
+        ]);
+
+        expect(await service.userinfo(mockRealm, 'valid-token')).toEqual({
+          sub: 'user-1',
+          preferred_username: 'testuser',
+          acr: token.acr,
+          amr: token.amr,
+        });
+      });
+
+      it('keeps authentication claims out by default and when UserInfo is off', async () => {
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          scope: 'openid profile',
+          acr: 'urn:idenplane:acr:mfa',
+          amr: ['pwd', 'otp'],
+        });
+        const disabled = {
+          mapperType: 'oidc-acr-amr-mapper',
+          config: { 'id.token.claim': 'true', 'userinfo.token.claim': 'false' },
+        };
+        for (const mappers of [[], [disabled]]) {
+          scopesService.getScopeMappers.mockResolvedValue(mappers);
+          const info = await service.userinfo(mockRealm, 'valid-token');
+          expect(info).not.toHaveProperty('acr');
+          expect(info).not.toHaveProperty('amr');
+        }
+      });
+
+      it('omits absent or malformed authentication claims independently', async () => {
+        customAttributesService.getOidcClaimsForUser.mockResolvedValue({
+          acr: 'from-profile',
+          amr: 'from-profile',
+        });
+        scopesService.getScopeMappers.mockResolvedValue([
+          {
+            mapperType: 'oidc-acr-amr-mapper',
+            config: { 'userinfo.token.claim': 'true' },
+          },
+        ]);
+        const base = { sub: 'user-1', scope: 'openid profile' };
+        const expected = { sub: 'user-1', preferred_username: 'testuser' };
+        for (const [claims, copied] of [
+          [{}, {}],
+          [{ acr: 'level', amr: ['pwd', 42] }, { acr: 'level' }],
+          [{ acr: false, amr: ['hwk'] }, { amr: ['hwk'] }],
+        ]) {
+          jwkService.verifyJwt.mockResolvedValue({ ...base, ...claims });
+          expect(await service.userinfo(mockRealm, 'valid-token')).toEqual({
+            ...expected,
+            ...copied,
+          });
+        }
+      });
+
       it('never lets a mapper replace sub or add a claim only the server sets', async () => {
         scopesService.getScopeMappers.mockResolvedValue(
           ['sub', 'iss', 'aud', 'exp', 'nonce', 'acr'].map((name) =>
@@ -1385,23 +1465,145 @@ describe('TokensService', () => {
   });
 
   describe('RP-initiated logout', () => {
-    it('warns when the hint is malformed and leaves token sessions alone', async () => {
-      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-      try {
-        await service.logoutByIdToken(
-          mockRealm,
-          '127.0.0.1',
-          'not-a-valid-jwt',
-        );
+    const ip = '127.0.0.1';
+    const rejectedRedirectUri = 'https://app.example.com/unregistered';
+    let warn: jest.SpyInstance;
 
-        expect(warn).toHaveBeenCalledWith(
-          'logoutByIdToken failed: invalid ID token hint',
-        );
-        expect(prisma.session.findMany).not.toHaveBeenCalled();
-        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
-      } finally {
-        warn.mockRestore();
-      }
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    });
+
+    afterEach(() => {
+      warn.mockRestore();
+    });
+
+    it('bounds and redacts the URI even without a session', async () => {
+      const controls = '\r\n\t\u007f\u0085\u2028';
+      const uri = `${rejectedRedirectUri}${controls}?code=hidden&other=${'x'.repeat(600)}`;
+      await service.logoutByIdToken(mockRealm, ip, undefined, {
+        clientId: 'my-\r\napp',
+        rejectedRedirectUri: uri,
+      });
+
+      expect(recordLoginEvent).toHaveBeenCalledTimes(1);
+      const [event] = recordLoginEvent.mock.calls[0];
+      expect(event).toMatchObject({
+        type: 'LOGOUT_ERROR',
+        realmId: mockRealm.id,
+        ipAddress: ip,
+        clientId: 'my-app',
+        error: 'invalid_post_logout_redirect_uri',
+      });
+      const logged = event.details.post_logout_redirect_uri as string;
+      expect(logged).toBe(
+        `${rejectedRedirectUri}?code=[REDACTED]&other=`.padEnd(512, 'x'),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        `Rejected post_logout_redirect_uri="${logged}" for client_id="my-app" in realm test-realm`,
+      );
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('redacts userinfo and fragments and handles repeated URIs', async () => {
+      await service.logoutByIdToken(mockRealm, ip, undefined, {
+        rejectedRedirectUri: 'https://user@app.example.com/out#fragment',
+      });
+      await service.logoutByIdToken(mockRealm, ip, undefined, {
+        rejectedRedirectUri: ['one', 'two'] as never,
+      });
+
+      expect(
+        recordLoginEvent.mock.calls.map(
+          ([event]) => event.details.post_logout_redirect_uri,
+        ),
+      ).toEqual([
+        'https://[REDACTED]@app.example.com/out#[REDACTED]',
+        '[invalid]',
+      ]);
+    });
+
+    it('omits claims from an unverifiable hint', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyLogoutHint.mockRejectedValue(new Error('bad signature'));
+      await service.logoutByIdToken(mockRealm, ip, 'unverified-hint', {
+        rejectedRedirectUri,
+      });
+
+      expect(recordLoginEvent).toHaveBeenCalledTimes(1);
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGOUT_ERROR',
+          clientId: undefined,
+          userId: undefined,
+          sessionId: undefined,
+        }),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('unverified-hint');
+    });
+
+    it('attributes the rejection and logout to the verified audience', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyLogoutHint.mockResolvedValue({
+        typ: 'ID',
+        aud: ['my-app'],
+        sid: 'session-1',
+        sub: 'user-1',
+      });
+      prisma.session.delete.mockResolvedValue({});
+      await service.logoutByIdToken(mockRealm, ip, 'id-token', {
+        rejectedRedirectUri,
+      });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('my-app'));
+      const context = {
+        clientId: 'my-app',
+        userId: 'user-1',
+        sessionId: 'session-1',
+      };
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ ...context, type: 'LOGOUT_ERROR' }),
+      );
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ ...context, type: 'LOGOUT' }),
+      );
+      expect(prisma.session.delete).toHaveBeenCalledWith({
+        where: { id: 'session-1' },
+      });
+    });
+
+    it('prefers client_id and ends the session even if the audit fails', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyLogoutHint.mockResolvedValue({
+        typ: 'ID',
+        aud: 'hint-client',
+        sid: 'session-1',
+      });
+      recordLoginEvent.mockRejectedValueOnce(new Error('unavailable'));
+      prisma.session.delete.mockResolvedValue({});
+      await service.logoutByIdToken(mockRealm, ip, 'id-token', {
+        clientId: 'requested-client',
+        rejectedRedirectUri,
+      });
+
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGOUT_ERROR',
+          clientId: 'requested-client',
+        }),
+      );
+      expect(prisma.session.delete).toHaveBeenCalledWith({
+        where: { id: 'session-1' },
+      });
+    });
+
+    it('warns when the hint is malformed and leaves token sessions alone', async () => {
+      await service.logoutByIdToken(mockRealm, ip, 'not-a-valid-jwt');
+
+      expect(warn).toHaveBeenCalledWith(
+        'logoutByIdToken failed: invalid ID token hint',
+      );
+      expect(prisma.session.findMany).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1426,11 +1628,15 @@ describe('TokensService', () => {
       jwkService.verifyLogoutHint.mockResolvedValue({
         typ: 'ID',
         sub: 'user-1',
+        aud: 'my-app',
       });
 
       await service.logoutByIdToken(mockRealm, '127.0.0.1', 'id-token');
 
       expect(prisma.session.findMany).toHaveBeenCalledWith(onlineOnly);
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'LOGOUT', clientId: 'my-app' }),
+      );
       expect(prisma.session.delete).toHaveBeenCalledWith({
         where: { id: 'normal-1' },
       });
@@ -1440,18 +1646,21 @@ describe('TokensService', () => {
       const claims = { ...validLogoutClaims(), sub: 'user-1' };
       delete claims['sid'];
       jwkService.verifyJwt.mockResolvedValue(claims);
-      prisma.client.findFirst.mockResolvedValue({ id: 'c-1' } as never);
+      prisma.client.findFirst.mockResolvedValue({ clientId: 'my-app' });
 
       await service.handleBackchannelLogout(mockRealm, logoutJwt());
 
       expect(prisma.session.findMany).toHaveBeenCalledWith(onlineOnly);
+      expect(recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'LOGOUT', clientId: 'my-app' }),
+      );
     });
   });
 
   describe('handleBackchannelLogout: what an inbound logout token must be', () => {
     beforeEach(() => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
-      prisma.client.findFirst.mockResolvedValue({ id: 'c-1' } as never);
+      prisma.client.findFirst.mockResolvedValue({ clientId: 'my-app' });
       jest.spyOn(service as any, 'endSession').mockResolvedValue(undefined);
     });
 
@@ -1460,7 +1669,7 @@ describe('TokensService', () => {
       await service.handleBackchannelLogout(mockRealm, logoutJwt());
       expect(prisma.client.findFirst).toHaveBeenCalledWith({
         where: { realmId: mockRealm.id, clientId: { in: ['my-app'] } },
-        select: { id: true },
+        select: { clientId: true },
       });
       expect((service as any).blacklist.blacklistToken).toHaveBeenCalledWith(
         'backchannel-logout:jti-1',
@@ -1525,6 +1734,33 @@ describe('TokensService', () => {
   });
 
   describe('logout', () => {
+    it.each([
+      ['token-client', 'session-client', 'token-client'],
+      [null, 'session-client', 'session-client'],
+      [null, null, 'requested-client'],
+    ])(
+      'attributes refresh logout with token client %s and session client %s',
+      async (clientId, sessionClientId, expected) => {
+        prisma.refreshToken.findUnique.mockResolvedValue({
+          clientId,
+          sessionId: 'session-1',
+          session: { userId: 'user-1', clientId: sessionClientId },
+        });
+        prisma.session.delete.mockResolvedValue({});
+
+        await service.logout(
+          mockRealm,
+          '127.0.0.1',
+          'refresh-token',
+          'requested-client',
+        );
+
+        expect(recordLoginEvent).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'LOGOUT', clientId: expected }),
+        );
+      },
+    );
+
     it('should revoke all session tokens and delete the session', async () => {
       const tokenHash = 'hashed-refresh';
       cryptoService.sha256.mockReturnValue(tokenHash);

@@ -411,8 +411,9 @@ See the [key rotation guide](../guides/key-rotation.mdx).
 | `openid` | `sub` |
 | `profile` | `name`, `family_name`, `given_name`, `preferred_username`, `updated_at` |
 | `email` | `email`, `email_verified` |
-| `roles` | `realm_access`, `resource_access` |
+| `roles` | `realm_access`, `resource_access` in the access token by default |
 | `offline_access` | none; requests an offline refresh token |
+| `groups` | Direct group names in `groups` when the client requests this optional scope |
 
 ### Client Scope Management
 
@@ -423,6 +424,8 @@ curl http://localhost:3000/admin/realms/{realm}/client-scopes \
 ```
 
 ### Protocol Mappers
+
+See [Roles and groups in tokens](../guides/roles-and-groups-in-tokens.mdx) for all mapper types, their required settings and how to add a flat role list or the access token's `acr` and `amr` to UserInfo.
 
 A client scope's protocol mappers add claims when the scope is granted. Each mapper says, in its `config`, where its claims go, with Keycloak's switch names:
 
@@ -465,17 +468,17 @@ Keycloak's group membership mapper (`oidc-group-membership-mapper`) puts the use
 
 Only the groups the user is a direct member of are listed, as in Keycloak: a member of `/engineering/backend` gets `["/engineering/backend"]`, not `/engineering` as well. (The roles of a parent group still reach the member's `realm_access` and `resource_access`.) The list is sorted. A user in no group gets no claim, not an empty list. The tokens show the groups at the time they are issued, so a token issued before a membership change keeps the old list until it is refreshed.
 
-No built-in scope carries this mapper, and Keycloak ships none either: create a client scope (for example `groups`), add the mapper to it, and assign the scope to the clients that need the claim, as an optional scope (the client asks for `scope=openid groups`) or a default one (always). Realm export and import keep the mapper, and the [Keycloak importer](../migration/keycloak.mdx) imports the group membership mappers of the client scopes it creates.
+The optional built-in `groups` scope uses group names (`full.path` is off) in the access token, ID token and UserInfo. Clients created through the admin API can request `scope=openid groups`. On upgrade, [assign the scope to existing clients](../guides/roles-and-groups-in-tokens.mdx#request-group-membership) as needed. An existing scope named `groups` keeps its own settings and assignments. Realm export and import keep the mapper, and the [Keycloak importer](../migration/keycloak.mdx) imports the group membership mappers of the client scopes it creates.
 
 ```bash
-# A groups client scope with full group paths in every output
+# A separate client scope for applications that need full paths
 SCOPE_ID=$(curl -s -X POST http://localhost:3000/admin/realms/{realm}/client-scopes \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name": "groups", "description": "Group membership"}' | jq -r .id)
+  -d '{"name": "group-paths", "description": "Group paths"}' | jq -r .id)
 curl -X POST http://localhost:3000/admin/realms/{realm}/client-scopes/$SCOPE_ID/protocol-mappers \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name": "groups", "mapperType": "oidc-group-membership-mapper",
-       "config": {"claim.name": "groups", "full.path": "true"}}'
+  -d '{"name": "group paths", "mapperType": "oidc-group-membership-mapper",
+       "config": {"claim.name": "group_paths", "full.path": "true"}}'
 curl -X POST http://localhost:3000/admin/realms/{realm}/clients/{clientId}/optional-client-scopes \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d "{\"clientScopeId\": \"$SCOPE_ID\"}"

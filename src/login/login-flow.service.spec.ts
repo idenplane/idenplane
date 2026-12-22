@@ -69,6 +69,8 @@ describe('LoginFlowService', () => {
       ),
       new PostAuthService(oauthService as any, consentService as any),
       { renderAuthorizationForm: jest.fn() } as never,
+      loginService as never,
+      {} as never,
     );
     res = { cookie: jest.fn(), redirect: jest.fn() };
   });
@@ -94,6 +96,7 @@ describe('LoginFlowService', () => {
         undefined,
         [],
         false,
+        undefined,
       );
       expect(res.cookie).toHaveBeenCalledWith(
         MFA_CHALLENGE_COOKIE,
@@ -145,6 +148,26 @@ describe('LoginFlowService', () => {
       );
       expect(loginService.createLoginSession).not.toHaveBeenCalled();
       expect(oauthService.authorizeWithUser).not.toHaveBeenCalled();
+    });
+
+    it('returns an enrolment failure to the validated callback in the requested mode', async () => {
+      mfaService.isMfaRequired.mockResolvedValue(true);
+      mfaService.createMfaEnrollment.mockRejectedValue(
+        new Error('unavailable'),
+      );
+      await flow.continueAfterPrimaryAuth(
+        realm,
+        user,
+        { ...oauthParams, state: 's', response_mode: 'fragment' },
+        { primaryAmr: ['pwd'] },
+        req,
+        res as never,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        302,
+        'https://app.example/cb#error=unmet_authentication_requirements&state=s',
+      );
+      expect(loginService.createLoginSession).not.toHaveBeenCalled();
     });
 
     it('completes a single-factor sign-in at the password level with its own methods', async () => {
@@ -217,6 +240,8 @@ describe('LoginFlowService', () => {
         ),
         new PostAuthService(oauthService as any, consentService as any),
         { renderAuthorizationForm: jest.fn() } as never,
+        loginService as never,
+        {} as never,
       );
 
     it('refuses a built-in (e.g. federated) sign-in before any second factor is challenged', async () => {

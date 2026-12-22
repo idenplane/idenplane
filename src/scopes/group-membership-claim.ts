@@ -13,6 +13,9 @@
 /** Keycloak's mapper type for the groups claim. */
 export const GROUP_MEMBERSHIP_MAPPER_TYPE = 'oidc-group-membership-mapper';
 
+/** The optional built-in client scope for direct group memberships. */
+export const GROUPS_SCOPE = 'groups';
+
 /** The claim the mapper writes when its config names none. */
 export const GROUPS_CLAIM = 'groups';
 

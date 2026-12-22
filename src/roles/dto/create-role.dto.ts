@@ -1,4 +1,10 @@
-import { IsString, IsOptional, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsString,
+  IsOptional,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateRoleDto {
@@ -11,4 +17,15 @@ export class CreateRoleDto {
   @IsOptional()
   @IsString()
   description?: string;
+}
+
+export class CreateRealmRoleDto extends CreateRoleDto {
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Require MFA for everyone who holds this realm role, including through groups and composites.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  requireMfa?: boolean;
 }

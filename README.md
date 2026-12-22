@@ -34,11 +34,10 @@
 
 ## Why Idenplane?
 
-Most identity solutions are either too complex to self-host (Java, heavy runtimes) or too limited for production (simple JWT libraries). Idenplane fills that gap:
+Idenplane lets you run sign-in and access control for your applications on your own infrastructure.
 
 - **Local Docker setup** — generate unique secrets, then start the server with Docker Compose
 - **Modern stack** — TypeScript, NestJS, React, PostgreSQL. No Java, no XML
-- **Lightweight** — about 194 MiB of RAM at idle and ready in about 5 s, vs. 464 MiB and 24 s for Keycloak on the same machine ([benchmarks](docs/docs/benchmarks.md))
 - **Complete** — OAuth 2.0, OIDC, SAML 2.0, WebAuthn, MFA, LDAP, SSO, Organizations — all built-in
 - **Extensible** — plugin system, custom auth flows, webhooks, nine SDKs and a CLI
 - **Admin Console** — full-featured React dashboard at `/console`
@@ -68,7 +67,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | Feature | Description |
 |---------|-------------|
 | **Multi-Tenancy (Realms)** | Isolated tenants with independent users, clients, roles, and configurations |
-| **Organizations (B2B)** | Organizations with member roles and domain verification via DNS TXT. SSO connections can be configured per organization but are not yet used at sign-in |
+| **Organizations (B2B)** | Organizations with member roles and domain verification via DNS TXT. With [home-realm discovery](docs/docs/guides/organization-sso.mdx) enabled, Idenplane uses the organization's SSO connection to route sign-ins for verified email domains to its linked, enabled identity provider |
 | **Role-Based Access Control** | Realm-level and client-level roles with user and group assignments |
 | **Policy-Based Authorization** | Attribute-Based Access Control (ABAC) for fine-grained permissions |
 | **Groups** | Hierarchical groups with role inheritance |
@@ -710,7 +709,6 @@ REDIS_URL=redis://your-redis:6379
 |---------|--------|----------|-------|-------|
 | Self-hosted | Yes | Yes | No | No |
 | Open source | Yes | Yes | No | No |
-| Memory at idle ([measured](docs/docs/benchmarks.md)) | 194 MiB | 464 MiB | N/A | N/A |
 | Language | TypeScript | Java | N/A | N/A |
 | OAuth 2.0 + OIDC | Yes | Yes | Yes | Yes |
 | SAML 2.0 | Yes | Yes | Yes | No |
@@ -727,6 +725,8 @@ REDIS_URL=redis://your-redis:6379
 | Plugin System | Yes | Yes | No | No |
 | Realm Theming | Yes | Yes | No | Yes |
 | Database | PostgreSQL | PostgreSQL, MySQL, MariaDB, Oracle, SQL Server | Managed | Managed |
+
+The [benchmark report from November 9, 2026](docs/docs/benchmarks.md) is available for historical reference.
 
 ---
 

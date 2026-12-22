@@ -6,6 +6,7 @@ import { OrganizationInvitationController } from './organization-invitation.cont
 import { OrganizationAdminController } from './organization-admin.controller.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { LoginCoreModule } from '../login/login-core.module.js';
+import { OAuthCoreModule } from '../oauth/oauth-core.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
@@ -23,6 +24,7 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
 @Module({
   imports: [
     LoginCoreModule,
+    OAuthCoreModule,
     ThemeModule,
     WebAuthnCoreModule,
     SessionsModule,

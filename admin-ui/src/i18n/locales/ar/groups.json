@@ -11,6 +11,7 @@
   "form.name": "اسم المجموعة",
   "form.nameRequired": "اسم المجموعة *",
   "form.description": "الوصف",
+  "form.requireMfa": "اشتراط MFA لأعضاء هذه المجموعة ومجموعاتها الفرعية",
   "form.parent": "المجموعة الأم",
   "form.noParent": "لا شيء (المستوى الأعلى)",
   "create.title": "إنشاء مجموعة",

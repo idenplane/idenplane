@@ -21,15 +21,11 @@ import ThemedImage from '@theme/ThemedImage';
 **Open-source identity and access management**<br />
 Self-hosted authentication with OAuth 2.0, OpenID Connect, SAML 2.0, and WebAuthn.
 
+This site documents only the latest server release, so if you run an older version, read the docs at [your release tag](https://github.com/idenplane/idenplane/tags) and the [upgrade notes](https://github.com/idenplane/idenplane/blob/main/CHANGELOG.md).
+
 ## What is Idenplane?
 
-Idenplane is a modern, lightweight identity and access management (IAM) server built for teams that need enterprise-grade authentication without enterprise complexity.
-
-Most identity solutions are either:
-- **Too complex** — heavy to run and to customise
-- **Too limited** — Simple JWT libraries lack production features
-
-Idenplane fills that gap with a complete, self-hosted solution with Docker Compose setup and an idle-memory benchmark of about 194 MiB.
+Idenplane is an identity and access management (IAM) server you host yourself. Your applications can share a sign-in page, user accounts and access policies within a realm.
 
 ## Key Benefits
 
@@ -37,7 +33,6 @@ Idenplane fills that gap with a complete, self-hosted solution with Docker Compo
 |---------|-------------|
 | **Local Docker setup** | Generate unique credentials, then start with Docker Compose and wait for readiness |
 | **Modern stack** | TypeScript, NestJS, React, PostgreSQL — no Java, no XML |
-| **Lightweight** | About 194 MiB of RAM at idle vs. 464 MiB for Keycloak, and with one worker per CPU faster than Keycloak on discovery, JWKS, client-credentials tokens and introspection; see [Benchmarks](./benchmarks.md) |
 | **Complete** | OAuth 2.0, OIDC, SAML 2.0, WebAuthn, MFA, LDAP, SSO, Organizations |
 | **Extensible** | Plugin system, custom auth flows, webhooks, nine SDKs and a CLI |
 | **Admin Console** | Full-featured React dashboard at `/console` |
@@ -161,6 +156,7 @@ Idenplane is ideal when you need:
 
 - ✅ Self-hosted identity management (no vendor lock-in)
 - ✅ OAuth 2.0 / OIDC for modern applications
+- ✅ [Oracle APEX](./guides/oracle-apex.mdx) sign-in and access control for ORDS REST APIs
 - ✅ SAML 2.0 (as identity provider) for enterprise applications
 - ✅ WebAuthn / Passkeys for passwordless authentication
 - ✅ Multi-tenancy with isolated realms
@@ -187,6 +183,8 @@ Integrate Idenplane with your application
 Complete REST API documentation
 
 </div>
+
+The [benchmark report from November 9, 2026](./benchmarks.md) is available for historical reference.
 
 ---
 

@@ -351,10 +351,10 @@ export class ThemeRenderService {
   private getLocaleLabel(locale: string): string {
     const labels: Record<string, string> = {
       en: 'English',
-      es: 'Espanol',
-      fr: 'Francais',
+      es: 'Español',
+      fr: 'Français',
       de: 'Deutsch',
-      pt: 'Portugues',
+      pt: 'Português',
       zh: '\u4e2d\u6587',
       ja: '\u65e5\u672c\u8a9e',
       ko: '\ud55c\uad6d\uc5b4',

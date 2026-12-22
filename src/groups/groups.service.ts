@@ -47,6 +47,7 @@ export class GroupsService {
         name: dto.name,
         description: dto.description,
         parentId: dto.parentId,
+        requireMfa: dto.requireMfa,
       },
     });
   }
@@ -99,6 +100,7 @@ export class GroupsService {
         name: dto.name,
         description: dto.description,
         parentId: dto.parentId,
+        requireMfa: dto.requireMfa,
       },
     });
   }

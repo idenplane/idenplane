@@ -444,6 +444,28 @@ describe('ThemeRenderService', () => {
       ]);
     });
 
+    it('uses native names in the language switcher and the current label', () => {
+      mockReq.query = { lang: 'pt' };
+      service.render(
+        mockRes as any,
+        mockRealm,
+        'login',
+        'login',
+        {},
+        mockReq as any,
+      );
+
+      const [, data] = mockRes.render.mock.calls[0];
+      expect(data.currentLangLabel).toBe('Português');
+      expect(data.languageSwitcher).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: 'es', label: 'Español' }),
+          expect.objectContaining({ code: 'fr', label: 'Français' }),
+          expect.objectContaining({ code: 'pt', label: 'Português' }),
+        ]),
+      );
+    });
+
     it('shows no language switcher when the realm has one locale', () => {
       const realm = { ...mockRealm, supportedLocales: ['en'] };
 

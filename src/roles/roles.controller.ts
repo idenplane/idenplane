@@ -19,8 +19,8 @@ import {
 } from '@nestjs/swagger';
 import type { Realm } from '@prisma/client';
 import { RolesService } from './roles.service.js';
-import { CreateRoleDto } from './dto/create-role.dto.js';
-import { UpdateRoleDto } from './dto/update-role.dto.js';
+import { CreateRealmRoleDto, CreateRoleDto } from './dto/create-role.dto.js';
+import { UpdateRealmRoleDto, UpdateRoleDto } from './dto/update-role.dto.js';
 import { AssignRolesDto } from './dto/assign-role.dto.js';
 import { CompositeRolesDto } from './dto/composite-roles.dto.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -52,8 +52,16 @@ export class RolesController {
   @ApiResponse({ status: 201, description: 'Realm role created' })
   @ApiResponse({ status: 400, description: 'Invalid request body' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  createRealmRole(@CurrentRealm() realm: Realm, @Body() dto: CreateRoleDto) {
-    return this.rolesService.createRealmRole(realm, dto.name, dto.description);
+  createRealmRole(
+    @CurrentRealm() realm: Realm,
+    @Body() dto: CreateRealmRoleDto,
+  ) {
+    return this.rolesService.createRealmRole(
+      realm,
+      dto.name,
+      dto.description,
+      dto.requireMfa,
+    );
   }
 
   @Get('roles')
@@ -89,7 +97,7 @@ export class RolesController {
   updateRealmRole(
     @CurrentRealm() realm: Realm,
     @Param('roleName') roleName: string,
-    @Body() dto: UpdateRoleDto,
+    @Body() dto: UpdateRealmRoleDto,
   ) {
     return this.rolesService.updateRealmRole(realm, roleName, dto);
   }
@@ -103,7 +111,7 @@ export class RolesController {
   patchRealmRole(
     @CurrentRealm() realm: Realm,
     @Param('roleName') roleName: string,
-    @Body() dto: UpdateRoleDto,
+    @Body() dto: UpdateRealmRoleDto,
   ) {
     return this.rolesService.updateRealmRole(realm, roleName, dto);
   }

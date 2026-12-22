@@ -100,7 +100,7 @@ export class PostAuthService {
     ) {
       return authorizationError(
         oauthParams,
-        'access_denied',
+        UNMET_AUTHENTICATION_REQUIREMENTS,
         'This application requires a stronger sign-in method',
       );
     }

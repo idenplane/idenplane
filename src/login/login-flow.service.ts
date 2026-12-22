@@ -1,5 +1,5 @@
 import { mcpKind } from '../mcp/mcp-config.js';
-import { rememberMfaRestart } from './hosted-oauth.js';
+import { rememberMfaRestart, sendMfaFailure } from './hosted-oauth.js';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -7,7 +7,7 @@ import { OAuthService } from '../oauth/oauth.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { MfaService, MFA_ENROLLMENT_TTL_SECONDS } from '../mfa/mfa.service.js';
-import type { VerifiedFactor } from '../mfa/mfa.service.js';
+import type { PendingMfa, VerifiedFactor } from '../mfa/mfa.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
 import {
@@ -18,6 +18,7 @@ import {
 import {
   MFA_CHALLENGE_COOKIE,
   MFA_ENROLLMENT_COOKIE,
+  SESSION_COOKIE,
 } from '../authn-core/cookies.js';
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
 import {
@@ -25,6 +26,8 @@ import {
   isEnforceAcrOnFreshLoginEnabled,
 } from '../authn-core/acr-enforcement.js';
 import { essentialAcrFromClaimsParam } from '../authn-core/flow-assurance.js';
+import { LoginService } from './login.service.js';
+import { StepUpService } from '../step-up/step-up.service.js';
 import { SessionIssuer } from './session-issuer.service.js';
 import { PostAuthService, authorizationError } from './post-auth.service.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
@@ -52,43 +55,75 @@ export class LoginFlowService {
     private readonly sessionIssuer: SessionIssuer,
     private readonly postAuth: PostAuthService,
     private readonly themeRender: ThemeRenderService,
+    private readonly loginService: LoginService,
+    private readonly stepUpService: StepUpService,
   ) {}
 
-  /**
-   * @param primaryAmr RFC 8176 methods of the first factor (`['pwd']` for a
-   *   password; empty for a federated login, whose methods are not known).
-   */
-  /**
-   * Starts the second-factor challenge for a user who has one enrolled and
-   * sends the browser to it. Used after the first factor, and by the risk
-   * step-up when MFA is otherwise optional.
-   */
-  async startSecondFactor(
+  /** Both a fresh sign-in and a validated SSO session use the hosted pages. */
+  async startMfa(
     realm: Realm,
     user: User,
     oauthParams: Record<string, string>,
-    primaryAmr: string[],
+    options: {
+      enrolled: boolean;
+      primaryAmr: string[];
+      rememberMe?: boolean;
+      stepUpSessionId?: string;
+    },
     res: Response,
-    rememberMe = false,
   ): Promise<void> {
-    const challengeToken = await this.mfaService.createMfaChallenge(
-      user.id,
-      realm.id,
-      oauthParams,
-      undefined,
+    const {
+      enrolled,
       primaryAmr,
-      rememberMe,
-    );
-    res.cookie(MFA_CHALLENGE_COOKIE, challengeToken, {
+      rememberMe = false,
+      stepUpSessionId,
+    } = options;
+    let token: string;
+    try {
+      token = enrolled
+        ? await this.mfaService.createMfaChallenge(
+            user.id,
+            realm.id,
+            oauthParams,
+            undefined,
+            primaryAmr,
+            rememberMe,
+            stepUpSessionId,
+          )
+        : await this.mfaService.createMfaEnrollment({
+            userId: user.id,
+            realmId: realm.id,
+            oauthParams,
+            primaryAmr,
+            rememberMe,
+            stepUpSessionId,
+          });
+    } catch {
+      return sendMfaFailure(
+        realm,
+        res,
+        this.themeRender,
+        this.oauthService,
+        oauthParams,
+      );
+    }
+
+    // No new SSO session until the factor is verified. The short-lived
+    // cookie points to the pending authorization request on the server.
+    res.cookie(enrolled ? MFA_CHALLENGE_COOKIE : MFA_ENROLLMENT_COOKIE, token, {
       httpOnly: true,
-      secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      // The provider callback can lead here in a cross-site GET redirect.
+      secure: true,
       sameSite: 'lax',
-      maxAge: 5 * 60 * 1000,
+      maxAge: (enrolled ? 5 * 60 : MFA_ENROLLMENT_TTL_SECONDS) * 1000,
       path: `/realms/${realm.name}`,
     });
-    rememberMfaRestart(realm.name, oauthParams, res);
-    return res.redirect(`/realms/${realm.name}/totp`);
+    if (enrolled) {
+      rememberMfaRestart(realm.name, oauthParams, res);
+      return res.redirect(`/realms/${realm.name}/totp`);
+    }
+    return res.redirect(
+      `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent(serverText('msgMfaSetupRequired'))}`,
+    );
   }
 
   async continueAfterPrimaryAuth(
@@ -120,7 +155,7 @@ export class LoginFlowService {
         res,
         authorizationError(
           oauthParams,
-          'access_denied',
+          UNMET_AUTHENTICATION_REQUIREMENTS,
           'This application requires signing in with a passkey',
         ),
       );
@@ -162,41 +197,16 @@ export class LoginFlowService {
       (await this.mfaService.isMfaRequired(realm, user.id));
     const mfaEnabled = await this.mfaService.isMfaEnabled(user.id);
 
-    if (mfaEnabled) {
-      // The user has TOTP set up — require it.
-      return this.startSecondFactor(
+    if (mfaEnabled || mfaRequired) {
+      return this.startMfa(
         realm,
         user,
         oauthParams,
-        options.primaryAmr,
+        {
+          ...options,
+          enrolled: mfaEnabled,
+        },
         res,
-        !!options.rememberMe,
-      );
-    }
-
-    if (mfaRequired) {
-      // The realm requires MFA and this user has not enrolled yet. Issuing
-      // an SSO session here would hand out a single-factor session that
-      // /authorize and SAML accept, defeating the requirement. Instead the
-      // user gets a short-lived enrolment token that only unlocks the TOTP
-      // setup page; the session is created after enrolment, at the MFA level.
-      const enrollmentToken = await this.mfaService.createMfaEnrollment({
-        userId: user.id,
-        realmId: realm.id,
-        oauthParams,
-        rememberMe: !!options.rememberMe,
-        primaryAmr: options.primaryAmr,
-      });
-      res.cookie(MFA_ENROLLMENT_COOKIE, enrollmentToken, {
-        httpOnly: true,
-        secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-        // A federated sign-in reaches setup on a top-level GET.
-        sameSite: 'lax',
-        maxAge: MFA_ENROLLMENT_TTL_SECONDS * 1000,
-        path: `/realms/${realm.name}`,
-      });
-      return res.redirect(
-        `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent(serverText('msgMfaSetupRequired'))}`,
       );
     }
 
@@ -210,6 +220,77 @@ export class LoginFlowService {
       { acr: ACR_PASSWORD, amr: options.primaryAmr },
       { rememberMe: options.rememberMe },
     );
+  }
+
+  /** Finish a verified factor without turning a step-up into a new login. */
+  async completeMfa(
+    realm: Realm,
+    user: User,
+    pending: PendingMfa,
+    factor: VerifiedFactor | undefined,
+    req: Request,
+    res: Response,
+  ): Promise<void> {
+    const { oauthParams = {}, stepUpSessionId, rememberMe } = pending;
+    const context = {
+      acr: ACR_MFA,
+      amr: amrForFactor(pending.primaryAmr, factor),
+    };
+    const fail = () =>
+      sendMfaFailure(
+        realm,
+        res,
+        this.themeRender,
+        this.oauthService,
+        oauthParams,
+      );
+    try {
+      if (!stepUpSessionId) {
+        return await this.completeLogin(
+          realm,
+          user,
+          oauthParams,
+          req,
+          res,
+          context,
+          { rememberMe },
+        );
+      }
+      const session = await this.loginService.validateStepUpSession(
+        realm,
+        (req.cookies as Record<string, string>)?.[SESSION_COOKIE],
+        stepUpSessionId,
+        user.id,
+      );
+      if (!session) return fail();
+
+      const client = await this.oauthService.validateAuthRequest(
+        realm,
+        oauthParams as unknown as AuthorizeParams,
+      );
+      await this.sessionIssuer.assertBuiltInSignInAllowed(realm, client);
+      const risk = await this.stepUpService.getRiskRequiredAcr(
+        realm.id,
+        user.id,
+      );
+      if (risk && !satisfiesAcr(context.acr, risk)) return fail();
+      await this.stepUpService.recordStepUp(
+        session.id,
+        context.acr,
+        client.stepUpCacheDuration,
+      );
+      const result = await this.postAuth.continueAuthorization(
+        realm,
+        user,
+        client,
+        oauthParams,
+        { ...context, authTime: session.createdAt },
+        req,
+      );
+      this.sendBrowserResult(realm, res, result);
+    } catch {
+      return fail();
+    }
   }
 
   /**

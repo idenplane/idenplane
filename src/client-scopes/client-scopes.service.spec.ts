@@ -42,7 +42,7 @@ describe('ClientScopesService', () => {
     name: 'email-mapper',
     mapperType: 'oidc-usermodel-attribute-mapper',
     protocol: 'openid-connect',
-    config: {},
+    config: { 'claim.name': 'email', 'user.attribute': 'email' },
   };
 
   const mockClient = {
@@ -235,6 +235,7 @@ describe('ClientScopesService', () => {
       const result = await service.addMapper(mockRealm, 'scope-1', {
         name: 'email-mapper',
         mapperType: 'oidc-usermodel-attribute-mapper',
+        config: mockMapper.config,
       });
 
       expect(result).toEqual(mockMapper);
@@ -246,11 +247,77 @@ describe('ClientScopesService', () => {
           protocol: 'openid-connect',
           // Left out, so all three on, as the Keycloak admin console does.
           config: {
+            ...mockMapper.config,
             'access.token.claim': 'true',
             'id.token.claim': 'true',
             'userinfo.token.claim': 'true',
           },
         },
+      });
+    });
+
+    it('accepts the Keycloak protocolMapper alias and keeps its flat claim name', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      await service.addMapper(mockRealm, 'scope-1', {
+        name: 'roles',
+        protocolMapper: 'oidc-usermodel-realm-role-mapper',
+        config: { 'claim.name': 'role_names' },
+      });
+      expect(prisma.protocolMapper.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          mapperType: 'oidc-usermodel-realm-role-mapper',
+          config: expect.objectContaining({ 'claim.name': 'role_names' }),
+        }),
+      });
+    });
+
+    it('rejects a missing, unknown or conflicting mapper type', async () => {
+      for (const type of [
+        {},
+        { mapperType: 'unsupported' },
+        { protocolMapper: 'unsupported' },
+        {
+          mapperType: 'oidc-role-list-mapper',
+          protocolMapper: 'oidc-full-name-mapper',
+        },
+      ]) {
+        await expect(
+          service.addMapper(mockRealm, 'scope-1', { name: 'm', ...type }),
+        ).rejects.toThrow(/mapperType/);
+      }
+      expect(prisma.protocolMapper.create).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      [
+        'oidc-hardcoded-claim-mapper',
+        { 'claim.name': 'code', 'claim.value': '' },
+      ],
+      [
+        'oidc-audience-mapper',
+        { 'claim.name': 'aud', 'included.client.audience': 'api' },
+      ],
+      [
+        'oidc-audience-mapper',
+        { 'included.custom.audience': 'https://api.example.com' },
+      ],
+      ['oidc-role-list-mapper', {}],
+      ['oidc-group-membership-mapper', {}],
+      ['oidc-organization-membership-mapper', {}],
+      ['oidc-full-name-mapper', {}],
+      ['oidc-acr-amr-mapper', {}],
+    ])('accepts a minimal %s config', async (mapperType, config) => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      await service.addMapper(mockRealm, 'scope-1', {
+        name: 'm',
+        mapperType,
+        config,
+      });
+      expect(prisma.protocolMapper.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          mapperType,
+          config: expect.objectContaining(config),
+        }),
       });
     });
 
@@ -282,7 +349,11 @@ describe('ClientScopesService', () => {
           service.addMapper(mockRealm, 'scope-1', {
             name: 'm',
             mapperType: 'oidc-hardcoded-claim-mapper',
-            config: { 'id.token.claim': value },
+            config: {
+              'claim.name': 'team',
+              'claim.value': 'sales',
+              'id.token.claim': value,
+            },
           }),
         ).rejects.toThrow(BadRequestException);
         expect(prisma.protocolMapper.create).not.toHaveBeenCalled();
@@ -295,7 +366,7 @@ describe('ClientScopesService', () => {
       await expect(
         service.addMapper(mockRealm, 'bad-scope', {
           name: 'mapper',
-          mapperType: 'type',
+          mapperType: 'oidc-full-name-mapper',
         }),
       ).rejects.toThrow(NotFoundException);
     });
@@ -306,7 +377,7 @@ describe('ClientScopesService', () => {
   describe('updateMapper', () => {
     it('should update a protocol mapper', async () => {
       prisma.clientScope.findFirst.mockResolvedValue(mockScope);
-      prisma.protocolMapper.findFirst.mockResolvedValue({ id: 'mapper-1' });
+      prisma.protocolMapper.findFirst.mockResolvedValue(mockMapper);
       const updatedMapper = { ...mockMapper, name: 'renamed-mapper' };
       prisma.protocolMapper.update.mockResolvedValue(updatedMapper);
 
@@ -324,7 +395,7 @@ describe('ClientScopesService', () => {
       });
       expect(prisma.protocolMapper.findFirst).toHaveBeenCalledWith({
         where: { id: 'mapper-1', clientScopeId: mockScope.id },
-        select: { id: true, config: true },
+        select: { id: true, mapperType: true, protocol: true, config: true },
       });
     });
 
@@ -332,6 +403,7 @@ describe('ClientScopesService', () => {
       prisma.clientScope.findFirst.mockResolvedValue(mockScope);
       prisma.protocolMapper.findFirst.mockResolvedValue({
         id: 'mapper-1',
+        mapperType: 'oidc-role-list-mapper',
         config: {
           'claim.name': 'old',
           'access.token.claim': 'true',
@@ -362,6 +434,7 @@ describe('ClientScopesService', () => {
       prisma.clientScope.findFirst.mockResolvedValue(mockScope);
       prisma.protocolMapper.findFirst.mockResolvedValue({
         id: 'mapper-1',
+        mapperType: 'oidc-role-list-mapper',
         config: { 'claim.name': 'old' },
       });
       prisma.protocolMapper.update.mockResolvedValue(mockMapper);
@@ -375,10 +448,27 @@ describe('ClientScopesService', () => {
       );
     });
 
+    it('refuses to change the mapper type or protocol', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.findFirst.mockResolvedValue(mockMapper);
+      for (const change of [
+        { mapperType: 'oidc-full-name-mapper' },
+        { protocolMapper: 'oidc-role-list-mapper' },
+        { protocol: 'saml' },
+      ]) {
+        await expect(
+          service.updateMapper(mockRealm, 'scope-1', 'mapper-1', change),
+        ).rejects.toThrow(BadRequestException);
+      }
+      expect(prisma.protocolMapper.update).not.toHaveBeenCalled();
+    });
+
     it('refuses a target switch that is not true or false', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.findFirst.mockResolvedValue(mockMapper);
       await expect(
         service.updateMapper(mockRealm, 'scope-1', 'mapper-1', {
-          config: { 'access.token.claim': 'maybe' },
+          config: { ...mockMapper.config, 'access.token.claim': 'maybe' },
         }),
       ).rejects.toThrow(BadRequestException);
       expect(prisma.protocolMapper.update).not.toHaveBeenCalled();
@@ -406,6 +496,61 @@ describe('ClientScopesService', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    [
+      'oidc-usermodel-attribute-mapper',
+      { 'user.attribute': 'email' },
+      'claim.name',
+    ],
+    [
+      'oidc-usermodel-attribute-mapper',
+      { 'claim.name': 'mail' },
+      'user.attribute',
+    ],
+    [
+      'oidc-usermodel-attribute-mapper',
+      { 'claim.name': 'mail', 'user.attribute': 'unknown' },
+      'user.attribute',
+    ],
+    ['oidc-hardcoded-claim-mapper', { 'claim.value': 'a' }, 'claim.name'],
+    ['oidc-hardcoded-claim-mapper', { 'claim.name': 'team' }, 'claim.value'],
+    [
+      'oidc-hardcoded-claim-mapper',
+      { 'claim.name': 'team', 'claim.value': null },
+      'claim.value',
+    ],
+    ['oidc-usermodel-realm-role-mapper', {}, 'claim.name'],
+    ['oidc-role-list-mapper', { 'claim.name': '  ' }, 'claim.name'],
+    ['oidc-role-list-mapper', { 'claim.name': 'acr' }, 'reserved'],
+    ['oidc-audience-mapper', {}, 'included.client.audience'],
+    [
+      'oidc-audience-mapper',
+      { 'included.custom.audience': ' ' },
+      'included.custom.audience',
+    ],
+  ])(
+    'refuses invalid %s config %j on create and replacement',
+    async (mapperType, config, message) => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.findFirst.mockResolvedValue({
+        ...mockMapper,
+        mapperType,
+      });
+      await expect(
+        service.addMapper(mockRealm, 'scope-1', {
+          name: 'm',
+          mapperType,
+          config,
+        }),
+      ).rejects.toThrow(message);
+      await expect(
+        service.updateMapper(mockRealm, 'scope-1', 'mapper-1', { config }),
+      ).rejects.toThrow(message);
+      expect(prisma.protocolMapper.create).not.toHaveBeenCalled();
+      expect(prisma.protocolMapper.update).not.toHaveBeenCalled();
+    },
+  );
 
   // ─── removeMapper ──────────────────────────────────────
 

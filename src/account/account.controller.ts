@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Post,
+  UseFilters,
   UseGuards,
   Body,
   Req,
@@ -23,6 +24,7 @@ import {
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
 import { LoginService } from '../login/login.service.js';
+import { HostedMfaErrorFilter } from '../login/hosted-mfa-error.filter.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
@@ -73,7 +75,7 @@ import {
 /** The outcome of re-entering the current password on the account page. */
 type CurrentPasswordCheck = 'ok' | 'wrong' | 'locked';
 
-/** Why the last second factor cannot be removed (realm or organization). */
+/** Why a policy prevents removal of the last second factor. */
 const MFA_REQUIRED_MESSAGE = serverText('msgMfaRequiredCannotDisable');
 
 const ACCOUNT_LOCKED_MESSAGE = serverText('msgAccountLockedAttempts');
@@ -206,6 +208,17 @@ export class AccountController {
       const enrollment =
         await this.mfaService.getMfaEnrollment(enrollmentToken);
       if (enrollment && enrollment.realmId === realm.id) {
+        if (
+          enrollment.stepUpSessionId &&
+          !(await this.loginService.validateStepUpSession(
+            realm,
+            (req.cookies as Record<string, string>)?.[SESSION_COOKIE],
+            enrollment.stepUpSessionId,
+            enrollment.userId,
+          ))
+        ) {
+          throw new BadRequestException(serverText('msgSignInExpiredAgain'));
+        }
         const user = await this.loginService.findUserById(enrollment.userId);
         if (user?.enabled) {
           return {
@@ -214,6 +227,7 @@ export class AccountController {
             enrollmentVerified: !!enrollment.verified,
           };
         }
+        throw new BadRequestException(serverText('msgSignInExpiredAgain'));
       }
     }
     const user = await this.getSessionUser(realm, req);
@@ -638,6 +652,7 @@ export class AccountController {
   // ─── TOTP SETUP ─────────────────────────────────────────
 
   @Get('totp-setup')
+  @UseFilters(HostedMfaErrorFilter)
   async showTotpSetup(
     @CurrentRealm() realm: Realm,
     @Req() req: Request,
@@ -653,11 +668,8 @@ export class AccountController {
     const totpEnabled = await this.mfaService.isTotpEnabled(user.id);
     if (enrollmentToken && (totpEnabled || enrollmentVerified)) {
       if (!enrollmentVerified) {
-        // Enrolled somewhere else meanwhile: sign in normally with the code.
-        res.clearCookie(MFA_ENROLLMENT_COOKIE, {
-          path: `/realms/${realm.name}`,
-        });
-        return res.redirect(`/realms/${realm.name}/login`);
+        // Another enrolment cannot prove this sign-in's second factor.
+        throw new ConflictException(serverText('msgTwoFactorAlreadyEnabled'));
       }
       // Activated here but the page was reloaded before "Continue".
       const csrfToken = this.csrfService.formToken(realm.name, req, res);
@@ -690,7 +702,7 @@ export class AccountController {
         user.username,
       );
     } catch (err) {
-      if (!(err instanceof ConflictException)) throw err;
+      if (enrollmentToken || !(err instanceof ConflictException)) throw err;
       return res.redirect(`/realms/${realm.name}/account/totp-setup`);
     }
 
@@ -730,6 +742,7 @@ export class AccountController {
   }
 
   @Post('totp-setup')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async handleTotpSetup(
@@ -845,6 +858,7 @@ export class AccountController {
   }
 
   @Get('sms-setup')
+  @UseFilters(HostedMfaErrorFilter)
   async showSmsSetup(
     @CurrentRealm() realm: Realm,
     @Req() req: Request,
@@ -914,6 +928,7 @@ export class AccountController {
    * (fresh token, so its own guess budget) for the submitted number.
    */
   @Post('sms-setup/send')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async sendSmsSetupCode(
@@ -1025,6 +1040,7 @@ export class AccountController {
   }
 
   @Post('sms-setup/verify')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async verifySmsSetupCode(
@@ -1206,6 +1222,7 @@ export class AccountController {
   }
 
   @Get('email-otp-setup')
+  @UseFilters(HostedMfaErrorFilter)
   async showEmailOtpSetup(
     @CurrentRealm() realm: Realm,
     @Req() req: Request,
@@ -1271,6 +1288,7 @@ export class AccountController {
    * (after the password, for a signed-in user).
    */
   @Post('email-otp-setup/send')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async sendEmailOtpSetupCode(
@@ -1362,6 +1380,7 @@ export class AccountController {
   }
 
   @Post('email-otp-setup/verify')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async verifyEmailOtpSetupCode(
@@ -1550,6 +1569,7 @@ export class AccountController {
   }
 
   @Get('security-key-setup')
+  @UseFilters(HostedMfaErrorFilter)
   async showSecurityKeySetup(
     @CurrentRealm() realm: Realm,
     @Req() req: Request,
@@ -1636,6 +1656,7 @@ export class AccountController {
    * at the MFA level with `amr` `hwk`.
    */
   @Post('security-key-setup')
+  @UseFilters(HostedMfaErrorFilter)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
   async handleSecurityKeySetup(

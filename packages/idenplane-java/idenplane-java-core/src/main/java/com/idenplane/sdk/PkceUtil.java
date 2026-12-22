@@ -24,6 +24,11 @@ public final class PkceUtil {
      * @return a new code verifier
      */
     public static String generateCodeVerifier() {
+        return randomBase64Url();
+    }
+
+    // Draw independent values for the verifier, state and OIDC nonce.
+    static String randomBase64Url() {
         byte[] bytes = new byte[32];
         SECURE_RANDOM.nextBytes(bytes);
         return base64UrlEncode(bytes);

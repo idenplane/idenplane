@@ -344,24 +344,34 @@ describe('ProtocolMapperExecutor', () => {
       });
     });
 
-    it('should not add roles when claim name is not realm_access', () => {
+    it.each([
+      ['oidc-role-list-mapper', 'groups'],
+      ['oidc-role-list-mapper', 'app.roles'],
+      ['oidc-usermodel-realm-role-mapper', 'role_names'],
+    ])('writes only flat realm roles for %s under %s', (mapperType, name) => {
       const mapper: ProtocolMapper = {
         id: 'mapper-15',
         clientScopeId: 'scope-1',
         protocol: 'openid-connect',
-        mapperType: 'oidc-role-list-mapper',
+        mapperType,
         name: 'role-mapper',
         config: {
-          'claim.name': 'custom_roles',
+          'claim.name': name,
+          'id.token.claim': 'true',
+          'userinfo.token.claim': true,
         },
         createdAt: new Date(),
         updatedAt: new Date(),
       };
 
-      const payload = {};
-      executor.executeMappers([mapper], context, payload);
-
-      expect(payload).toEqual({});
+      for (const target of ['access', 'id', 'userinfo'] as const) {
+        expect(executor.executeMappers([mapper], context, {}, target)).toEqual({
+          [name]: ['admin', 'user'],
+        });
+      }
+      expect(
+        executor.executeMappers([mapper], { ...context, realmRoles: [] }, {}),
+      ).toEqual({ [name]: [] });
     });
   });
 

@@ -331,20 +331,31 @@ describe('OIDC Flows (e2e)', () => {
         'id.token.claim': false,
         'userinfo.token.claim': false,
       });
-      // A claim only the server sets stays the server's.
-      await addMapper('nonce', {});
-      await addMapper('sub', {});
+      // Older or imported mappers can name reserved claims. Even then
+      // those claims stay the server's.
+      await ctx.prisma.protocolMapper.createMany({
+        data: ['nonce', 'sub'].map((name) => ({
+          name,
+          clientScopeId: scope.body.id as string,
+          mapperType: 'oidc-hardcoded-claim-mapper',
+          config: {
+            'claim.name': name,
+            'claim.value': `${name}-value`,
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'true',
+          },
+        })),
+      });
 
-      const res = {
-        body: await userTokens(app, {
-          realm: REALM_NAME,
-          scope: 'openid profile',
-        }),
-      };
-      tokens = res.body;
+      const { access_token, id_token } = await userTokens(app, {
+        realm: REALM_NAME,
+        scope: 'openid profile',
+      });
+      if (!id_token) throw new Error('Expected an ID token for openid');
+      tokens = { access_token, id_token };
     });
 
-    it('refuses a target switch that is not true or false', async () => {
+    it('refuses unsupported types, reserved names, invalid switches and incomplete configs', async () => {
       const scopes = await admin(
         request(app.getHttpServer()).get(
           `/admin/realms/${REALM_NAME}/client-scopes`,
@@ -353,17 +364,30 @@ describe('OIDC Flows (e2e)', () => {
       const profile = (scopes.body as { id: string; name: string }[]).find(
         (s) => s.name === 'profile',
       )!;
-      await admin(
-        request(app.getHttpServer())
-          .post(
-            `/admin/realms/${REALM_NAME}/client-scopes/${profile.id}/protocol-mappers`,
-          )
-          .send({
-            name: 'bad',
-            mapperType: 'oidc-hardcoded-claim-mapper',
-            config: { 'id.token.claim': 'yes' },
-          }),
-      ).expect(400);
+      const path = `/admin/realms/${REALM_NAME}/client-scopes/${profile.id}/protocol-mappers`;
+      const mapper = {
+        name: 'team',
+        mapperType: 'oidc-hardcoded-claim-mapper',
+        config: { 'claim.name': 'team', 'claim.value': 'sales' },
+      };
+      const http = () => request(app.getHttpServer());
+      const created = await admin(http().post(path)).send(mapper).expect(201);
+      const url = `${path}/${created.body.id}`;
+      for (const change of [
+        { mapperType: 'unknown' },
+        { config: { ...mapper.config, 'id.token.claim': 'yes' } },
+        { config: { ...mapper.config, 'claim.name': 'sub' } },
+        { config: { 'claim.name': 'team' } },
+        { config: [] },
+      ]) {
+        await admin(http().post(path))
+          .send({ ...mapper, ...change, name: 'bad' })
+          .expect(400);
+        await admin(http().put(url)).send(change).expect(400);
+      }
+      await admin(http().put(url))
+        .send({ ...mapper, protocol: 'openid-connect' })
+        .expect(200);
     });
 
     it('puts each claim in the access token only when its mapper says so', () => {

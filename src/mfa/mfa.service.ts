@@ -18,7 +18,7 @@ import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import type { Realm } from '@prisma/client';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { totpSecret } from './totp-secret.js';
-import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
+import { membershipRequiresMfa } from './membership-mfa.js';
 import {
   generateRecoveryCode,
   isLegacyRecoveryCode,
@@ -121,11 +121,12 @@ export function webAuthnMfaBinding(
 
 const TOTP_SETUP_TTL_MS = 15 * 60 * 1000;
 
-/** The shape of the JSON object stored in PendingAction.data for MFA challenges. */
-interface MfaChallengeData {
+/** Server-side continuation shared by hosted MFA challenges and enrolment. */
+export interface PendingMfa {
   userId: string;
   realmId: string;
-  clientId?: string;
+  /** A hosted step-up must finish against the same live SSO session. */
+  stepUpSessionId?: string;
   oauthParams?: Record<string, string>;
   /** RFC 8176 methods of the first factor; absent means a password. */
   primaryAmr?: string[];
@@ -133,19 +134,12 @@ interface MfaChallengeData {
   rememberMe?: boolean;
 }
 
-/**
- * A password-verified sign-in that is waiting for the user to enrol TOTP
- * because the realm requires MFA. It is deliberately *not* an SSO session:
- * it only unlocks the TOTP setup page, and the real session is created once
- * enrolment succeeds.
- */
-export interface MfaEnrollmentData {
-  userId: string;
-  realmId: string;
-  oauthParams?: Record<string, string>;
-  rememberMe?: boolean;
-  /** RFC 8176 methods of the first factor; absent means a password. */
-  primaryAmr?: string[];
+interface MfaChallengeData extends PendingMfa {
+  clientId?: string;
+}
+
+/** Only unlocks factor setup. A verified enrolment can resume sign-in once. */
+export interface MfaEnrollmentData extends PendingMfa {
   /** Set once the user has activated a second factor with this enrolment. */
   verified?: boolean;
   /** Which factor was enrolled (absent on older rows: TOTP). */
@@ -786,12 +780,12 @@ export class MfaService {
   /**
    * Whether a policy makes a second factor mandatory for the user, so a
    * user without one must enrol at sign-in and may not remove the last
-   * one: the realm's `mfaRequired`, or an organization the user is a
-   * member of with `requireMfa` on.
+   * one: the realm's `mfaRequired`, or an organization, group or effective
+   * realm role with `requireMfa` on.
    */
   async isMfaPolicyRequired(realm: Realm, userId: string): Promise<boolean> {
     if (realm.mfaRequired) return true;
-    return organizationRequiresMfa(this.prisma, realm.id, userId);
+    return membershipRequiresMfa(this.prisma, realm.id, userId);
   }
 
   private static readonly MAX_MFA_ATTEMPTS = 5;
@@ -803,6 +797,7 @@ export class MfaService {
     clientId?: string,
     primaryAmr?: string[],
     rememberMe?: boolean,
+    stepUpSessionId?: string,
   ): Promise<string> {
     const windowStart = new Date(
       Date.now() - MFA_CHALLENGE_RATE_LIMIT_WINDOW_SECONDS * 1000,
@@ -827,6 +822,7 @@ export class MfaService {
     const challengeData: MfaChallengeData = {
       userId,
       realmId,
+      stepUpSessionId,
       clientId,
       oauthParams,
       primaryAmr,
@@ -886,6 +882,7 @@ export class MfaService {
     userId: string;
     realmId: string;
     clientId?: string;
+    oauthParams?: Record<string, string>;
   } | null> {
     const action = await this.prisma.pendingAction.findUnique({
       where: { tokenHash: this.crypto.sha256(challengeToken) },
@@ -898,6 +895,7 @@ export class MfaService {
       userId: data.userId,
       realmId: data.realmId,
       clientId: data.clientId,
+      oauthParams: data.oauthParams,
     };
   }
 
@@ -905,14 +903,9 @@ export class MfaService {
    * Validates the challenge without consuming it, increments attempt counter.
    * Returns null if challenge is invalid, expired, or max attempts exceeded.
    */
-  async validateMfaChallengeWithAttemptCheck(challengeToken: string): Promise<{
-    userId: string;
-    realmId: string;
-    clientId?: string;
-    oauthParams?: Record<string, string>;
-    primaryAmr?: string[];
-    rememberMe?: boolean;
-  } | null> {
+  async validateMfaChallengeWithAttemptCheck(
+    challengeToken: string,
+  ): Promise<MfaChallengeData | null> {
     const tokenHash = this.crypto.sha256(challengeToken);
 
     // Spend one attempt atomically before anything is checked. A
@@ -945,16 +938,7 @@ export class MfaService {
       where: { tokenHash },
     });
     if (!action) return null;
-    const data = action.data as unknown as MfaChallengeData;
-
-    return {
-      userId: data.userId,
-      realmId: data.realmId,
-      clientId: data.clientId,
-      oauthParams: data.oauthParams,
-      primaryAmr: data.primaryAmr,
-      rememberMe: data.rememberMe,
-    };
+    return action.data as unknown as MfaChallengeData;
   }
 
   /**

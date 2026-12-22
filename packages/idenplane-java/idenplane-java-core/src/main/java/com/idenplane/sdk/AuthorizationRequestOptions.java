@@ -12,15 +12,14 @@ import java.util.Set;
 
 /**
  * Optional parameters of the authorization request built by
- * {@link IdenplaneClient#buildAuthorizationUrl(String, String, String, List, AuthorizationRequestOptions)}.
- * Each is sent only when set.
+ * {@link IdenplaneClient#buildAuthorizationRequest(String, List, AuthorizationRequestOptions)}.
  *
  * <pre>{@code
  * // Open the login page in the user's language
  * AuthorizationRequestOptions options = AuthorizationRequestOptions.builder()
  *     .uiLocales(request.getLocale().toLanguageTag())
  *     .build();
- * String url = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of(), options);
+ * AuthorizationRequest login = client.buildAuthorizationRequest(redirectUri, List.of(), options);
  * }</pre>
  *
  * <p>Instances are immutable.
@@ -37,6 +36,7 @@ public final class AuthorizationRequestOptions {
 
     private static final AuthorizationRequestOptions NONE = builder().build();
 
+    private final String nonce;
     private final List<String> uiLocales;
     private final String loginHint;
     private final String prompt;
@@ -45,6 +45,7 @@ public final class AuthorizationRequestOptions {
     private final Map<String, String> extraParams;
 
     private AuthorizationRequestOptions(Builder builder) {
+        this.nonce = builder.nonce;
         this.uiLocales = builder.uiLocales == null ? null : Collections.unmodifiableList(new ArrayList<>(builder.uiLocales));
         this.loginHint = builder.loginHint;
         this.prompt = builder.prompt;
@@ -61,6 +62,11 @@ public final class AuthorizationRequestOptions {
     /** Options that add nothing to the request. */
     public static AuthorizationRequestOptions none() {
         return NONE;
+    }
+
+    /** The caller's nonce, or {@code null} to generate a fresh nonce for each request. */
+    public String getNonce() {
+        return nonce;
     }
 
     /** The {@code ui_locales} languages, or {@code null} when not set. */
@@ -132,6 +138,7 @@ public final class AuthorizationRequestOptions {
      * Builder for {@link AuthorizationRequestOptions}.
      */
     public static final class Builder {
+        private String nonce;
         private List<String> uiLocales;
         private String loginHint;
         private String prompt;
@@ -140,6 +147,20 @@ public final class AuthorizationRequestOptions {
         private final Map<String, String> extraParams = new LinkedHashMap<>();
 
         private Builder() {
+        }
+
+        /**
+         * Supplies a fresh, unpredictable nonce for one sign-in. By default the SDK generates
+         * one each time it builds a request.
+         *
+         * @throws IllegalArgumentException if the supplied nonce is blank
+         */
+        public Builder nonce(String nonce) {
+            if (nonce != null && nonce.isBlank()) {
+                throw new IllegalArgumentException("nonce must not be blank");
+            }
+            this.nonce = nonce;
+            return this;
         }
 
         /**

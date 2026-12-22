@@ -883,6 +883,32 @@ describe('MfaService', () => {
   // isMfaRequired
   // ────────────────────────────────────────────────────────────────────
   describe('isMfaRequired', () => {
+    it('requires MFA only for members of managers on an otherwise optional realm', async () => {
+      const realm = { id: 'realm-1', mfaRequired: false } as Realm;
+      prisma.userCredential.findMany.mockResolvedValue([]);
+      prisma.userGroup.findMany.mockImplementation(({ where }) =>
+        Promise.resolve(
+          where.userId === 'member' ? [{ groupId: 'managers' }] : [],
+        ),
+      );
+      prisma.group.findMany.mockResolvedValue([
+        { parentId: null, groupRoles: [] },
+      ]);
+      prisma.group.findFirst.mockResolvedValue({ id: 'managers' });
+
+      await expect(service.isMfaRequired(realm, 'member')).resolves.toBe(true);
+      await expect(service.isMfaRequired(realm, 'other')).resolves.toBe(false);
+      expect(prisma.group.findFirst).toHaveBeenCalledTimes(1);
+      expect(prisma.group.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: realm.id,
+          requireMfa: true,
+          id: { in: ['managers'] },
+        },
+        select: { id: true },
+      });
+    });
+
     it('should return true when realm.mfaRequired is true', async () => {
       const realm = { id: 'realm-1', mfaRequired: true } as Realm;
 
@@ -925,6 +951,64 @@ describe('MfaService', () => {
   });
 
   describe('isMfaPolicyRequired', () => {
+    it('checks a directly assigned realm role and ignores client roles', async () => {
+      const realm = { id: 'realm-1' } as Realm;
+      prisma.userRole.findMany.mockResolvedValue([
+        { role: { id: 'local', clientId: 'app' } },
+        { role: { id: 'global', clientId: null } },
+      ]);
+      prisma.role.findFirst.mockResolvedValue({ id: 'global' });
+      await expect(service.isMfaPolicyRequired(realm, 'member')).resolves.toBe(
+        true,
+      );
+      expect(prisma.role.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: realm.id,
+          clientId: null,
+          requireMfa: true,
+          id: { in: ['global'] },
+        },
+        select: { id: true },
+      });
+    });
+
+    it('checks ancestors and realm roles inside their mapped composites', async () => {
+      const realm = { id: 'realm-1' } as Realm;
+      prisma.userGroup.findMany.mockResolvedValue([{ groupId: 'team' }]);
+      prisma.group.findMany
+        .mockResolvedValueOnce([{ parentId: 'managers', groupRoles: [] }])
+        .mockResolvedValueOnce([
+          {
+            parentId: null,
+            groupRoles: [{ role: { id: 'bundle', clientId: 'app' } }],
+          },
+        ]);
+      prisma.roleComposite.findMany.mockResolvedValueOnce([
+        { childRole: { id: 'approver', clientId: null } },
+      ]);
+      prisma.role.findFirst.mockResolvedValue({ id: 'approver' });
+      await expect(service.isMfaPolicyRequired(realm, 'member')).resolves.toBe(
+        true,
+      );
+      expect(prisma.group.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: realm.id,
+          requireMfa: true,
+          id: { in: ['team', 'managers'] },
+        },
+        select: { id: true },
+      });
+      expect(prisma.role.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: realm.id,
+          clientId: null,
+          requireMfa: true,
+          id: { in: ['approver'] },
+        },
+        select: { id: true },
+      });
+    });
+
     it("is the realm's setting, without a lookup, when it is on", async () => {
       const realm = { id: 'realm-1', mfaRequired: true } as Realm;
       expect(await service.isMfaPolicyRequired(realm, 'user-1')).toBe(true);

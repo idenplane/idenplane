@@ -1,5 +1,6 @@
 import { SUPPORTED_SCOPES } from './scopes.constants.js';
 import { ORGANIZATION_SCOPE } from './organization-scope.js';
+import { GROUPS_SCOPE } from './group-membership-claim.js';
 
 /**
  * A request named a client scope of the realm that is not assigned to the
@@ -44,8 +45,8 @@ export function splitScopes(scopeString?: string): string[] {
 
 /**
  * Whether a client scope of the realm can be granted in a token's `scope`:
- * every scope an admin created, the built-in OIDC scopes, and the built-in
- * `organization` scope. Not the other built-in ones (`web-origins`).
+ * every scope an admin created, the built-in OIDC scopes and the two
+ * membership scopes. Membership scopes always require a client assignment.
  */
 export function isTokenClientScope(scope: {
   name: string;
@@ -54,6 +55,7 @@ export function isTokenClientScope(scope: {
   return (
     !scope.builtIn ||
     isBuiltInScope(scope.name) ||
+    scope.name === GROUPS_SCOPE ||
     scope.name === ORGANIZATION_SCOPE
   );
 }

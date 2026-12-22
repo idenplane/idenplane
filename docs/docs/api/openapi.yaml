@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 1.4.0
+  version: 1.5.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -143,7 +143,9 @@ paths:
         '204':
           description: Session ended successfully
         '302':
-          description: Redirect after RP-initiated logout
+          description: Redirect to the registered post_logout_redirect_uri or, if refused, to the realm sign-in page with error=msgLogoutReturnFailed
+        '400':
+          description: Invalid logout form fields
         '401':
           description: Invalid refresh token
       summary: End session / logout (POST)
@@ -165,12 +167,14 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Signed-out page for a browser navigation
         '204':
           description: Session ended; no post_logout_redirect_uri provided
         '302':
-          description: Redirect to post_logout_redirect_uri after session teardown
+          description: Redirect to the registered post_logout_redirect_uri or, if refused, to the realm sign-in page with error=msgLogoutReturnFailed
         '400':
-          description: post_logout_redirect_uri does not match any registered URI
+          description: Malformed logout query
       summary: RP-Initiated Logout (GET, OIDC spec)
       tags:
         - Tokens
@@ -2330,6 +2334,7 @@ paths:
         - Clients
   /realms/{realmName}/step-up/challenge:
     get:
+      description: For JSON clients. Start browser sign-in at the authorization endpoint, which handles hosted verification and enrolment.
       operationId: StepUpController_challenge
       parameters:
         - name: realmName
@@ -4002,7 +4007,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateRoleDto'
+              $ref: '#/components/schemas/CreateRealmRoleDto'
       responses:
         '201':
           description: Realm role created
@@ -4099,7 +4104,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRoleDto'
+              $ref: '#/components/schemas/UpdateRealmRoleDto'
       responses:
         '200':
           description: Realm role updated
@@ -4133,7 +4138,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRoleDto'
+              $ref: '#/components/schemas/UpdateRealmRoleDto'
       responses:
         '200':
           description: Realm role updated
@@ -7824,6 +7829,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         clientId:
                           type: string
                           nullable: true
@@ -7850,6 +7857,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         parentName:
                           type: string
                           nullable: true
@@ -9169,6 +9178,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         clientId:
                           type: string
                           nullable: true
@@ -9195,6 +9206,8 @@ paths:
                         description:
                           type: string
                           nullable: true
+                        requireMfa:
+                          type: boolean
                         parentName:
                           type: string
                           nullable: true
@@ -10519,6 +10532,8 @@ paths:
                       description:
                         type: string
                         nullable: true
+                      requireMfa:
+                        type: boolean
                       clientId:
                         type: string
                         nullable: true
@@ -10545,6 +10560,8 @@ paths:
                       description:
                         type: string
                         nullable: true
+                      requireMfa:
+                        type: boolean
                       parentName:
                         type: string
                         nullable: true
@@ -14002,6 +14019,12 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProtocolMapperDto'
       responses:
         '201':
           description: Protocol mapper added
@@ -14036,9 +14059,17 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProtocolMapperDto'
       responses:
         '200':
           description: Updated
+        '400':
+          description: Invalid mapper type or config
         '401':
           description: Unauthorized
         '404':
@@ -19295,7 +19326,7 @@ components:
           description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
         requiredAcr:
           type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. A weaker session requires a hosted challenge or enrolment. If the level cannot be reached, the client receives unmet_authentication_requirements. Use `null` (or omit) for no enforcement.
           example: urn:idenplane:acr:mfa
         stepUpCacheDuration:
           type: number
@@ -19473,7 +19504,7 @@ components:
           description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
         requiredAcr:
           type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. A weaker session requires a hosted challenge or enrolment. If the level cannot be reached, the client receives unmet_authentication_requirements. Use `null` (or omit) for no enforcement.
           example: urn:idenplane:acr:mfa
         stepUpCacheDuration:
           type: number
@@ -20241,7 +20272,7 @@ components:
           type: object
           example: my-app
           description: 'Role mappers: the clientId of the client whose role `target` is. Without it, `target` is a realm role.'
-    CreateRoleDto:
+    CreateRealmRoleDto:
       type: object
       properties:
         name:
@@ -20250,9 +20281,13 @@ components:
         description:
           type: string
           example: Administrator role
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for everyone who holds this realm role, including through groups and composites.
       required:
         - name
-    UpdateRoleDto:
+    UpdateRealmRoleDto:
       type: object
       properties:
         name:
@@ -20261,6 +20296,10 @@ components:
         description:
           type: string
           example: Administrator role
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for everyone who holds this realm role, including through groups and composites.
     ClientRoleNamesDto:
       type: object
       properties:
@@ -20294,6 +20333,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ClientRoleNamesDto'
+    CreateRoleDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: admin
+        description:
+          type: string
+          example: Administrator role
+      required:
+        - name
+    UpdateRoleDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: admin
+        description:
+          type: string
+          example: Administrator role
     AssignRolesDto:
       type: object
       properties:
@@ -20325,6 +20384,10 @@ components:
         parentId:
           type: string
           nullable: true
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for members of this group and its subgroups.
         path:
           type: string
       required:
@@ -20340,6 +20403,10 @@ components:
         parentId:
           type: string
           nullable: true
+        requireMfa:
+          type: boolean
+          default: false
+          description: Require MFA for members of this group and its subgroups.
         path:
           type: string
     RegisterDto:
@@ -22358,6 +22425,100 @@ components:
           type: string
         protocol:
           type: string
+    CreateProtocolMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Realm role names
+        mapperType:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          example: oidc-role-list-mapper
+          description: Required on create unless protocolMapper is supplied. The type cannot change on update.
+        protocolMapper:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          description: Keycloak alias for mapperType.
+        protocol:
+          type: string
+          default: openid-connect
+          description: The protocol cannot change on update.
+        config:
+          type: object
+          additionalProperties: true
+          description: Use claim.name with user.attribute (username, email, emailVerified, firstName or lastName) for a user field or with claim.value for a fixed value. The role list defaults to nested realm_access. The Keycloak realm role mapper requires claim.name for its flat array. Groups accept claim.name, full.path and introspection.token.claim. Organizations accept claim.name, addOrganizationId and addOrganizationAttributes. Audiences require included.client.audience or included.custom.audience. Full name and acr/amr need no keys. Only userinfo.token.claim applies to acr/amr. The access.token.claim, id.token.claim and userinfo.token.claim switches accept booleans or the strings "true" and "false". A PUT replaces the config but preserves omitted switches.
+          example:
+            claim.name: role_names
+            access.token.claim: 'true'
+            id.token.claim: 'false'
+            userinfo.token.claim: 'true'
+      required:
+        - name
+    UpdateProtocolMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: Realm role names
+        mapperType:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          example: oidc-role-list-mapper
+          description: Required on create unless protocolMapper is supplied. The type cannot change on update.
+        protocolMapper:
+          type: string
+          enum:
+            - oidc-usermodel-attribute-mapper
+            - oidc-hardcoded-claim-mapper
+            - oidc-role-list-mapper
+            - oidc-usermodel-realm-role-mapper
+            - oidc-audience-mapper
+            - oidc-full-name-mapper
+            - oidc-organization-membership-mapper
+            - oidc-group-membership-mapper
+            - oidc-acr-amr-mapper
+          description: Keycloak alias for mapperType.
+        protocol:
+          type: string
+          default: openid-connect
+          description: The protocol cannot change on update.
+        config:
+          type: object
+          additionalProperties: true
+          description: Use claim.name with user.attribute (username, email, emailVerified, firstName or lastName) for a user field or with claim.value for a fixed value. The role list defaults to nested realm_access. The Keycloak realm role mapper requires claim.name for its flat array. Groups accept claim.name, full.path and introspection.token.claim. Organizations accept claim.name, addOrganizationId and addOrganizationAttributes. Audiences require included.client.audience or included.custom.audience. Full name and acr/amr need no keys. Only userinfo.token.claim applies to acr/amr. The access.token.claim, id.token.claim and userinfo.token.claim switches accept booleans or the strings "true" and "false". A PUT replaces the config but preserves omitted switches.
+          example:
+            claim.name: role_names
+            access.token.claim: 'true'
+            id.token.claim: 'false'
+            userinfo.token.claim: 'true'
     AssignScopeDto:
       type: object
       properties:
@@ -22776,7 +22937,7 @@ components:
       properties:
         version:
           type: string
-          example: 1.4.0
+          example: 1.5.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'

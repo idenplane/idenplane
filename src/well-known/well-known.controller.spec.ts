@@ -255,7 +255,7 @@ describe('WellKnownController', () => {
       }
     });
 
-    it('lists the five built-in scopes without a scopes service', async () => {
+    it('lists the token scopes of a new client without a scopes service', async () => {
       const result = await controller.discovery(realm);
 
       expect(result.scopes_supported).toEqual([
@@ -264,14 +264,16 @@ describe('WellKnownController', () => {
         'email',
         'roles',
         'offline_access',
+        'groups',
       ]);
+      expect(result.claims_supported).toContain('groups');
     });
 
     it("lists the realm's client scopes in scopes_supported", async () => {
       const scopes = {
         realmScopeNames: jest
           .fn()
-          .mockResolvedValue(['openid', 'profile', 'orders:read']),
+          .mockResolvedValue(['openid', 'profile', 'groups', 'orders:read']),
       };
       const withScopes = new WellKnownController(
         prisma as any,
@@ -287,8 +289,10 @@ describe('WellKnownController', () => {
       expect(result.scopes_supported).toEqual([
         'openid',
         'profile',
+        'groups',
         'orders:read',
       ]);
+      expect(result.claims_supported).toContain('groups');
     });
 
     it('never lists a stored name that client scope names may no longer have', async () => {
