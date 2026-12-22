@@ -136,7 +136,7 @@ end post_auth;
 
 APEX picks up membership changes at the next sign-in. An open session keeps the groups it enabled at sign-in.
 
-**Using realm roles.** The built-in `roles` scope puts nested roles in the access token by default. To send a flat array to UserInfo, add an `oidc-role-list-mapper` with a custom `claim.name` such as `role_names` and enable `userinfo.token.claim`. Use that claim name in **Additional User Attributes** and in both JSON lookups above. For the role `manager`, check for `MANAGER` in the authorization scheme. See [Roles and groups in tokens](https://docs.idenplane.com/guides/roles-and-groups-in-tokens/).
+**Using realm roles.** The built-in `roles` scope puts nested roles in the access token by default. To send a flat array to UserInfo, add an `oidc-role-list-mapper` with a custom `claim.name` such as `role_names` and enable `userinfo.token.claim`. Use that claim name in **Additional User Attributes** and in both JSON lookups above. For the role `manager`, check for `MANAGER` in the authorization scheme. See [Roles and groups in tokens](./roles-and-groups-in-tokens.mdx).
 
 ### Require MFA
 
