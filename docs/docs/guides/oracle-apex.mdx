@@ -1,0 +1,275 @@
+---
+id: oracle-apex
+title: Oracle APEX
+description: Set up APEX Social Sign-In with Idenplane, authorize pages with dynamic groups and protect ORDS REST APIs with access tokens.
+---
+
+# Oracle APEX
+
+Use Idenplane as the OpenID Connect provider for [APEX Social Sign-In](#sign-in). In this example, employees sign in to Leave Requests and only members of the `managers` group can open **Approvals**. A second APEX application can reuse the same Idenplane session.
+
+You can also [protect REST APIs served by Oracle REST Data Services (ORDS)](#ords) independently of APEX sign-in. A service gets an access token for the API and ORDS checks which operations it may call.
+
+The proof of concept ran on **2026-12-22** with **Idenplane 1.3.0**, **Oracle APEX 26.2.0**, **ORDS 26.3.2** and **Oracle AI Database 26ai Free**. It used a manually configured group mapper. This guide uses the current Idenplane release for the built-in `groups` scope, UserInfo mappers, MFA and logout diagnostics.
+
+## Prerequisites
+
+- An Idenplane realm with a test user and access to the [admin API](../api/index.mdx#authentication).
+- For sign-in, an APEX application served by ORDS and access to its **Shared Components**.
+- For the API, a REST-enabled schema with handlers you can protect with ORDS privileges.
+
+The examples use `curl`, `jq` and an admin API key in `ADMIN_API_KEY`. Replace `auth.example.com`, `apex.example.com` and the realm `apex-demo` with yours. All admin API paths are relative to `$ADMIN`.
+
+```bash
+ADMIN=https://auth.example.com/api/v1/admin/realms/apex-demo
+```
+
+## Part 1. Sign in with APEX Social Sign-In {#sign-in}
+
+### Let the database reach Idenplane
+
+The browser visits the sign-in page, but **Oracle Database** exchanges the authorization code and calls UserInfo. Both must reach the same issuer URL, here `https://auth.example.com/realms/apex-demo`. If the database uses internal DNS, make that hostname resolve there too.
+
+Give the **APEX schema** a network ACL that permits outbound connections to the Idenplane host and port. For HTTPS, configure an Oracle Wallet with the certificate chain the database needs to trust that host.
+
+### Register the APEX client
+
+Register a [confidential client](../api/clients.md#create-client) with the authorization code grant. APEX sent no PKCE parameters in the tested flow. Idenplane accepts this for a confidential client and requires PKCE for a public one.
+
+```bash
+LEAVE_APP_SECRET=$(curl -fsS -X POST "$ADMIN/clients" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "clientId": "leave-app",
+    "clientType": "CONFIDENTIAL",
+    "grantTypes": ["authorization_code"],
+    "tokenEndpointAuthMethod": "client_secret_basic",
+    "redirectUris": ["https://apex.example.com/ords/apex_authentication.callback"],
+    "postLogoutRedirectUris": ["https://apex.example.com/ords/r/demo/leave-requests/home"]
+  }' | jq -er '.clientSecret')
+```
+
+| Client setting | What to register |
+|---|---|
+| `redirectUris` | **One callback per ORDS instance.** Applications on this instance share `https://apex.example.com/ords/apex_authentication.callback`. |
+| `postLogoutRedirectUris` | **One exact return URL per application** using this client. Include the full path and match any trailing slash. Wildcards are rejected by default. |
+
+The create response shows the generated `clientSecret` once. Store the client ID `leave-app` and the value of `LEAVE_APP_SECRET` in an APEX web credential named `Idenplane leave-app` (static ID `IDENPLANE_LEAVE_APP`).
+
+### Configure Social Sign-In
+
+In the application, open **Shared Components → Authentication Schemes → Create → Social Sign-In**. Make this the current authentication scheme.
+
+| Field | Value |
+|---|---|
+| Credential Store | `Idenplane leave-app` |
+| Authentication Provider | **OpenID Connect Provider** |
+| Discovery URL | `https://auth.example.com/realms/apex-demo/.well-known/openid-configuration` |
+| Token Authentication Method | **Basic Authentication** (`client_secret_basic`). Discovery also lists `client_secret_post`, but this client uses Basic. |
+| Scope | `profile,email` for sign-in alone. APEX adds `openid` itself. |
+| Username | `#preferred_username#`, converted to upper case |
+| Post-Logout URL | `https://apex.example.com/ords/r/demo/leave-requests/home` |
+
+:::tip
+Enter the plain application URL in **Post-Logout URL**. APEX calls the `end_session_endpoint` from discovery itself, sends `id_token_hint` and passes this field as `post_logout_redirect_uri`. Entering Idenplane's logout endpoint here caused the return to the application to fail.
+:::
+
+Open the application and sign in. A user named `sara` should appear as `SARA` in APEX. To check single sign-on, open a second application configured with the same realm in the same browser. It should open without another sign-in prompt.
+
+### Authorize a page with dynamic groups
+
+In Idenplane, create the `managers` group and add one test user. With the admin API, send `POST /groups` with `{"name":"managers"}`, then use the returned `id` in `PUT /users/{userId}/groups/{groupId}`.
+
+New clients created through the admin API have `groups` as an **optional** scope. Upgrading preserves existing assignments and any custom `groups` scope. Check **Clients → leave-app → Client Scopes → Optional Scopes** or `GET /clients/leave-app/optional-client-scopes`. Run this command only if the client lacks the assignment.
+
+```bash
+GROUPS_ID=$(curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$ADMIN/client-scopes" |
+  jq -er '.[] | select(.name == "groups") | .id')
+curl -fsS -X POST "$ADMIN/clients/leave-app/optional-client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"clientScopeId\":\"$GROUPS_ID\"}"
+```
+
+:::note Older servers
+If the realm has no `groups` scope, create it with `POST /client-scopes` and `{"name":"groups"}`. Add the group membership mapper by hand with `POST /client-scopes/{scopeId}/protocol-mappers` using the returned `id` and this body. Then assign the scope as above.
+
+```json
+{
+  "name": "Group membership",
+  "mapperType": "oidc-group-membership-mapper",
+  "config": {
+    "claim.name": "groups",
+    "full.path": "false",
+    "id.token.claim": "true",
+    "access.token.claim": "true",
+    "userinfo.token.claim": "true"
+  }
+}
+```
+
+:::
+
+Request the scope in the APEX authentication scheme. The built-in scope adds a flat array of direct group names, such as `{"groups":["employees","managers"]}`, to the ID token, access token and UserInfo. APEX reads the attributes from **UserInfo**.
+
+| Field | Value |
+|---|---|
+| Scope | `profile,email,groups` |
+| Additional User Attributes | `groups` |
+| Post-Authentication Procedure | `post_auth` |
+
+Store this PL/SQL procedure in the authentication scheme. It enables the groups for the current APEX session. A user with no memberships has no `groups` claim, so the loop runs zero times.
+
+```sql
+procedure post_auth is
+  l_groups apex_t_varchar2 := apex_t_varchar2();
+begin
+  for i in 1 .. nvl(apex_json.get_count('groups'), 0) loop
+    apex_string.push(l_groups, upper(apex_json.get_varchar2('groups[%d]', i)));
+  end loop;
+  apex_authorization.enable_dynamic_groups(p_group_names => l_groups);
+end post_auth;
+```
+
+1. In the application's security attributes, set **Source for Role or Group Schemes** to **Custom Code**.
+2. Create an authorization scheme named **Is Manager**. Choose **Is In Role or Group**, type **Custom**, and enter `MANAGERS` as the group name. The procedure converts names to upper case.
+3. Apply **Is Manager** to **both the Approvals page and its menu entry**. Sign in again and check the direct page URL with a member and a non-member. Only the member should get in.
+
+APEX picks up membership changes at the next sign-in. An open session keeps the groups it enabled at sign-in.
+
+**Using realm roles.** The built-in `roles` scope puts nested roles in the access token by default. To send a flat array to UserInfo, add an `oidc-role-list-mapper` with a custom `claim.name` such as `role_names` and enable `userinfo.token.claim`. Use that claim name in **Additional User Attributes** and in both JSON lookups above. For the role `manager`, check for `MANAGER` in the authorization scheme. See [Roles and groups in tokens](./roles-and-groups-in-tokens.mdx).
+
+### Require MFA
+
+Enforce MFA in Idenplane. The OpenID Connect `acr_values` parameter expresses a preference on a fresh sign-in. Choose the requirement that fits your policy.
+
+| Who must use MFA | Admin API request | JSON body |
+|---|---|---|
+| Everyone signing in to this client | `PUT /clients/leave-app` | `{"requiredAcr":"urn:idenplane:acr:mfa"}` |
+| Members of `managers` | `PUT /groups/{groupId}` with the group's ID | `{"requireMfa":true}` |
+| Holders of a realm role named `manager` | `PATCH /roles/manager` | `{"requireMfa":true}` |
+
+For a managers-only requirement, set the flag on the group and leave the client's `requiredAcr` unset. A group or realm role requirement follows the user across applications in the realm.
+
+When the client requires MFA, Idenplane takes users without a second factor through hosted enrolment and returns them to the application. This includes users who already have a password-only Idenplane session.
+
+**What APEX can see.** The post-authentication procedure reads UserInfo. By default, the ID and access tokens contain the authentication level (`acr`) and methods (`amr`), but UserInfo omits them. To include them, add the opt-in `oidc-acr-amr-mapper` to a scope granted to the application and set `userinfo.token.claim` to `true`. It copies the values from the access token used for that UserInfo call. The mapper reports how the user signed in. It cannot require MFA.
+
+Both sign-ins below met the client's MFA requirement in the proof of concept.
+
+| Sign-in | Token `acr` | Token `amr` |
+|---|---|---|
+| Password and TOTP code | `urn:idenplane:acr:mfa` | `["pwd","otp"]` |
+| Passwordless passkey (Chromium's virtual authenticator) | `urn:idenplane:acr:webauthn` | `["hwk"]` |
+
+### What happens at sign-out
+
+Signing out ended the Idenplane session and the APEX session that initiated sign-out. Other APEX sessions for the same user remained active until they timed out. To end them through [back-channel logout](./authentication.mdx#back-channel-logout), you would need a custom endpoint on the ORDS side to receive the logout token and end the corresponding sessions.
+
+With **Rejoin Sessions** set to **Disabled** (the default in the test), opening an application URL without a session ID started a new APEX session each time. While the Idenplane session was active, the redirect through Idenplane was silent.
+
+## Part 2. Protect ORDS REST APIs with Idenplane access tokens {#ords}
+
+ORDS verified the token's signature, issuer, audience, expiry and scope locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.
+
+### Register the API and its callers
+
+Register `leave-api` as a [resource server](./protecting-an-api.mdx). Use the same URI, including the final slash, for the client's `resourceIdentifier`, the ORDS profile's `p_audience` and the caller's `resource` parameter.
+
+```bash
+curl -fsS -X POST "$ADMIN/clients" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "clientId": "leave-api",
+    "clientType": "CONFIDENTIAL",
+    "grantTypes": ["client_credentials"],
+    "resourceIdentifier": "https://apex.example.com/ords/leave_demo/leave/"
+  }' | jq '{clientId, resourceIdentifier}'
+```
+
+Create a separate confidential client for each service that calls the API. The following example saves the generated secret for `hr-sync`. Repeat with `approvals-bot` and a separate secret variable for the second caller.
+
+```bash
+HR_SYNC_SECRET=$(curl -fsS -X POST "$ADMIN/clients" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"clientId":"hr-sync","clientType":"CONFIDENTIAL","grantTypes":["client_credentials"]}' |
+  jq -er '.clientSecret')
+```
+
+### Match scopes to ORDS privileges
+
+Protect each handler with an ORDS privilege. Create **one Idenplane client scope per privilege** with exactly the same name. ORDS reads the access token's `scope` claim. Assign each scope as optional to the **calling client** that needs it.
+
+| ORDS handler | ORDS privilege and Idenplane scope | Calling client |
+|---|---|---|
+| `GET /ords/leave_demo/leave/v1/requests` | `leave.read` | `hr-sync` |
+| `PUT /ords/leave_demo/leave/v1/approvals/:id` | `leave.approve` | `approvals-bot` |
+
+```bash
+READ_ID=$(curl -fsS -X POST "$ADMIN/client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"leave.read"}' | jq -er '.id')
+curl -fsS -X POST "$ADMIN/clients/hr-sync/optional-client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"clientScopeId\":\"$READ_ID\"}"
+```
+
+Repeat for `leave.approve` and `approvals-bot`. Use the ID returned when creating `leave.approve` for that assignment.
+
+### Create the ORDS JWT profile
+
+Create one JWT profile per REST-enabled schema. Run this block as the schema that owns the handlers, here `LEAVE_DEMO`.
+
+```sql
+begin
+  oauth.create_jwt_profile(
+    p_issuer   => 'https://auth.example.com/realms/apex-demo',
+    p_audience => 'https://apex.example.com/ords/leave_demo/leave/',
+    p_jwk_url  => 'https://auth.example.com/realms/apex-demo/protocol/openid-connect/certs'
+  );
+  commit;
+end;
+/
+```
+
+Use the issuer from discovery for `p_issuer`. It must match the token's `iss`. For `p_jwk_url`, give ORDS an **HTTPS** URL for the realm's public signing keys (JWKS). In the local test ORDS accepted an HTTP issuer but required HTTPS for the key URL.
+
+- If the key URL resolves to a private or loopback address, add the **exact HTTPS URL** to the ORDS setting `security.jwks.allowed.urls`.
+- ORDS must trust the key server's certificate. For a private CA, add its certificate to the Java trust store ORDS uses. The Oracle Wallet in Part 1 covers the database's outbound calls.
+
+### Call the API
+
+Request a token as `hr-sync` and send the **access token** as a bearer token.
+
+```bash
+RESOURCE=https://apex.example.com/ords/leave_demo/leave/
+TOKEN=$(curl -fsS https://auth.example.com/realms/apex-demo/protocol/openid-connect/token \
+  -u "hr-sync:$HR_SYNC_SECRET" -d grant_type=client_credentials \
+  --data-urlencode "resource=$RESOURCE" -d scope=leave.read | jq -er '.access_token')
+
+curl -i -H "Authorization: Bearer $TOKEN" "${RESOURCE}v1/requests"
+```
+
+With `resource`, the access token's `aud` is the API URI. Without it, the audience in this setup is `hr-sync` and ORDS refuses the token.
+
+**Caller identity.** In the handler, `:current_user` was the token's `sub`. For these clients that is the ID of the service-account user (`serviceAccountUserId`). The calling client ID is in `azp`.
+
+**Status codes.** The read request returned `200`. The same token on the approval endpoint returned **`401`** because it lacked `leave.approve`. A check for `403` alone would miss this case. ORDS also returned `401` for a missing, expired or altered token. With `leave.approve`, `approvals-bot` approved a request and the handler returned `204`.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The browser reaches Idenplane but APEX cannot finish sign-in. | The database cannot reach the issuer or trust its certificate. | Check the issuer hostname from the database, the APEX schema's network ACL and the Oracle Wallet. |
+| Idenplane asks for a PKCE `code_challenge`. | The APEX client is public. | Register a confidential client and select **Basic Authentication**. |
+| “Could not return to the application after signing out.” | **Post-Logout URL** contains Idenplane's logout endpoint or a URL missing from the client's list. | Look for the rejection in the server log and the realm's `LOGOUT_ERROR` events. Compare the decoded `post_logout_redirect_uri` with `postLogoutRedirectUris`. Use the same plain application URL in both places. |
+| Saving the client returns `400` for a post-logout wildcard. | The client requires exact URLs. | Register a separate return URL for each application. |
+| A manager cannot open Approvals. | UserInfo lacks `groups`, or the mapper sends paths such as `/managers`. | Check membership, the optional scope assignment, **Scope** and **Additional User Attributes**. Use group names (`full.path` off) so the procedure enables `MANAGERS`. |
+| A membership change has no effect in APEX. | The current session still has its original dynamic groups. | Sign out of that session and sign in again. |
+| Sessions accumulate in `apex_workspace_sessions`. | **Rejoin Sessions** is **Disabled** and visits omit the session ID. | Check how links open the application and review the APEX session settings and timeouts. |
+| A fresh sign-in succeeds with only a password despite `acr_values`. | The request expresses a preference. | Set `requiredAcr` on the client or `requireMfa` on the group or realm role. |
+| An older server returns “MFA is not set up for this account” during step-up. | The user has a password-only session and no second factor. | Sign out of Idenplane and sign in again to enrol, or upgrade for hosted enrolment during step-up. |
+| ORDS reports `ORA-02290` with `OAUTH_JWT_PROFILE_JWK_HTTPS`. | `p_jwk_url` uses HTTP. | Serve the realm's keys over HTTPS and use that URL in the JWT profile. |
+| ORDS cannot fetch keys from an internal host. | The URL is private or Java does not trust the certificate. | Check the exact URL in `security.jwks.allowed.urls` and the trust store used by ORDS. |
+| Idenplane returns `invalid_scope` to `hr-sync`. | The caller requested an unassigned scope such as `leave.approve`. | Request `leave.read` with `hr-sync`. Use the authorized caller for approvals. |
+| ORDS returns `401` even with a fresh token. | Omitting `resource` left the caller as the audience. | Request a new token with `resource` equal to `resourceIdentifier` and `p_audience`, including the trailing slash. |
+| A token works on one handler but another returns `401` where you expected `403`. | ORDS also returned `401` for a missing privilege. | Check that the token's `scope` contains the exact privilege name for that handler. |
