@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
-import { adminApi, adminRealm, apps, discover, discoveryUrl, groupMapper, groupName, issuer, oidcApps, realm, tokenLifetime, user } from './apps.mjs';
+import { adminApi, adminRealm, apps, discover, discoveryUrl, groupName, issuer, oidcApps, realm, tokenLifetime, user } from './apps.mjs';
 import { composeFor, root } from './compose.cjs';
 
 const logs = new URL('./.logs/', import.meta.url);
@@ -13,8 +13,9 @@ async function seed(admin) {
   const visitor = await admin.admin('POST', `${adminRealm}/users`, user);
   const group = await admin.admin('POST', `${adminRealm}/groups`, { name: groupName });
   await admin.admin('PUT', `${adminRealm}/users/${visitor.id}/groups/${group.id}`);
-  const scope = await admin.admin('POST', `${adminRealm}/client-scopes`, { name: 'groups' });
-  await admin.admin('POST', `${adminRealm}/client-scopes/${scope.id}/protocol-mappers`, groupMapper);
+  // Every realm has the built-in `groups` scope; it is optional until assigned.
+  const scopes = await admin.admin('GET', `${adminRealm}/client-scopes`);
+  const scope = scopes.find(({ name }) => name === 'groups');
 
   const secrets = new Map();
   for (const app of Object.values(oidcApps)) {
