@@ -9,6 +9,22 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+A minor release of fixes found while re-testing Oracle APEX against Idenplane 1.5.0.
+- **Cancelling a required MFA enrolment returns the user to the application** with `access_denied` and the original `state`, instead of stranding them on the sign-in page.
+- **A group, realm role, organization or realm MFA rule no longer asks for the password again.** A user with a valid session goes straight to the second factor.
+- **The audit trail says which second factor was used.** `MFA_VERIFY` events carry the method, and `LOGIN` events carry `acr` and `amr`.
+- **SDKs:** no SDK changes. The Go SDK and the iOS SDK are tagged 1.6.0 with no change.
+
+### Before you upgrade
+
+- **Database:** no migrations.
+- **Client credentials tokens change.** They no longer list `openid` in `scope`, and they omit `realm_access` and `resource_access` when the service account has no roles. A resource server that looked for `openid`, or that reads those claims without a default, needs a small change: check the API scopes it requires and treat a missing role claim as empty.
+- **Event details change.** MFA events recorded from the admin console now use `webauthn` and `recovery_code` as the method, where they used `passkey` and `recovery`. Update alert rules or webhook consumers that match on the old values.
+- **The TOTP code that confirms enrolment is spent.** Automated tests that enrol a user and then sign in must wait for the next code.
+- **Custom themes:** the MFA setup templates receive `cancelAction` during a required enrolment and must render it as a POST form. A theme that only renders `cancelUrl` keeps the old behaviour. See [Custom themes](https://docs.idenplane.com/guides/custom-themes).
+
 ### Changed
 
 - Resource servers should check the API scopes they require and treat missing role claims as empty. New `client_credentials` tokens and responses exclude `openid`, and the tokens omit empty `realm_access` and `resource_access` claims.
@@ -2284,7 +2300,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/idenplane/idenplane/releases/tag/v1.6.0
 [1.5.0]: https://github.com/idenplane/idenplane/releases/tag/v1.5.0
 [1.4.0]: https://github.com/idenplane/idenplane/releases/tag/v1.4.0
 [1.3.0]: https://github.com/idenplane/idenplane/releases/tag/v1.3.0
