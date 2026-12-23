@@ -10,6 +10,7 @@ import type { Realm, User } from '@prisma/client';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { loginEventDetails } from '../events/login-event-details.js';
 import { MfaService, MFA_ENROLLMENT_TTL_SECONDS } from '../mfa/mfa.service.js';
 import type { PendingMfa, VerifiedFactor } from '../mfa/mfa.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
@@ -402,6 +403,7 @@ export class LoginFlowService {
       userId: user.id,
       clientId: oauthParams['client_id'],
       ipAddress: resolveClientIp(req),
+      details: loginEventDetails(authContext),
     });
 
     // Account page (or a pending SAML request), client policy, consent

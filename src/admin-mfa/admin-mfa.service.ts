@@ -25,6 +25,7 @@ import {
 } from '../webauthn/webauthn.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { EventsService } from '../events/events.service.js';
+import { MFA_EVENT_METHOD } from '../events/login-event-details.js';
 import {
   LoginEventType,
   OperationType,
@@ -52,6 +53,13 @@ const CHALLENGE_WINDOW_SECONDS = 5 * 60;
 
 /** A console second factor an admin can answer with. */
 export type AdminMfaMethod = 'totp' | 'passkey' | 'recovery';
+
+function adminMfaDetails(method: AdminMfaMethod) {
+  return {
+    via: 'admin-console',
+    method: MFA_EVENT_METHOD[method === 'passkey' ? 'webauthn' : method],
+  };
+}
 
 /** How a second factor was proved, for the token. */
 export interface AdminMfaProof {
@@ -381,7 +389,7 @@ export class AdminMfaService {
         type: LoginEventType.MFA_VERIFY_ERROR,
         ipAddress,
         error: 'invalid_second_factor',
-        details: { via: 'admin-console', method },
+        details: adminMfaDetails(method),
       })
       .catch(() => undefined);
   }
@@ -399,7 +407,7 @@ export class AdminMfaService {
         userId,
         type: LoginEventType.MFA_VERIFY,
         ipAddress,
-        details: { via: 'admin-console', method },
+        details: adminMfaDetails(method),
       })
       .catch(() => undefined);
   }

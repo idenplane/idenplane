@@ -1124,6 +1124,7 @@ export class LoginController {
     const webauthn = body.webauthnResponse
       ? parseWebAuthnAnswer(body.webauthnResponse)
       : undefined;
+    const clientId = challenge.oauthParams?.['client_id'] ?? challenge.clientId;
     const result = await this.secondFactorVerifier.verify(
       realm,
       challenge.userId,
@@ -1136,6 +1137,7 @@ export class LoginController {
       },
       challengeToken,
       resolveClientIp(req),
+      clientId,
     );
     if (!result.ok && result.reason === 'rate_limited') {
       return this.retryMfa(realm, res, {
@@ -1164,7 +1166,9 @@ export class LoginController {
     await this.secondFactorVerifier.recordSuccess(
       realm,
       challenge.userId,
+      result.factor,
       resolveClientIp(req),
+      clientId,
     );
 
     // MFA verified — complete login

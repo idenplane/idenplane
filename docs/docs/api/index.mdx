@@ -124,6 +124,20 @@ A service account's API key is not an admin credential, and the Admin API does n
 | `/admin/realms/:realmName/clients/:clientId` | DELETE | Delete a client |
 | `/admin/realms/:realmName/clients/:clientId/regenerate-secret` | POST | Regenerate client secret |
 
+### Login events
+
+`GET /api/v1/admin/realms/{realmName}/events` returns the realm's login events, newest first. Filter by `type`, `userId`, `clientId`, `dateFrom` or `dateTo` and page with `first` and `max`.
+
+```http
+GET /api/v1/admin/realms/acme/events?type=MFA_VERIFY&clientId=my-app
+```
+
+For each `MFA_VERIFY` or `MFA_VERIFY_ERROR` row, `details.method` is `totp`, `recovery_code`, `webauthn`, `sms` or `email`. To find recovery-code use, filter the returned `MFA_VERIFY` rows for `details.method === "recovery_code"`. The top-level `clientId` is the application's client ID, or `null` for a check outside a client request.
+
+For `LOGIN`, `details.acr` is a string and `details.amr` is an array of strings. See [login event examples](../guides/audit-trail.mdx#login-events). Older events can have `null` details. Older admin console checks can also have `passkey` or `recovery` as the method.
+
+`GET /api/v1/admin/realms/{realmName}/events/login/export` uses `eventType` for the event type filter. The default JSON export preserves `details`. With `format=csv`, the `details` column holds JSON or an empty field.
+
 ### System
 
 | Endpoint | Method | Description |

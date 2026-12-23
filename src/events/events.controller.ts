@@ -21,6 +21,7 @@ import {
 import type { Realm } from '@prisma/client';
 import type { Response } from 'express';
 import { EventsService } from './events.service.js';
+import { MFA_EVENT_METHOD } from './login-event-details.js';
 import { AuditExportService } from './audit-export.service.js';
 import { AuditStreamsService } from './audit-streams.service.js';
 import { auditStreamSecrets } from './audit-stream-secrets.js';
@@ -54,7 +55,13 @@ export class EventsController {
   // ─── Login events ──────────────────────────────────────
 
   @Get('events')
-  @ApiOperation({ summary: 'Query login events' })
+  @ApiOperation({
+    summary: 'Query login events',
+    description:
+      'LOGIN records the satisfied level in details.acr and the methods in details.amr (an array, empty when unknown). ' +
+      `MFA_VERIFY and MFA_VERIFY_ERROR record details.method (${Object.values(MFA_EVENT_METHOD).join(', ')}) and the authorization request’s clientId when present. ` +
+      'Older events may have null details.',
+  })
   @ApiPagination(EVENTS_PAGE)
   @ApiResponse({ status: 200, description: 'List of login events' })
   @ApiResponse({ status: 400, description: 'Invalid first or max' })
@@ -91,7 +98,11 @@ export class EventsController {
   }
 
   @Get('events/login/export')
-  @ApiOperation({ summary: 'Export login events as JSON or CSV' })
+  @ApiOperation({
+    summary: 'Export login events as JSON or CSV',
+    description:
+      'Includes the same details as the login event list. CSV encodes details as JSON in one field.',
+  })
   @ApiResponse({ status: 200, description: 'Login events export file' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async exportLoginEvents(

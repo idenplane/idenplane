@@ -202,6 +202,7 @@ describe('AdminMfaService', () => {
         expect.objectContaining({
           type: 'MFA_VERIFY_ERROR',
           userId: 'admin-1',
+          details: { via: 'admin-console', method: 'totp' },
         }),
       );
     });
@@ -220,6 +221,12 @@ describe('AdminMfaService', () => {
         acr: 'urn:idenplane:acr:mfa',
       });
       expect(mfa.verifyTotp).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY',
+          details: { via: 'admin-console', method: 'recovery_code' },
+        }),
+      );
     });
 
     it('refuses with 429, without checking the code, while locked', async () => {
@@ -241,6 +248,12 @@ describe('AdminMfaService', () => {
         await service.verifyCode('admin-1', 'recovery', 'x'.repeat(65)),
       ).toBeNull();
       expect(mfa.verifyRecoveryCode).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY_ERROR',
+          details: { via: 'admin-console', method: 'recovery_code' },
+        }),
+      );
     });
   });
 
@@ -250,6 +263,12 @@ describe('AdminMfaService', () => {
       await expect(
         service.verifyPasskey('admin-1', {} as any, 'bind'),
       ).resolves.toEqual(proofFor('passkey'));
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY',
+          details: { via: 'admin-console', method: 'webauthn' },
+        }),
+      );
       const args = webAuthn.verifyAuthentication.mock.calls[0];
       expect(args[0]).toBe(master);
       expect(args[2]).toBe('bind');
@@ -268,6 +287,12 @@ describe('AdminMfaService', () => {
         service.verifyPasskey('admin-1', {} as any, 'bind', 'ip'),
       ).resolves.toBeNull();
       expect(bruteForce.recordTotpFailure).toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY_ERROR',
+          details: { via: 'admin-console', method: 'webauthn' },
+        }),
+      );
     });
 
     it('offers passkey options only to an admin who has one', async () => {

@@ -224,6 +224,7 @@ describe('Security keys and email codes as second factors (e2e)', () => {
     });
 
     it('answer the second-factor page: a wrong code counts, the emailed code signs in (amr otp)', async () => {
+      const since = new Date();
       const failures = jest.spyOn(
         app.get(BruteForceService),
         'recordTotpFailure',
@@ -260,6 +261,12 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       );
       expect(claims['acr']).toBe(ACR_MFA);
       expect(claims['amr']).toEqual(['pwd', 'otp']);
+      for (const type of ['MFA_VERIFY_ERROR', 'MFA_VERIFY']) {
+        expect(await eventOf(type, since)).toMatchObject({
+          clientId: oauthQuery.client_id,
+          details: { method: 'email' },
+        });
+      }
     });
 
     it('refuse a code that was sent for a different sign-in', async () => {
@@ -401,6 +408,13 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       );
       expect(claims['acr']).toBe(ACR_MFA);
       expect(claims['amr']).toEqual(['pwd', 'hwk']);
+      const event = await eventOf('MFA_VERIFY', since);
+      expect(event.clientId).toBe(oauthQuery.client_id);
+      expect(event.details).toEqual({ method: 'webauthn' });
+      expect((await eventOf('LOGIN', since)).details).toEqual({
+        acr: claims['acr'],
+        amr: claims['amr'],
+      });
     });
 
     it('count an answer that is not an assertion as a failed second factor', async () => {

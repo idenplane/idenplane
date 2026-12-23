@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- Login events and webhooks now report `acr` and `amr` on `LOGIN` and the method and applicable client ID on `MFA_VERIFY` and `MFA_VERIFY_ERROR`. Recovery codes appear as `recovery_code` in the audit trail and still count as `otp` in OpenID Connect tokens.
+
 ### Fixed
 
 - Cancelling required MFA enrolment returns `access_denied` and the original `state` to the application and ends the pending authorization request.

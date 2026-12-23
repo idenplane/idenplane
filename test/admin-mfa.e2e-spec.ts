@@ -280,10 +280,13 @@ describe('Admin console MFA (e2e)', () => {
         }),
       ).toBe(1);
       expect(
-        await ctx.prisma.loginEvent.count({
+        await ctx.prisma.loginEvent.findMany({
           where: { userId: ids['alice'], type: 'MFA_VERIFY_ERROR' },
+          select: { clientId: true, details: true },
         }),
-      ).toBe(1);
+      ).toEqual([
+        { clientId: null, details: { via: 'admin-console', method: 'totp' } },
+      ]);
     });
 
     it('renews a valid console cookie past half-life without updating MFA proof', async () => {

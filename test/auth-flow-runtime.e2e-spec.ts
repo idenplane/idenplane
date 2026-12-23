@@ -168,7 +168,10 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(rows).toBe(0);
 
     // The login event is recorded as for the built-in login.
-    expect(await eventOf(user.id, 'LOGIN')).toBeTruthy();
+    expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+      clientId: 'test-client',
+      details: { acr: claims['acr'], amr: claims['amr'] },
+    });
   });
 
   it('password → totp: rotates the transaction cookie and issues an MFA code', async () => {
@@ -208,8 +211,14 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(claims['acr']).toBe(ACR.mfa);
     expect(claims['amr']).toEqual(['pwd', 'otp']);
 
-    expect(await eventOf(user.id, 'MFA_VERIFY')).toBeTruthy();
-    expect(await eventOf(user.id, 'LOGIN')).toBeTruthy();
+    expect(await eventOf(user.id, 'MFA_VERIFY')).toMatchObject({
+      clientId: 'test-client',
+      details: { method: 'totp' },
+    });
+    expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+      clientId: 'test-client',
+      details: { acr: claims['acr'], amr: claims['amr'] },
+    });
   });
 
   it('password-only flow still asks an enrolled user for the second factor (never weaker than legacy)', async () => {
@@ -293,6 +302,10 @@ describe('Auth-flow runtime (e2e)', () => {
       expect(claims['sub']).toBe(user.id);
       expect(claims['acr']).toBe(ACR.webauthn);
       expect(claims['amr']).toEqual(['hwk']);
+      expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+        clientId: 'test-client',
+        details: { acr: claims['acr'], amr: claims['amr'] },
+      });
     });
 
     it('falls back to the password after a failed passkey', async () => {
