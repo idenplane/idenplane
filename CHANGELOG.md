@@ -9,7 +9,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-## [1.6.1] - 2026-12-23
+## [1.6.1] - 2026-12-24
 
 A security release. Upgrade if a resource server decides by the `scope` of machine tokens, in particular Oracle ORDS.
 - **A token for a resource server is no longer issued without a scope.** Since 1.6.0 a `client_credentials` request with a `resource` and no scope returned a token with an empty `scope`. Oracle ORDS 26.3.2 treats an empty or missing `scope` as unrestricted, so a client with nothing assigned could call every protected operation. API key and JWT bearer requests were affected in earlier versions too.
