@@ -1189,6 +1189,35 @@ export class LoginController {
     );
   }
 
+  @Post('mfa-enrollment/cancel')
+  @UseFilters(HostedMfaErrorFilter)
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async cancelMfaEnrollment(
+    @CurrentRealm() realm: Realm,
+    @Body() body: CsrfOnlyDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.csrfService.assertValid(realm.name, body, req, '/account/totp-setup');
+    const token = (req.cookies as Record<string, string | undefined>)?.[
+      MFA_ENROLLMENT_COOKIE
+    ];
+    const enrollment = token
+      ? await this.mfaService.cancelMfaEnrollment(token, realm.id)
+      : null;
+    if (!enrollment) return res.redirect(`/realms/${realm.name}/login`);
+
+    res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
+    if (
+      enrollment.authnTxnId &&
+      !(await this.flowRuntime.cancelEnrolment(realm, enrollment, req, res))
+    ) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    return this.loginFlow.denyMfaAuthorization(realm, enrollment, res);
+  }
+
   /**
    * Finish a sign-in that was paused for required-MFA enrolment. Reached from
    * the "Continue" button on the recovery-codes page once TOTP is active: the

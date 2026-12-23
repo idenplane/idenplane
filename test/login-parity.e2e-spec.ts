@@ -10,6 +10,7 @@ import {
   type TestContext,
 } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import { freshCode } from './helpers/totp';
 import { MfaService } from '../src/mfa/mfa.service.js';
 import { SmsOtpService } from '../src/sms/sms-otp.service.js';
 import { SmsService } from '../src/sms/sms.service.js';
@@ -159,7 +160,10 @@ describe('Login parity (e2e)', () => {
       digits: 6,
       period: 30,
     });
-    const recovery = await mfa.verifyAndActivateTotp(user.id, totp.generate());
+    const recovery = await mfa.verifyAndActivateTotp(
+      user.id,
+      await freshCode(totp),
+    );
     expect(recovery?.length).toBeGreaterThan(0);
     return { ...user, totp, recovery: recovery as string[] };
   };
@@ -290,7 +294,7 @@ describe('Login parity (e2e)', () => {
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
 
     const res = await answerSecondFactor(browser, {
-      code: users.totp.totp!.generate(),
+      code: await freshCode(users.totp.totp!),
     });
 
     const claims = await idTokenClaims(codeFrom(res));
@@ -390,7 +394,7 @@ describe('Login parity (e2e)', () => {
     const browser = new Browser(app);
     await signIn(browser, { username: users.consent.username });
     const afterMfa = await answerSecondFactor(browser, {
-      code: users.consent.totp!.generate(),
+      code: await freshCode(users.consent.totp!),
     });
     expect(afterMfa.status).toBe(302);
     expect(afterMfa.headers['location']).toMatch(
@@ -702,7 +706,7 @@ describe('Login parity (e2e)', () => {
 
     const claims = await idTokenClaims(
       codeFrom(
-        await answerSecondFactor(browser, { code: user.totp.generate() }),
+        await answerSecondFactor(browser, { code: await freshCode(user.totp) }),
       ),
     );
     expect(claims['acr']).toBe(ACR_MFA);

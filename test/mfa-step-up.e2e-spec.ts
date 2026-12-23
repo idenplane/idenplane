@@ -90,6 +90,49 @@ describe('Hosted MFA step-up (e2e)', () => {
     expect(url.searchParams.has('code')).toBe(false);
   }
 
+  it('cancels once with the original state and lets a fresh authorization finish', async () => {
+    const { browser } = await passwordSession();
+    const state = 'cancel + & state';
+    const start = await browser.get(
+      authorizeUrl(realm, { client_id: client, state }),
+    );
+    expect(start.headers.location).toContain(setup);
+    const page = await browser.get(start.headers.location as string);
+    const cancel = `${base}/mfa-enrollment/cancel`;
+    expect(page.text).toContain(`<form method="POST" action="${cancel}">`);
+    const cookie = 'IDENPLANE_MFA_ENROLLMENT';
+    const token = browser.jar.get(cookie) as string;
+    const mfa = ctx.app.get(MfaService);
+    const invalid = await browser.post(cancel, {});
+    expect(invalid.status).toBe(303);
+    expect(invalid.headers.location).toContain(setup);
+    expect(await mfa.getMfaEnrollment(token)).not.toBeNull();
+
+    const retry = await browser.get(invalid.headers.location as string);
+    const form = { _csrf: csrfFrom(retry.text) };
+    const cancelled = await browser.post(
+      `${cancel}?redirect_uri=https://invalid.example&state=changed`,
+      form,
+    );
+    const url = new URL(cancelled.headers.location as string);
+    expect(url.origin + url.pathname).toBe(REDIRECT_URI);
+    expect(url.searchParams.get('error')).toBe('access_denied');
+    expect(url.searchParams.get('error_description')).toBeTruthy();
+    expect(url.searchParams.get('state')).toBe(state);
+    expect(url.searchParams.has('code')).toBe(false);
+    expect(browser.jar.has(cookie)).toBe(false);
+    expect(await mfa.getMfaEnrollment(token)).toBeNull();
+
+    browser.jar.set(cookie, token);
+    const replay = await browser.post(`${base}/mfa-enrollment/continue`, form);
+    expect(replay.headers.location).toContain(`${base}/login?error=`);
+    const done = await browser.post(
+      `${base}/mfa-enrollment/continue`,
+      await activate(browser),
+    );
+    codeFrom(done.headers.location, 'pending & state');
+  });
+
   it('enrols, resumes the pending client and caches MFA on the original session', async () => {
     const { browser } = await passwordSession();
     const original = browser.jar.get('IDENPLANE_SESSION');

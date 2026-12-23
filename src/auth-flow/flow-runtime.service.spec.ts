@@ -869,6 +869,36 @@ describe('FlowRuntimeService.dispatch', () => {
     const resume = (e: ReturnType<typeof enrollment>) =>
       runtime.resumeAfterEnrolment(realm, e, req as never, res as never);
 
+    it('ends the linked transaction on Cancel without issuing a session', async () => {
+      await expect(
+        runtime.cancelEnrolment(
+          realm,
+          enrollment(),
+          req as never,
+          res as never,
+        ),
+      ).resolves.toBe(true);
+      expect(store.destroy).toHaveBeenCalledWith('txn-1');
+      expect(res.clearCookie).toHaveBeenCalledWith(AUTHN_TXN_COOKIE, {
+        path: '/realms/acme',
+      });
+      expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
+
+    it('leaves a newer transaction and its cookie alone on Cancel', async () => {
+      await expect(
+        runtime.cancelEnrolment(
+          realm,
+          enrollment({ authnTxnId: 'txn-old' }),
+          req as never,
+          res as never,
+        ),
+      ).resolves.toBe(false);
+      expect(store.destroy).toHaveBeenCalledWith('txn-old');
+      expect(store.destroy).not.toHaveBeenCalledWith('txn-1');
+      expect(res.clearCookie).not.toHaveBeenCalled();
+    });
+
     it('returns an OIDC error if the new factor disappeared before Continue', async () => {
       mfa.isMfaEnabled.mockResolvedValue(false);
       await resume(enrollment());

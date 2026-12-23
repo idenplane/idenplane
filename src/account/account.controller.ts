@@ -36,6 +36,7 @@ import {
   MfaService,
   MFA_ENROLLMENT_COOKIE,
   emailOtpBinding,
+  hasPendingAuthorization,
   webAuthnCountsAsSecondFactor,
 } from '../mfa/mfa.service.js';
 import {
@@ -225,6 +226,9 @@ export class AccountController {
             user,
             enrollmentToken,
             enrollmentVerified: !!enrollment.verified,
+            cancel: hasPendingAuthorization(enrollment)
+              ? { cancelAction: `/realms/${realm.name}/mfa-enrollment/cancel` }
+              : { cancelUrl: `/realms/${realm.name}/login` },
           };
         }
         throw new BadRequestException(serverText('msgSignInExpiredAgain'));
@@ -232,7 +236,12 @@ export class AccountController {
     }
     const user = await this.getSessionUser(realm, req);
     return user
-      ? { user, enrollmentToken: undefined, enrollmentVerified: false }
+      ? {
+          user,
+          enrollmentToken: undefined,
+          enrollmentVerified: false,
+          cancel: { cancelUrl: `/realms/${realm.name}/account` },
+        }
       : null;
   }
 
@@ -719,10 +728,7 @@ export class AccountController {
         error: query['error'] ?? '',
         info: query['info'] ?? '',
         csrfToken,
-        // During required enrolment there is no account to go back to.
-        cancelUrl: enrollmentToken
-          ? `/realms/${realm.name}/login`
-          : `/realms/${realm.name}/account`,
+        ...setupUser.cancel,
         smsSetupUrl: SmsOtpService.canEnroll(realm)
           ? `/realms/${realm.name}/account/sms-setup`
           : '',
@@ -914,9 +920,7 @@ export class AccountController {
         info: query['info'] ?? '',
         csrfToken,
         totpSetupUrl: `/realms/${realm.name}/account/totp-setup`,
-        cancelUrl: enrollmentToken
-          ? `/realms/${realm.name}/login`
-          : `/realms/${realm.name}/account`,
+        ...setupUser.cancel,
       },
       req,
     );
@@ -1274,9 +1278,7 @@ export class AccountController {
         info: query['info'] ?? '',
         csrfToken,
         totpSetupUrl: `/realms/${realm.name}/account/totp-setup`,
-        cancelUrl: enrollmentToken
-          ? `/realms/${realm.name}/login`
-          : `/realms/${realm.name}/account`,
+        ...setupUser.cancel,
       },
       req,
     );
@@ -1614,7 +1616,7 @@ export class AccountController {
         error: query['error'] ?? '',
         csrfToken,
         totpSetupUrl: `/realms/${realm.name}/account/totp-setup`,
-        cancelUrl: `/realms/${realm.name}/login`,
+        ...setupUser.cancel,
       },
       req,
     );

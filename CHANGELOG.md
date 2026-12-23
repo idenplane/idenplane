@@ -9,6 +9,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- Cancelling required MFA enrolment returns `access_denied` and the original `state` to the application and ends the pending authorization request.
+- A valid password-only SSO session now goes directly to MFA enrolment or verification when a group, realm role, organization or realm requires a second factor.
+- The authenticator code used to confirm TOTP enrolment can no longer be reused at sign-in.
+
 ## [1.5.0] - 2026-12-22
 
 A minor release of fixes and additions found while connecting Oracle APEX to Idenplane.

@@ -31,7 +31,6 @@ import { ConsentService } from '../consent/consent.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import {
   ACR_MFA,
-  ACR_PASSWORD,
   ACR_WEBAUTHN,
   amrForSessionAcr,
   resolveRequiredAcr,
@@ -409,11 +408,12 @@ export class OAuthController {
       SESSION_COOKIE
     ];
     if (sessionCookie) {
-      const user = await this.loginService.validateLoginSession(
+      const loginSession = await this.loginService.sessionForAuthorization(
         realm,
         sessionCookie,
       );
-      if (user) {
+      if (loginSession) {
+        const { user } = loginSession;
         // prompt=select_account asks the user to choose the account (OIDC
         // Core §3.1.2.1). As in Keycloak, which has a single account per
         // browser, that is the sign-in page: the session is not reused
@@ -433,9 +433,7 @@ export class OAuthController {
 
         // OIDC Core §3.1.2.1 max_age: a sign-in older than this many seconds
         // must be repeated (silently impossible, so login_required).
-        const loginSession =
-          await this.loginService.findLoginSession(sessionCookie);
-        if (sessionTooOld(query['max_age'], loginSession?.createdAt)) {
+        if (sessionTooOld(query['max_age'], loginSession.createdAt)) {
           if (silent) {
             return this.redirectWithError(
               res,
@@ -458,11 +456,9 @@ export class OAuthController {
         }
 
         // Resolve the ACR actually satisfied by the existing SSO session so it
-        // can be reflected in any code issued silently below. Falls back to
-        // ACR_PASSWORD when there is no step-up record / login session.
-        const sessionAcr = loginSession
-          ? await this.stepUpService.getLoginSessionAcr(loginSession)
-          : ACR_PASSWORD;
+        // can be reflected in any code issued silently below.
+        const sessionAcr =
+          await this.stepUpService.getLoginSessionAcr(loginSession);
 
         // A weak SSO session needs the hosted challenge (or enrolment),
         // even if the connector did not ask for a particular ACR.
@@ -541,10 +537,16 @@ export class OAuthController {
           realm.id,
           user.id,
         );
+        // A password session can predate a realm or membership requirement.
+        // Apply it as a mandatory step-up just like the client's requiredAcr.
+        const policyRequiresMfa =
+          !this.stepUpService.satisfiesAcr(sessionAcr, ACR_MFA) &&
+          (await this.mfa.isMfaPolicyRequired(realm, user.id));
         const mandatory = resolveRequiredAcr(
           client.requiredAcr,
           risk,
           essential?.acr,
+          policyRequiresMfa ? ACR_MFA : null,
         );
         const target = resolveRequiredAcr(
           mandatory,
@@ -574,7 +576,7 @@ export class OAuthController {
                 'Additional authentication is required',
               );
             }
-            if (!loginSession || (mandatory === ACR_WEBAUTHN && !passkey)) {
+            if (mandatory === ACR_WEBAUTHN && !passkey) {
               return this.redirectWithError(
                 res,
                 realm,
@@ -621,11 +623,10 @@ export class OAuthController {
         // When the session is still at the level it was established with, the
         // methods recorded at sign-in are exact; otherwise derive them.
         const ssoAuthContext = {
-          authTime: loginSession?.createdAt,
+          authTime: loginSession.createdAt,
           acr: sessionAcr,
           amr:
-            loginSession?.amr?.length &&
-            loginSession.satisfiedAcr === sessionAcr
+            loginSession.amr.length && loginSession.satisfiedAcr === sessionAcr
               ? loginSession.amr
               : amrForSessionAcr(sessionAcr),
         };

@@ -79,6 +79,13 @@
 {{/if}}
 
 <div style="margin-top: 1rem; text-align: center;">
+  {{#if cancelAction}}
+  <form method="POST" action="{{cancelAction}}">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <button type="submit" class="btn-secondary">{{msg "totpSetupCancel"}}</button>
+  </form>
+  {{else}}
   <a href="{{#if cancelUrl}}{{cancelUrl}}{{else}}/realms/{{realmName}}/account{{/if}}" style="color: #6b7280; font-size: 0.85rem;">{{msg "totpSetupCancel"}}</a>
+  {{/if}}
 </div>
 {{/if}}

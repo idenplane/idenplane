@@ -3,6 +3,7 @@ import * as OTPAuth from 'otpauth';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
 import { CryptoService } from '../src/crypto/crypto.service';
 import { SoftAuthenticator } from './helpers/soft-authenticator';
+import { codeAt, freshCode } from './helpers/totp';
 import { AdminAuthService } from '../src/admin-auth/admin-auth.service';
 import { ACR_MFA } from '../src/authn-core/acr';
 
@@ -38,37 +39,6 @@ describe('Admin console MFA (e2e)', () => {
     JSON.parse(
       Buffer.from(token.split('.')[1], 'base64url').toString('utf8'),
     ) as Record<string, unknown>;
-
-  /** A TOTP code `steps` periods from now (-1, 0 and +1 are accepted). */
-  const codeAt = (totp: OTPAuth.TOTP, steps: number) =>
-    totp.generate({ timestamp: Date.now() + steps * 30_000 });
-
-  /** The codes this file has already sent, per authenticator. */
-  const sentCodes = new Map<OTPAuth.TOTP, Set<string>>();
-
-  /**
-   * A code the server accepts now and has not been sent yet (a code works
-   * once). The server checks the code a moment after it is generated, and
-   * accepts the steps -1, 0 and +1 of its own clock. A code for step 0 or +1
-   * therefore survives the clock moving into the next step in between; a
-   * code for step -1 does not, so it is only used with time left in the
-   * step. With no unused code left, this waits for the next step.
-   */
-  const freshCode = async (totp: OTPAuth.TOTP): Promise<string> => {
-    const sent = sentCodes.get(totp) ?? new Set<string>();
-    sentCodes.set(totp, sent);
-    for (;;) {
-      const leftInStep = 30_000 - (Date.now() % 30_000);
-      for (const step of leftInStep > 5_000 ? [0, 1, -1] : [0, 1]) {
-        const code = codeAt(totp, step);
-        if (!sent.has(code)) {
-          sent.add(code);
-          return code;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, leftInStep + 50));
-    }
-  };
 
   /** A six-digit code that is valid in no step near now. */
   const wrongCode = (totp: OTPAuth.TOTP) => {

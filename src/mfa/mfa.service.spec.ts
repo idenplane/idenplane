@@ -255,6 +255,48 @@ describe('MfaService', () => {
 
       expect(result).toBeNull();
       expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
+      expect((prisma as any).usedTotpCode.create).not.toHaveBeenCalled();
+    });
+
+    it.each([30, 60])(
+      'refuses the activation code at sign-in and accepts the next %is step',
+      async (period) => {
+        const credential = { ...unverifiedCredential, period };
+        prisma.userCredential.findUnique
+          .mockResolvedValueOnce(credential)
+          .mockResolvedValue({ ...credential, verified: true });
+        prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
+
+        jest.useFakeTimers();
+        try {
+          await expect(
+            service.verifyAndActivateTotp('user-1', '123456'),
+          ).resolves.not.toBeNull();
+          expect((prisma as any).usedTotpCode.create).toHaveBeenCalledWith({
+            data: {
+              userId: 'user-1',
+              codeHash: 'hashed_123456',
+              expiresAt: new Date(Date.now() + 3 * period * 1000),
+            },
+          });
+          expect(await service.verifyTotp('user-1', '123456')).toBe(false);
+          jest.advanceTimersByTime(period * 1000);
+          expect(await service.verifyTotp('user-1', '654321')).toBe(true);
+        } finally {
+          jest.useRealTimers();
+        }
+      },
+    );
+
+    it('does not activate a credential if the code was already claimed', async () => {
+      prisma.userCredential.findUnique.mockResolvedValue(unverifiedCredential);
+      (prisma as any).usedTotpCode.create.mockRejectedValue({ code: 'P2002' });
+
+      await expect(
+        service.verifyAndActivateTotp('user-1', '123456'),
+      ).resolves.toBeNull();
+      expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
+      expect(prisma.recoveryCode.createMany).not.toHaveBeenCalled();
     });
 
     it('should mark credential as verified and return recovery codes when code is valid', async () => {
@@ -1359,6 +1401,61 @@ describe('MfaService', () => {
         type: 'mfa_challenge',
       });
       await expect(service.getMfaEnrollment('tok')).resolves.toBeNull();
+    });
+
+    it('cancels a pending authorization once, even before activation', async () => {
+      const pending = {
+        userId: 'u1',
+        realmId: 'r1',
+        verified: false,
+        oauthParams: {
+          client_id: 'app',
+          redirect_uri: 'https://app.example/cb',
+        },
+      };
+      prisma.pendingAction.findUnique.mockResolvedValue(
+        enrollmentAction(pending),
+      );
+      prisma.pendingAction.deleteMany
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 0 });
+
+      await expect(service.cancelMfaEnrollment('tok', 'r1')).resolves.toEqual(
+        pending,
+      );
+      expect(prisma.pendingAction.deleteMany).toHaveBeenCalledWith({
+        where: {
+          tokenHash: 'hashed_tok',
+          type: 'mfa_enrollment',
+          expiresAt: { gt: expect.any(Date) },
+        },
+      });
+      await expect(
+        service.cancelMfaEnrollment('tok', 'r1'),
+      ).resolves.toBeNull();
+    });
+
+    it('does not cancel another realm’s enrolment or a login without a client', async () => {
+      prisma.pendingAction.findUnique
+        .mockResolvedValueOnce(
+          enrollmentAction({
+            realmId: 'other',
+            oauthParams: {
+              client_id: 'app',
+              redirect_uri: 'https://app.example/cb',
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          enrollmentAction({ realmId: 'r1', oauthParams: {} }),
+        );
+      await expect(
+        service.cancelMfaEnrollment('tok', 'r1'),
+      ).resolves.toBeNull();
+      await expect(
+        service.cancelMfaEnrollment('tok', 'r1'),
+      ).resolves.toBeNull();
+      expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
     });
 
     it('marks the enrolment verified', async () => {

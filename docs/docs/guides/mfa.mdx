@@ -48,7 +48,13 @@ For example, send this body to the groups endpoint to create the group.
 - A group requirement applies to direct members and members of any subgroup. A realm-role requirement applies to everyone who holds the role directly, through a group or ancestor group, or through a composite role. Client roles have no MFA switch of their own.
 - Any one enabled requirement is enough. Turning a group or role flag off leaves all other group, role, organization, realm and client requirements in effect.
 - These membership rules apply across clients in the realm. A member signing in with a password must [enrol a factor](#totp-setup) or verify one. A passkey sign-in already satisfies MFA. A user outside the group who has no factor and no other MFA requirement can sign in with a password alone on the same client.
-- An older password-only SSO session can no longer sign the member in unless a valid MFA step-up covers it. Members cannot remove their last factor while policy requires it. Removing the policy leaves existing factors enrolled, so those users still answer a challenge after their password.
+- Members cannot remove their last factor while policy requires it. Removing the policy leaves existing factors enrolled, so those users still answer a challenge after their password.
+
+### When the user is already signed in
+
+If a client, group, realm role, organization or realm starts requiring MFA, the next OpenID Connect authorization request can use a valid password-only SSO session as the first factor. The built-in sign-in flow takes the user directly to enrolment if they have no second factor, or asks them to verify an existing one. Completing the step returns them to the original application after any required consent. The account console still requires MFA while the policy applies.
+
+`prompt=login` or a session older than `max_age` requires a fresh sign-in. With `prompt=none`, a valid session that still needs a second factor returns `interaction_required` to the application. A missing or expired session returns `login_required`.
 
 ## TOTP Setup
 
@@ -58,6 +64,8 @@ Users enrol an authenticator app on Idenplane's own pages. There is no JSON API 
 
 - **Account page.** A signed-in user opens `/realms/{realm}/account/totp-setup`, scans the QR code, and enters the first code to confirm it. `/realms/{realm}/account/totp-disable` removes the app again.
 - **At sign-in.** When the realm, client, organization, group or realm role requires MFA, a user without a second factor must enrol before password sign-in completes.
+
+During an application's authorization request, **Cancel** ends the pending request and returns `error=access_denied`, an `error_description` and the original `state` (if supplied) to the validated redirect URI in the requested `response_mode`. To try again, start a new authorization request. When users start setup from the account console, **Cancel** returns to their account.
 
 ```mermaid
 sequenceDiagram
@@ -73,6 +81,8 @@ sequenceDiagram
 ```
 
 The hosted account and required-MFA setup QR code stays usable for 15 minutes across refreshes, language changes, tabs and retries. A pending admin console setup stays usable until the admin starts a new setup or removes the credential. Select **Generate a new secret** to replace it before it expires. When the sign-in challenge expires, the user starts sign-in again for the original application while the browser still has the authorization request.
+
+The code that confirms setup is spent, including in the admin console. If you sign in immediately afterwards, wait for the authenticator to display its next code.
 
 The user gets 10 recovery codes with their first factor. They are shown once; save them.
 

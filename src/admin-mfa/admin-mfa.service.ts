@@ -506,7 +506,6 @@ export class AdminMfaService {
       expires: false,
     });
     if (issued === null) return null;
-    await this.mfa.claimTotpCode(userId, answer);
     await this.audit(
       actor,
       OperationType.CREATE,
