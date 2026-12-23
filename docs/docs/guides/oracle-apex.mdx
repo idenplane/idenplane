@@ -10,7 +10,9 @@ Use Idenplane as the OpenID Connect provider for [APEX Social Sign-In](#sign-in)
 
 You can also [protect REST APIs served by Oracle REST Data Services (ORDS)](#ords) independently of APEX sign-in. ORDS checks the access token to see which operations a service or a signed-in user may call.
 
-This guide was tested end to end on **2026-12-23** with **Idenplane 1.5.0**, **Oracle APEX 26.2.0**, **ORDS 26.3.2** and **Oracle AI Database 26ai Free**. The test used the built-in `groups` scope, `requireMfa` on the `managers` group and the `oidc-acr-amr-mapper`.
+[Part 1](#sign-in) was tested end to end on **2026-12-23** with **Idenplane 1.6.0**, **Oracle APEX 26.2.0**, **ORDS 26.3.2** and **Oracle AI Database 26ai Free**. The test started with empty volumes and used the built-in `groups` scope, `requireMfa` on the `managers` group and the `oidc-acr-amr-mapper`.
+
+For [ORDS REST APIs with client credentials](#ords) in Part 2, use **Idenplane 1.6.1 or later**.
 
 ## Prerequisites
 
@@ -154,21 +156,28 @@ Enforce MFA in Idenplane. The OpenID Connect `acr_values` parameter expresses a 
 
 For a managers-only requirement, set the flag on the group and leave the client's `requiredAcr` unset. A group or realm role requirement follows the user across applications in the realm.
 
-When the client, group or realm role requires MFA, users with a valid password-only Idenplane session go straight to [MFA enrolment or verification](./mfa.mdx#when-the-user-is-already-signed-in) unless the application requires a fresh sign-in. Completing enrolment returns them to the application. Cancelling enrolment returns `access_denied` with the original `state`. Idenplane 1.5.0 asked for the password again when a group or realm role required MFA, and its Cancel link lost the request. Upgrade to a later version for the behaviour described here.
+When the client, group or realm role requires MFA, users with a valid password-only Idenplane session go straight to [MFA enrolment or verification](./mfa.mdx#when-the-user-is-already-signed-in) unless the application requires a fresh sign-in. Completing enrolment returns them to the application. Cancelling enrolment returns `access_denied` with the original `state`. Idenplane 1.5.0 asked for the password again when a group or realm role required MFA, and its Cancel link lost the request. Upgrade to Idenplane 1.6.0 or later for both fixes.
 
 **What APEX can see.** The post-authentication procedure reads UserInfo. By default, the ID and access tokens contain the authentication level (`acr`) and methods (`amr`), but UserInfo omits them. To include them, add the opt-in `oidc-acr-amr-mapper` to a scope granted to the application and set `userinfo.token.claim` to `true`. It copies the values from the access token used for that UserInfo call. The mapper reports how the user signed in. It cannot require MFA.
 
-Add this block just after `begin` in `post_auth` to read `acr` and collect the methods in `amr`.
+Create two application items, `G_ACR` and `G_AMR`. In the authentication scheme, set **Additional User Attributes** to `groups,acr,amr` and replace the earlier `post_auth` with this procedure. It keeps the dynamic groups and stores the authentication level and a comma-separated list of methods in the APEX session.
 
 ```sql
-declare
-  l_acr varchar2(4000) := apex_json.get_varchar2('acr');
+procedure post_auth is
+  l_groups apex_t_varchar2 := apex_t_varchar2();
   l_amr apex_t_varchar2 := apex_t_varchar2();
 begin
+  for i in 1 .. nvl(apex_json.get_count('groups'), 0) loop
+    apex_string.push(l_groups, upper(apex_json.get_varchar2('groups[%d]', i)));
+  end loop;
+  apex_authorization.enable_dynamic_groups(p_group_names => l_groups);
+
   for i in 1 .. nvl(apex_json.get_count('amr'), 0) loop
     apex_string.push(l_amr, apex_json.get_varchar2('amr[%d]', i));
   end loop;
-end;
+  apex_util.set_session_state('G_ACR', apex_json.get_varchar2('acr'));
+  apex_util.set_session_state('G_AMR', apex_string.join(l_amr, ','));
+end post_auth;
 ```
 
 All three sign-ins met the MFA requirement. Both passkey tests used Chromium's virtual authenticator.
@@ -187,11 +196,11 @@ With **Rejoin Sessions** set to **Disabled** (the default in the test), opening 
 
 ## Part 2. Protect ORDS REST APIs with Idenplane access tokens {#ords}
 
-ORDS checks the token locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.
-
-:::warning
-In tests, Oracle ORDS 26.3.2 allowed every protected operation when a token for the API had an empty or missing `scope`. Idenplane now refuses to issue such tokens with HTTP 400 `invalid_scope`. Check the required privilege explicitly if your API can still receive older tokens. Omitting the claim offers no protection.
+:::caution Use Idenplane 1.6.1 or later for ORDS REST APIs
+ORDS 26.3.2 treated a token for the API with an empty `scope`, or with no `scope` claim at all, as unrestricted: it passed every privilege. Idenplane 1.6.0 issued such a token when a caller sent `resource` without `scope`. Earlier versions did the same for a [service account API key](./service-account-api-keys.mdx) with no scopes. From 1.6.1, Idenplane refuses these requests. **Upgrade to 1.6.1 or later** before following these steps. Tokens issued before the upgrade stay valid until they expire.
 :::
+
+ORDS verified the token's signature, issuer, audience, expiry and scope locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.
 
 ### Register the API and its callers
 
@@ -208,18 +217,23 @@ curl -fsS -X POST "$ADMIN/clients" \
   }' | jq '{clientId, resourceIdentifier}'
 ```
 
-Create a separate confidential client for each service that calls the API. The following example saves the generated secret for `hr-sync`. Repeat with `approvals-bot` and a separate secret variable for the second caller.
+Create a separate confidential client for each service that calls the API. Save each generated secret in its own variable.
 
 ```bash
 HR_SYNC_SECRET=$(curl -fsS -X POST "$ADMIN/clients" \
   -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d '{"clientId":"hr-sync","clientType":"CONFIDENTIAL","grantTypes":["client_credentials"]}' |
   jq -er '.clientSecret')
+
+APPROVALS_BOT_SECRET=$(curl -fsS -X POST "$ADMIN/clients" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"clientId":"approvals-bot","clientType":"CONFIDENTIAL","grantTypes":["client_credentials"]}' |
+  jq -er '.clientSecret')
 ```
 
 ### Match scopes to ORDS privileges
 
-Protect each handler with an ORDS privilege. Create **one Idenplane client scope per privilege** with exactly the same name. ORDS reads the access token's `scope` claim. Assign each scope as optional to the **calling client** that needs it.
+Protect each handler with an ORDS privilege. Create **one Idenplane client scope per privilege** with exactly the same name. ORDS decides which privileges to grant from the access token's `scope` claim, so assign each **calling client** only the scopes it needs. Make these scopes optional.
 
 | ORDS handler | ORDS privilege and Idenplane scope | Calling client |
 |---|---|---|
@@ -233,9 +247,14 @@ READ_ID=$(curl -fsS -X POST "$ADMIN/client-scopes" \
 curl -fsS -X POST "$ADMIN/clients/hr-sync/optional-client-scopes" \
   -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
   -d "{\"clientScopeId\":\"$READ_ID\"}"
-```
 
-Repeat for `leave.approve` and `approvals-bot`. Use the ID returned when creating `leave.approve` for that assignment.
+APPROVE_ID=$(curl -fsS -X POST "$ADMIN/client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"leave.approve"}' | jq -er '.id')
+curl -fsS -X POST "$ADMIN/clients/approvals-bot/optional-client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"clientScopeId\":\"$APPROVE_ID\"}"
+```
 
 ### Create the ORDS JWT profile
 
@@ -279,6 +298,10 @@ curl -i -H "Authorization: Bearer $TOKEN" "${RESOURCE}v1/requests"
 
 With `resource`, the access token's `aud` is the API URI. Without it, the audience in this setup is `hr-sync` and ORDS refuses the token.
 
+Since Idenplane 1.6.0, client credentials tokens exclude `openid`. With the optional scopes above, `scope` lists only the API scopes the caller requested and was assigned. Here `hr-sync` receives `"scope": "leave.read"`.
+
+From 1.6.1, Idenplane returns `invalid_scope` if a client credentials request names a `resource` and no scope remains to grant. This includes omitting `scope` in this example. If an access token has no scopes, Idenplane omits the `scope` claim.
+
 **Caller identity.** In the handler, `:current_user` was the token's `sub`. For these clients that is the ID of the service-account user (`serviceAccountUserId`). The calling client ID is in `azp`.
 
 **Status codes.** The read request returned `200`. The same token on the approval endpoint returned **`401`** because it lacked `leave.approve`. A check for `403` alone would miss this case. ORDS also returned `401` for a missing, expired or altered token. With `leave.approve`, `approvals-bot` approved a request and the handler returned `204`.
@@ -300,6 +323,6 @@ With `resource`, the access token's `aud` is the API URI. Without it, the audien
 | An older server returns “MFA is not set up for this account” during step-up. | The user has a password-only session and no second factor. | Sign out of Idenplane and sign in again to enrol, or upgrade for hosted enrolment during step-up. |
 | ORDS reports `ORA-02290` with `OAUTH_JWT_PROFILE_JWK_HTTPS`. | `p_jwk_url` uses HTTP. | Serve the realm's keys over HTTPS and use that URL in the JWT profile. |
 | ORDS cannot fetch keys from an internal host. | The URL is private or Java does not trust the certificate. | Check the exact URL in `security.jwks.allowed.urls` and the trust store used by ORDS. |
-| Idenplane returns `invalid_scope` to `hr-sync`. | The caller requested an unassigned scope such as `leave.approve`, or no scope was granted for the resource. | Request `leave.read` with `hr-sync`. Use the authorized caller for approvals. |
+| Idenplane returns `invalid_scope` to `hr-sync`. | The caller sent `resource` without `scope` or requested an unassigned scope such as `leave.approve`. | Request `scope=leave.read` with `hr-sync`. Use `approvals-bot` for approvals. |
 | ORDS returns `401` even with a fresh token. | Omitting `resource` left the caller as the audience. | Request a new token with `resource` equal to `resourceIdentifier` and `p_audience`, including the trailing slash. |
 | A token works on one handler but another returns `401` where you expected `403`. | ORDS also returned `401` for a missing privilege. | Check that the token's `scope` contains the exact privilege name for that handler. |
