@@ -15,6 +15,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
+- Updated `axios` (used by the Twilio SMS client) from 1.21.0 to 1.22.0 for [GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r). Idenplane does not use the affected option.
 - Since 1.6.0, `client_credentials` requests with a `resource` and no granted scopes could yield tokens with `"scope": ""`. API key and JWT bearer requests with a `resource` and no scopes were affected in earlier versions too. Their tokens omitted `scope`. Resource servers that treat an empty or missing `scope` as unrestricted are exposed. Tests confirmed both behaviours in Oracle ORDS 26.3.2.
 
 ### Documentation
