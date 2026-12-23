@@ -142,6 +142,10 @@ Inline scripts without the nonce are blocked: the hosted pages' Content Security
 
 Since 0.10.0 the same applies to `<style>` elements: one without the nonce is ignored by the browser, so a custom template that has its own `<style>` block must add `nonce="{{scriptNonce}}"` to it. The built-in layouts already do, including the block that holds the theme's custom CSS. `style="..."` attributes are still allowed. A page that loads a CAPTCHA widget keeps `'unsafe-inline'` for style elements, because the widget inserts its own.
 
+## MFA setup templates
+
+If you override `totp-setup.hbs`, `security-key-setup.hbs`, `sms-setup.hbs` or `email-otp-setup.hbs`, check for `cancelAction` when rendering **Cancel**. When present, use a separate form that posts `csrfToken` as `_csrf` to `cancelAction`. The server returns the [authorization error](./mfa.mdx#totp-setup) to the application. Otherwise, link to `cancelUrl` as usual. Both shipped themes use the `totpSetupCancel` message for the label.
+
 ## Email templates
 
 Email templates live in the theme's `email/templates/` directory, one per message: `verify-email.hbs`, `reset-password.hbs`, `welcome.hbs`, `magic-link.hbs`, `email-otp.hbs`, `organization-invitation.hbs` and `test-email.hbs`. Like the login templates, a theme overrides only the ones it contains. Subjects come from the `email` message bundles (`email/messages/messages_en.properties`).

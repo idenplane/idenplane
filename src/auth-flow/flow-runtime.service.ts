@@ -1664,6 +1664,33 @@ export class FlowRuntimeService {
     };
   }
 
+  /** End the transaction linked to the consumed enrolment, never a newer login. */
+  async cancelEnrolment(
+    realm: Realm,
+    enrollment: MfaEnrollmentData,
+    req: Request,
+    res: Response,
+  ): Promise<boolean> {
+    const token = this.txnCookie(req);
+    if (!enrollment.authnTxnId) return false;
+    const found = token ? await this.store.find(token) : null;
+    await this.store.destroy(enrollment.authnTxnId);
+    if (
+      !found ||
+      found.status === 'missing' ||
+      found.txn.id !== enrollment.authnTxnId
+    ) {
+      return false;
+    }
+    this.clearTxnCookie(realm, res);
+    return (
+      found.status === 'active' &&
+      found.txn.state.realmId === realm.id &&
+      found.txn.state.userId === enrollment.userId &&
+      found.txn.state.enrolling
+    );
+  }
+
   /**
    * `POST /mfa-enrollment/continue` for an enrolment that is a detour of a
    * transaction: the new factor is the step's receipt, then the login goes

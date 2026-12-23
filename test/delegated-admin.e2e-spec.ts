@@ -208,9 +208,7 @@ describe('Delegated admin API (e2e)', () => {
       user.username,
     );
 
-    // Console sign-in first, with the previous period's code: the hosted
-    // sign-in below uses the current one, and a code is refused when
-    // replayed (the server also remembers used codes in memory).
+    // Activation, console sign-in and hosted sign-in each need a fresh code.
     const first = await http()
       .post('/admin/auth/login')
       .send({ username: user.username, password: PASSWORD })
@@ -220,7 +218,7 @@ describe('Delegated admin API (e2e)', () => {
       .send({
         mfa_token: first.body.mfa_token,
         method: 'totp',
-        code: await totp.code(-1),
+        code: await totp.code(),
       })
       .expect(200);
     admin = consoleLogin.body.access_token as string;

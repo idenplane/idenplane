@@ -597,6 +597,25 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       await setRealm({ mfaRequired: false });
     });
 
+    it('lets the user cancel security key setup back to the requesting client', async () => {
+      const browser = new Browser(app);
+      await signInEnrolling(browser);
+      const page = await browser.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      const cancel = `/realms/${REALM}/mfa-enrollment/cancel`;
+      expect(page.text).toContain(`action="${cancel}"`);
+      const response = await browser.post(cancel, {
+        _csrf: csrfFrom(page.text),
+      });
+      const url = new URL(response.headers.location as string);
+      expect(url.origin + url.pathname).toBe(REDIRECT_URI);
+      expect(url.searchParams.get('state')).toBe(oauthQuery.state);
+      expect(url.searchParams.get('error')).toBe('access_denied');
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+      expect(browser.jar.has('IDENPLANE_MFA_ENROLLMENT')).toBe(false);
+    });
+
     it('is offered on the enrolment page, bound to that sign-in, and finishes it at MFA (amr hwk)', async () => {
       const since = new Date();
       const browser = new Browser(app);
@@ -616,6 +635,9 @@ describe('Security keys and email codes as second factors (e2e)', () => {
           `/realms/${REALM}/account/security-key-setup`,
         );
         expect(midnight.text).toContain('id="securityKeySetupBtn"');
+        expect(midnight.text).toContain(
+          `action="/realms/${REALM}/mfa-enrollment/cancel"`,
+        );
         expect(midnight.text).not.toMatch(/<script(?![^>]*nonce=)/);
       } finally {
         await setRealm({ accountTheme: 'idenplane' });

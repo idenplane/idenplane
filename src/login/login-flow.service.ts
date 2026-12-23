@@ -1,5 +1,9 @@
 import { mcpKind } from '../mcp/mcp-config.js';
-import { rememberMfaRestart, sendMfaFailure } from './hosted-oauth.js';
+import {
+  rememberMfaRestart,
+  sendMfaFailure,
+  validatedMfaRequest,
+} from './hosted-oauth.js';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -220,6 +224,29 @@ export class LoginFlowService {
       res,
       { acr: ACR_PASSWORD, amr: options.primaryAmr },
       { rememberMe: options.rememberMe },
+    );
+  }
+
+  /** Only the stored request can supply the callback, response mode and state. */
+  async denyMfaAuthorization(
+    realm: Realm,
+    pending: PendingMfa,
+    res: Response,
+  ): Promise<void> {
+    const params = await validatedMfaRequest(
+      realm,
+      this.oauthService,
+      pending.oauthParams,
+    );
+    if (!params) return res.redirect(`/realms/${realm.name}/login`);
+    this.sendBrowserResult(
+      realm,
+      res,
+      authorizationError(
+        params,
+        'access_denied',
+        'User cancelled MFA enrolment',
+      ),
     );
   }
 

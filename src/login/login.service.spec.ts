@@ -1392,6 +1392,30 @@ describe('LoginService', () => {
         ).resolves.toBeNull();
       });
 
+      it('accepts the live first factor only for authorization and its bound step-up', async () => {
+        const session = {
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:password',
+        };
+        prisma.loginSession.findUnique.mockResolvedValue(session);
+        await expect(
+          service.sessionForAuthorization(mfaRealm, 'raw-session-token'),
+        ).resolves.toEqual(session);
+        const check = () =>
+          service.validateStepUpSession(
+            mfaRealm,
+            'raw-session-token',
+            session.id,
+            session.userId,
+          );
+        await expect(check()).resolves.toEqual(session);
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...session,
+          expiresAt: new Date(Date.now() - 1),
+        });
+        await expect(check()).resolves.toBeNull();
+      });
+
       it('rejects a session with no recorded level (created before it was tracked)', async () => {
         prisma.loginSession.findUnique.mockResolvedValue({
           ...validSession,

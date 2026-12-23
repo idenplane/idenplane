@@ -65,7 +65,6 @@ describe('AdminMfaService', () => {
         .mockResolvedValue({ remaining: 0, oldFormat: false }),
       setupTotp: jest.fn().mockResolvedValue({ secret: 'S' }),
       verifyAndActivateTotp: jest.fn(),
-      claimTotpCode: jest.fn().mockResolvedValue(true),
       ensureRecoveryCodes: jest.fn().mockResolvedValue(['code-a']),
       generateRecoveryCodes: jest.fn().mockResolvedValue(['code-b']),
       disableAllFactors: jest.fn(),
@@ -342,7 +341,7 @@ describe('AdminMfaService', () => {
       expect(mfa.setupTotp).not.toHaveBeenCalled();
     });
 
-    it('activates TOTP, claims the code and records it', async () => {
+    it('uses shared TOTP activation without setup expiry and records it', async () => {
       mfa.verifyAndActivateTotp.mockResolvedValue(['c1', 'c2']);
       await expect(
         service.activateTotp('admin-1', '123456', actor),
@@ -352,7 +351,6 @@ describe('AdminMfaService', () => {
         '123456',
         { expires: false },
       );
-      expect(mfa.claimTotpCode).toHaveBeenCalledWith('admin-1', '123456');
       expect(events.recordAdminEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           always: true,
@@ -365,7 +363,7 @@ describe('AdminMfaService', () => {
       mfa.verifyAndActivateTotp.mockResolvedValue(null);
       expect(await service.activateTotp('admin-1', '123456', actor)).toBeNull();
       expect(await service.activateTotp('admin-1', 'abc', actor)).toBeNull();
-      expect(mfa.claimTotpCode).not.toHaveBeenCalled();
+      expect(mfa.verifyAndActivateTotp).toHaveBeenCalledTimes(1);
       expect(events.recordAdminEvent).not.toHaveBeenCalled();
     });
   });
