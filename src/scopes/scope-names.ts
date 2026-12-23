@@ -43,6 +43,12 @@ export function splitScopes(scopeString?: string): string[] {
   return [...new Set(scopeString.split(' ').filter(Boolean))];
 }
 
+/** Client credentials have no end user, even when a permission names openid. */
+export function clientCredentialsScopes(granted: string[]): string[] {
+  // An NHI's stored permission strings can themselves contain spaces.
+  return splitScopes(granted.join(' ')).filter((name) => name !== 'openid');
+}
+
 /**
  * Whether a client scope of the realm can be granted in a token's `scope`:
  * every scope an admin created, the built-in OIDC scopes and the two

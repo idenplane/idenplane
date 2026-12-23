@@ -58,7 +58,8 @@ describe('EventsService', () => {
         resourceType: 'USER_FEDERATION' as const,
         resourcePath: '/admin/realms/acme/user-federation/fed-1/sync',
       };
-      const events = [
+      type Batch = Parameters<EventsService['dispatchAdminWebhookEvents']>[1];
+      const events: Batch = [
         {
           eventType: 'user.created',
           ids: { userId: 'user-1' },
@@ -110,36 +111,53 @@ describe('EventsService', () => {
       });
     });
 
-    it('sends a login event to webhooks, plugins and audit streams', async () => {
-      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
-      prisma.loginEvent.create.mockResolvedValue({});
-
-      await service.recordLoginEvent({
-        realmId: 'realm-1',
-        userId: 'user-1',
+    it.each([
+      {
         type: LoginEventType.LOGIN,
-        clientId: 'my-app',
-      });
+        eventType: 'user.login',
+        details: { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] },
+      },
+      {
+        type: LoginEventType.MFA_VERIFY,
+        eventType: 'user.mfa_verify',
+        details: { method: 'recovery_code' },
+      },
+      {
+        type: LoginEventType.MFA_VERIFY_ERROR,
+        eventType: 'user.mfa_verify_error',
+        details: { method: 'webauthn' },
+      },
+    ])(
+      'keeps $type details in storage, webhooks, plugins and audit streams',
+      async ({ type, eventType, details }) => {
+        prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
+        prisma.loginEvent.create.mockResolvedValue({});
 
-      expect(webhooks.dispatchEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
+        const fields = { userId: 'user-1', clientId: 'my-app', details };
+        await service.recordLoginEvent({
           realmId: 'realm-1',
-          eventType: 'user.login',
-        }),
-      );
-      expect(plugins.dispatchEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'user.login', userId: 'user-1' }),
-      );
-      expect(streams.dispatchToStreams).toHaveBeenCalledWith(
-        'realm-1',
-        'user.login',
-        expect.objectContaining({
-          category: 'login',
-          userId: 'user-1',
-          clientId: 'my-app',
-        }),
-      );
-    });
+          type,
+          ...fields,
+        });
+
+        expect(prisma.loginEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ type, ...fields }),
+        });
+        expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+          realmId: 'realm-1',
+          eventType,
+          payload: expect.objectContaining(fields),
+        });
+        expect(plugins.dispatchEvent).toHaveBeenCalledWith(
+          expect.objectContaining({ type: eventType, ...fields }),
+        );
+        expect(streams.dispatchToStreams).toHaveBeenCalledWith(
+          'realm-1',
+          eventType,
+          expect.objectContaining({ category: 'login', type, ...fields }),
+        );
+      },
+    );
 
     it('sends nothing for a realm with events off', async () => {
       prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: false });

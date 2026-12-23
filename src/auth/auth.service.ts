@@ -19,12 +19,14 @@ import {
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import {
+  clientCredentialsScopes,
   InvalidScopeError,
   splitScopes,
   isBuiltInScope,
 } from '../scopes/scope-names.js';
 import {
   accessTokenAudiences,
+  nestedRoleClaims,
   ProtocolMapperExecutor,
   withoutReservedClaims,
   hasGroupMembershipMapper,
@@ -195,6 +197,8 @@ function recentRotationWhere(
 
 interface IssueTokensOptions {
   refreshRetry?: RefreshRetry;
+  /** Already validated for the session-less service account grant. */
+  clientCredentialsScopes?: string[];
   binding?: CertificateBinding | null;
   /** RFC 9449: the DPoP key the tokens are bound to. */
   dpop?: DpopBinding | null;
@@ -576,7 +580,11 @@ export class AuthService {
         ip,
       );
     }
-    const resources = await this.checkTokenRequest(realm, client, body);
+    const { scopes, resources } = await this.checkClientCredentialsRequest(
+      realm,
+      client,
+      body,
+    );
 
     // If client has a service account user, issue tokens through that user
     if (client.serviceAccountUserId) {
@@ -600,7 +608,7 @@ export class AuthService {
           undefined,
           undefined,
           false,
-          { binding, dpop, resources },
+          { binding, dpop, resources, clientCredentialsScopes: scopes },
         );
       }
     }
@@ -612,9 +620,7 @@ export class AuthService {
       client.accessTokenSignedResponseAlg,
       client.clientId,
     );
-    const grantedScope = this.scopesService.toString(
-      await this.grantedScopes(realm, client_id, scope, false),
-    );
+    const grantedScope = this.scopesService.toString(scopes);
 
     const accessToken = await this.jwkService.signJwt(
       {
@@ -1678,24 +1684,33 @@ export class AuthService {
   }
 
   /**
-   * Checks what a new token request asks for, before any user is verified
-   * or session written: its scope may name only the client's own client
-   * scopes (`invalid_scope`), and its resources must be resource servers of
-   * the realm (`invalid_target`). Returns the resources.
+   * Resolve the grant once for both kinds of client credentials. Neither
+   * gets an ID token or an offline session. Keep the client's custom
+   * defaults, without the user grant's implicit openid.
    */
-  private async checkTokenRequest(
+  private async checkClientCredentialsRequest(
     realm: Realm,
     client: Pick<Client, 'id' | 'realmId'>,
-    body: Record<string, unknown>,
-  ): Promise<string[]> {
+    body: Record<string, string>,
+  ): Promise<{ scopes: string[]; resources: string[] }> {
     try {
-      const scope = body['scope'];
-      await this.scopesService.resolveClientScopes(
+      const granted = await this.scopesService.resolveClientScopes(
         client,
-        typeof scope === 'string' ? scope : undefined,
+        body['scope'],
         { strict: true },
       );
-      return await resolveResources(this.prisma, realm.id, body['resource']);
+      // Keep built-in scopes first, as on the user grants.
+      const scopes = clientCredentialsScopes(granted);
+      const builtIn = scopes.filter(
+        (s) => isBuiltInScope(s) && s !== 'offline_access',
+      );
+      const custom = scopes.filter((s) => !isBuiltInScope(s));
+      const resources = await resolveResources(
+        this.prisma,
+        realm.id,
+        body['resource'],
+      );
+      return { scopes: [...builtIn, ...custom], resources };
     } catch (err) {
       throw asTokenError(err);
     }
@@ -1724,12 +1739,12 @@ export class AuthService {
   }
 
   /**
-   * The scopes a token gets: the built-in OIDC scopes the request names
+   * The scopes a user token gets: the built-in OIDC scopes the request names
    * (`openid` if none; `offline_access` only where allowed), then the
    * client's own client scopes (ScopesService.resolveClientScopes). The
    * built-in part is what every token had before 0.19.0.
    */
-  private async grantedScopes(
+  private async grantedUserScopes(
     realm: Realm,
     clientId: string,
     scope: string | undefined,
@@ -1748,6 +1763,26 @@ export class AuthService {
         ).filter((s) => !isBuiltInScope(s))
       : [];
     return [...(builtIn.length > 0 ? builtIn : ['openid']), ...custom];
+  }
+
+  /**
+   * As for user grants, respect the client's default roles assignment.
+   * Older clients can have no built-in assignments at all. Keep their
+   * default role claims when no built-in scope was selected, whether or
+   * not the request also names an API permission.
+   */
+  private async hasDefaultServiceAccountRoles(
+    clientDbId: string,
+    scopes: string[],
+  ): Promise<boolean> {
+    const { defaults, optional } =
+      await this.scopesService.clientScopeNames(clientDbId);
+    return (
+      defaults.includes('roles') ||
+      (!defaults.some(isBuiltInScope) &&
+        !optional.some(isBuiltInScope) &&
+        !scopes.some(isBuiltInScope))
+    );
   }
 
   private async issueTokens(
@@ -1810,9 +1845,10 @@ export class AuthService {
     // An empty scope on an authorization code means none were granted.
     // Keep it distinct from the default used when the request omitted scope.
     let effectiveScopes =
-      scope === ''
+      options.clientCredentialsScopes ??
+      (scope === ''
         ? []
-        : await this.grantedScopes(realm, clientId, scope, offlineAccess);
+        : await this.grantedUserScopes(realm, clientId, scope, offlineAccess));
     const connector = client && mcpKind(client) === 'connector';
     const lifetime = connector ? mcpLifetime() : realm.accessTokenLifespan;
     if (connector) {
@@ -1862,10 +1898,6 @@ export class AuthService {
       ? {}
       : resolveUserClaims(user, allowedClaims, attributeClaims);
 
-    // Include roles by default (backward compat) or when 'roles' scope is granted
-    const includeRoles =
-      scope === undefined || allowedClaims.has('realm_access');
-
     // The protocol mappers of the granted scopes. If they cannot be loaded
     // the tokens are issued with the standard claims alone; a mapper that
     // fails is left out by the executor, which logs it.
@@ -1892,6 +1924,7 @@ export class AuthService {
       lastName: user.lastName ?? null,
       realmRoles,
       resourceAccess,
+      omitEmptyRoles: session === null,
       // The organization claim's source: one query, and only when a
       // granted scope has an organization mapper.
       ...(hasOrganizationMapper(mappers)
@@ -1944,15 +1977,20 @@ export class AuthService {
       ...cnfClaim(binding, dpop),
     };
 
+    // Only check the service account's default assignment when it has
+    // roles to include. User tokens keep the legacy omitted-scope default.
+    const roles = nestedRoleClaims(mapperContext);
+    const includeRoles =
+      allowedClaims.has('realm_access') ||
+      (session === null
+        ? client &&
+          Object.keys(roles).length > 0 &&
+          (await this.hasDefaultServiceAccountRoles(client.id, effectiveScopes))
+        : scope === undefined);
     const accessTokenPayload: JWTPayload = {
       ...protectedClaims,
       ...userClaims,
-      ...(includeRoles
-        ? {
-            realm_access: { roles: realmRoles },
-            resource_access: resourceAccess,
-          }
-        : {}),
+      ...(includeRoles ? roles : {}),
       // withProtectedClaims below restores the server's claims after the
       // plugins too; the mappers are also kept from the ones it leaves to
       // signing (exp, iat, jti) and to the ID token (at_hash, c_hash).

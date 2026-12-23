@@ -105,7 +105,7 @@ describe('Required MFA enforcement (e2e)', () => {
     expect(authorize.headers['location']).not.toContain('code=');
   });
 
-  it('refuses a password-only SSO session that already exists', async () => {
+  it('requires enrolment directly for an existing password-only SSO session', async () => {
     // e.g. one issued before this fix, or before the realm turned MFA on.
     const crypto = app.get(CryptoService);
     const token = crypto.generateSecret(32);
@@ -125,7 +125,9 @@ describe('Required MFA enforcement (e2e)', () => {
 
     const authorize = await browser.get(authorizeUrl);
     expect(authorize.status).toBe(302);
-    expect(authorize.headers['location']).not.toContain('code=');
+    expect(authorize.headers['location']).toContain(
+      `/realms/${REALM}/account/totp-setup`,
+    );
 
     const account = await browser.get(`/realms/${REALM}/account`);
     expect(account.status).toBe(302);

@@ -319,6 +319,18 @@ describe('ProtocolMapperExecutor', () => {
         realm_access: { roles: ['admin', 'user'] },
         resource_access: { 'my-client': { roles: ['client-role'] } },
       });
+      const empty = { ...context, realmRoles: [], resourceAccess: {} };
+      expect(executor.executeMappers([mapper], empty, {})).toEqual({
+        realm_access: { roles: [] },
+        resource_access: {},
+      });
+      expect(
+        executor.executeMappers(
+          [mapper],
+          { ...empty, omitEmptyRoles: true },
+          {},
+        ),
+      ).toEqual({});
     });
 
     it('should add realm roles with explicit realm_access claim name', () => {
@@ -372,6 +384,13 @@ describe('ProtocolMapperExecutor', () => {
       expect(
         executor.executeMappers([mapper], { ...context, realmRoles: [] }, {}),
       ).toEqual({ [name]: [] });
+      expect(
+        executor.executeMappers(
+          [mapper],
+          { ...context, realmRoles: [], omitEmptyRoles: true },
+          {},
+        ),
+      ).toEqual({});
     });
   });
 

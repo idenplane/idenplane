@@ -421,6 +421,7 @@ describe('FlowStepHandlers', () => {
         { smsCode: '1' },
         'txn-1',
         'ip',
+        'app',
       );
       expect(verifier.verify).toHaveBeenCalledWith(
         realm,
@@ -428,8 +429,32 @@ describe('FlowStepHandlers', () => {
         { code: undefined, recoveryCode: undefined, smsCode: '1' },
         'txn-1',
         'ip',
+        'app',
       );
-      expect(out).toEqual({ kind: 'passed', userId: 'u-alice', amr: ['sms'] });
+      expect(out).toEqual({
+        kind: 'passed',
+        userId: 'u-alice',
+        amr: ['sms'],
+        factor: 'sms',
+      });
+    });
+
+    it('preserves the recovery factor separately from its otp AMR', async () => {
+      verifier.verify.mockResolvedValue({ ok: true, factor: 'recovery' });
+      const out = await handlers.totp(
+        realm,
+        'u-alice',
+        { recoveryCode: 'r-1' },
+        'txn-1',
+        'ip',
+        'app',
+      );
+      expect(out).toEqual({
+        kind: 'passed',
+        userId: 'u-alice',
+        amr: ['otp'],
+        factor: 'recovery',
+      });
     });
 
     it('maps the rate limit to locked and a wrong code to failed', async () => {

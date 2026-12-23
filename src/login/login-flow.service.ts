@@ -1,11 +1,16 @@
 import { mcpKind } from '../mcp/mcp-config.js';
-import { rememberMfaRestart, sendMfaFailure } from './hosted-oauth.js';
+import {
+  rememberMfaRestart,
+  sendMfaFailure,
+  validatedMfaRequest,
+} from './hosted-oauth.js';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { loginEventDetails } from '../events/login-event-details.js';
 import { MfaService, MFA_ENROLLMENT_TTL_SECONDS } from '../mfa/mfa.service.js';
 import type { PendingMfa, VerifiedFactor } from '../mfa/mfa.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
@@ -222,6 +227,29 @@ export class LoginFlowService {
     );
   }
 
+  /** Only the stored request can supply the callback, response mode and state. */
+  async denyMfaAuthorization(
+    realm: Realm,
+    pending: PendingMfa,
+    res: Response,
+  ): Promise<void> {
+    const params = await validatedMfaRequest(
+      realm,
+      this.oauthService,
+      pending.oauthParams,
+    );
+    if (!params) return res.redirect(`/realms/${realm.name}/login`);
+    this.sendBrowserResult(
+      realm,
+      res,
+      authorizationError(
+        params,
+        'access_denied',
+        'User cancelled MFA enrolment',
+      ),
+    );
+  }
+
   /** Finish a verified factor without turning a step-up into a new login. */
   async completeMfa(
     realm: Realm,
@@ -375,6 +403,7 @@ export class LoginFlowService {
       userId: user.id,
       clientId: oauthParams['client_id'],
       ipAddress: resolveClientIp(req),
+      details: loginEventDetails(authContext),
     });
 
     // Account page (or a pending SAML request), client policy, consent

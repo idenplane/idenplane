@@ -419,26 +419,35 @@ describe('Webhook Delivery (e2e)', () => {
         },
       });
       const before = new Date();
+      const details = { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] };
 
       await app.get(EventsService).recordLoginEvent({
         realmId: seeded.realm.id,
         userId: seeded.user.id,
         type: LoginEventType.LOGIN,
         clientId: 'test-client',
+        details,
       });
 
-      let queued = 0;
-      for (let i = 0; i < 20 && queued === 0; i++) {
-        queued = await ctx.prisma.webhookEvent.count({
+      const queued = () =>
+        ctx.prisma.webhookEvent.findFirst({
           where: {
             realmId: seeded.realm.id,
             eventType: 'user.login',
             createdAt: { gte: before },
           },
         });
-        if (queued === 0) await new Promise((r) => setTimeout(r, 100));
+      let event = await queued();
+      for (let i = 0; i < 20 && !event; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        event = await queued();
       }
-      expect(queued).toBeGreaterThan(0);
+      expect(event?.payload).toMatchObject({
+        eventType: 'user.login',
+        userId: seeded.user.id,
+        clientId: 'test-client',
+        details,
+      });
     });
   });
 });

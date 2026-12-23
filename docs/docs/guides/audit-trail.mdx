@@ -23,7 +23,29 @@ hash = SHA-256( prevHash + "\n" + canonical(event) )      (hex)
 
 The hash is computed in the same transaction that records the event, under a lock on the realm's chain head (`admin_event_chains`), so two events never chain to the same predecessor. Events of different realms do not wait for each other.
 
-Login events are not chained. They are written on the sign-in path, at far higher rates, and a failed write does not fail the sign-in; chaining them would put a per-realm lock on every sign-in.
+## Login events
+
+With `eventsEnabled` on, the realm records sign-ins separately from the admin event chain. This keeps the per-realm chain lock off the sign-in path. A failed event write does not block sign-in. The [admin API](../api/index.mdx#login-events), audit streams and [webhooks](./webhooks.mdx#payload-format) carry the same `details` object.
+
+| Event | What it records |
+|---|---|
+| `LOGIN` | `details.acr` is the authentication level reached. `details.amr` lists the methods used, in order. |
+| `MFA_VERIFY` | `details.method` identifies the second factor that passed verification. |
+| `MFA_VERIFY_ERROR` | `details.method` identifies the attempted factor. `error` describes the failure. |
+
+For an application sign-in, `clientId` is the client ID from the authorization request. The event contains no code or credential ID.
+
+| Hosted sign-in | `LOGIN` → `details.acr` | `LOGIN` → `details.amr` | `MFA_VERIFY` → `details.method` |
+|---|---|---|---|
+| Password only | `urn:idenplane:acr:password` | `["pwd"]` | — |
+| Password and authenticator code | `urn:idenplane:acr:mfa` | `["pwd", "otp"]` | `totp` |
+| Password and recovery code | `urn:idenplane:acr:mfa` | `["pwd", "otp"]` | `recovery_code` |
+| Password and emailed code | `urn:idenplane:acr:mfa` | `["pwd", "otp"]` | `email` |
+| Password and texted code | `urn:idenplane:acr:mfa` | `["pwd", "sms"]` | `sms` |
+| Password and security key | `urn:idenplane:acr:mfa` | `["pwd", "hwk"]` | `webauthn` |
+| Passkey only | `urn:idenplane:acr:webauthn` | `["hwk"]` | — |
+
+The level and methods come from the same authentication context used for tokens, including in custom flows. If an external provider signed the user in and no local method was used, the event records `amr: []` and the token omits the `amr` claim.
 
 ## Verifying
 

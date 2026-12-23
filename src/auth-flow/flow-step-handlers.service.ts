@@ -179,6 +179,7 @@ export class FlowStepHandlers {
     input: TotpStepInput,
     binding: string,
     ip: string,
+    clientId?: string,
   ): Promise<StepOutcome> {
     const result = await this.secondFactorVerifier.verify(
       realm,
@@ -190,12 +191,14 @@ export class FlowStepHandlers {
       },
       binding,
       ip,
+      clientId,
     );
     if (result.ok) {
       return {
         kind: 'passed',
         userId,
         amr: [result.factor === 'sms' ? 'sms' : 'otp'],
+        factor: result.factor,
       };
     }
     if (result.reason === 'rate_limited') {

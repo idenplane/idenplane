@@ -204,6 +204,27 @@ describe('TokenExchangeService', () => {
     });
   });
 
+  it.each(['', 'leave.read'])(
+    'exchanges a service account token without adding openid (scope: %s)',
+    async (scope) => {
+      const subject = await accessToken({
+        scope,
+        sid: undefined,
+        acr: undefined,
+        amr: undefined,
+        realm_access: undefined,
+        resource_access: undefined,
+      });
+
+      const result = await exchange({ subject_token: subject });
+      expect(result.scope).toBe(scope);
+      expect(decodeJwt(result.access_token).scope).toBe(scope);
+      await expect(
+        exchange({ subject_token: subject, scope: 'openid' }),
+      ).rejects.toMatchObject({ code: 'invalid_scope' });
+    },
+  );
+
   it('carries only the roles the subject token had and the user still has', async () => {
     const res = await exchange({ subject_token: await accessToken() });
     const claims = decodeJwt(res.access_token);

@@ -15,8 +15,8 @@ import { CryptoService } from '../src/crypto/crypto.service.js';
  * An organization with requireMfa on holds its members to a second factor,
  * as the realm's "Require MFA" does, on a realm that does not require it:
  * an un-enrolled member enrols at sign-in, an existing password-only session
- * stops working, and the last factor cannot be removed. Users outside the organization, and members of a disabled
- * one, are not affected.
+ * needs a step-up, and the last factor cannot be removed. Users outside
+ * the organization, and members of a disabled one, are not affected.
  */
 describe('Organization requireMfa (e2e)', () => {
   let app: INestApplication<App>;
@@ -120,14 +120,16 @@ describe('Organization requireMfa (e2e)', () => {
       expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
     });
 
-    it('no longer accepts a password-only SSO session made before', async () => {
+    it('offers enrolment directly but keeps the account closed to a password session', async () => {
       const browser = new Browser(app);
       browser.jar.set('IDENPLANE_SESSION', await passwordSession());
       const authorize = await browser.get(
         `/realms/${REALM}/protocol/openid-connect/auth?${new URLSearchParams(oauthQuery).toString()}`,
       );
       expect(authorize.status).toBe(302);
-      expect(authorize.headers['location']).not.toContain('code=');
+      expect(authorize.headers['location']).toContain(
+        `/realms/${REALM}/account/totp-setup`,
+      );
       const account = await browser.get(`/realms/${REALM}/account`);
       expect(account.headers['location']).toBe(`/realms/${REALM}/login`);
     });

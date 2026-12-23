@@ -8,9 +8,9 @@ description: Set up APEX Social Sign-In with Idenplane, authorize pages with dyn
 
 Use Idenplane as the OpenID Connect provider for [APEX Social Sign-In](#sign-in). In this example, employees sign in to Leave Requests and only members of the `managers` group can open **Approvals**. A second APEX application can reuse the same Idenplane session.
 
-You can also [protect REST APIs served by Oracle REST Data Services (ORDS)](#ords) independently of APEX sign-in. A service gets an access token for the API and ORDS checks which operations it may call.
+You can also [protect REST APIs served by Oracle REST Data Services (ORDS)](#ords) independently of APEX sign-in. ORDS checks the access token to see which operations a service or a signed-in user may call.
 
-The proof of concept ran on **2026-12-22** with **Idenplane 1.3.0**, **Oracle APEX 26.2.0**, **ORDS 26.3.2** and **Oracle AI Database 26ai Free**. It used a manually configured group mapper. This guide uses the current Idenplane release for the built-in `groups` scope, UserInfo mappers, MFA and logout diagnostics.
+This guide was tested end to end on **2026-12-23** with **Idenplane 1.5.0**, **Oracle APEX 26.2.0**, **ORDS 26.3.2** and **Oracle AI Database 26ai Free**. The test used the built-in `groups` scope, `requireMfa` on the `managers` group and the `oidc-acr-amr-mapper`.
 
 ## Prerequisites
 
@@ -80,7 +80,11 @@ Open the application and sign in. A user named `sara` should appear as `SARA` in
 
 In Idenplane, create the `managers` group and add one test user. With the admin API, send `POST /groups` with `{"name":"managers"}`, then use the returned `id` in `PUT /users/{userId}/groups/{groupId}`.
 
-New clients created through the admin API have `groups` as an **optional** scope. Upgrading preserves existing assignments and any custom `groups` scope. Check **Clients → leave-app → Client Scopes → Optional Scopes** or `GET /clients/leave-app/optional-client-scopes`. Run this command only if the client lacks the assignment.
+:::note Upgrading to Idenplane 1.5.0
+The upgrade adds the `groups` scope to realms that lack it. It does not assign the new scope to existing clients. Any custom `groups` scope and its assignments stay in place. If you configured a group mapper by hand before 1.5.0, it keeps working. Your APEX application still receives its groups without any changes.
+:::
+
+The admin API assigns the built-in `groups` scope to new clients as **optional**. Check **Clients → leave-app → Client Scopes → Optional Scopes** or `GET /clients/leave-app/optional-client-scopes`. Run this command only if you want to use the scope and the client lacks the assignment.
 
 ```bash
 GROUPS_ID=$(curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$ADMIN/client-scopes" |
@@ -150,16 +154,30 @@ Enforce MFA in Idenplane. The OpenID Connect `acr_values` parameter expresses a 
 
 For a managers-only requirement, set the flag on the group and leave the client's `requiredAcr` unset. A group or realm role requirement follows the user across applications in the realm.
 
-When the client requires MFA, Idenplane takes users without a second factor through hosted enrolment and returns them to the application. This includes users who already have a password-only Idenplane session.
+When the client, group or realm role requires MFA, users with a valid password-only Idenplane session go straight to [MFA enrolment or verification](./mfa.mdx#when-the-user-is-already-signed-in) unless the application requires a fresh sign-in. Completing enrolment returns them to the application. Cancelling enrolment returns `access_denied` with the original `state`. Idenplane 1.5.0 asked for the password again when a group or realm role required MFA, and its Cancel link lost the request. Upgrade to a later version for the behaviour described here.
 
 **What APEX can see.** The post-authentication procedure reads UserInfo. By default, the ID and access tokens contain the authentication level (`acr`) and methods (`amr`), but UserInfo omits them. To include them, add the opt-in `oidc-acr-amr-mapper` to a scope granted to the application and set `userinfo.token.claim` to `true`. It copies the values from the access token used for that UserInfo call. The mapper reports how the user signed in. It cannot require MFA.
 
-Both sign-ins below met the client's MFA requirement in the proof of concept.
+Add this block just after `begin` in `post_auth` to read `acr` and collect the methods in `amr`.
+
+```sql
+declare
+  l_acr varchar2(4000) := apex_json.get_varchar2('acr');
+  l_amr apex_t_varchar2 := apex_t_varchar2();
+begin
+  for i in 1 .. nvl(apex_json.get_count('amr'), 0) loop
+    apex_string.push(l_amr, apex_json.get_varchar2('amr[%d]', i));
+  end loop;
+end;
+```
+
+All three sign-ins met the MFA requirement. Both passkey tests used Chromium's virtual authenticator.
 
 | Sign-in | Token `acr` | Token `amr` |
 |---|---|---|
 | Password and TOTP code | `urn:idenplane:acr:mfa` | `["pwd","otp"]` |
-| Passwordless passkey (Chromium's virtual authenticator) | `urn:idenplane:acr:webauthn` | `["hwk"]` |
+| Password, then a passkey as the second factor | `urn:idenplane:acr:mfa` | `["pwd","hwk"]` |
+| Passwordless passkey | `urn:idenplane:acr:webauthn` | `["hwk"]` |
 
 ### What happens at sign-out
 
@@ -217,6 +235,10 @@ Repeat for `leave.approve` and `approvals-bot`. Use the ID returned when creatin
 
 ### Create the ORDS JWT profile
 
+:::tip Signing algorithm for ORDS
+Leave the calling client's `accessTokenSignedResponseAlg` at `RS256`. Of the algorithms tested, ORDS 26.3.2 accepted only `RS256`. With `ES256`, `EdDSA` or `PS256`, Idenplane issued the token, but ORDS returned `401` and logged “JSON Web Token does not specify a supported algorithm”.
+:::
+
 Create one JWT profile per REST-enabled schema. Run this block as the schema that owns the handlers, here `LEAVE_DEMO`.
 
 ```sql
@@ -236,6 +258,8 @@ Use the issuer from discovery for `p_issuer`. It must match the token's `iss`. F
 - If the key URL resolves to a private or loopback address, add the **exact HTTPS URL** to the ORDS setting `security.jwks.allowed.urls`.
 - ORDS must trust the key server's certificate. For a private CA, add its certificate to the Java trust store ORDS uses. The Oracle Wallet in Part 1 covers the database's outbound calls.
 
+**Key rotation.** ORDS needed no changes. After `POST $ADMIN/keys/rotate`, ORDS accepted the first request with a token signed by the new key. An unexpired token signed by the previous key still worked while that key remained in the JWKS.
+
 ### Call the API
 
 Request a token as `hr-sync` and send the **access token** as a bearer token.
@@ -254,6 +278,8 @@ With `resource`, the access token's `aud` is the API URI. Without it, the audien
 **Caller identity.** In the handler, `:current_user` was the token's `sub`. For these clients that is the ID of the service-account user (`serviceAccountUserId`). The calling client ID is in `azp`.
 
 **Status codes.** The read request returned `200`. The same token on the approval endpoint returned **`401`** because it lacked `leave.approve`. A check for `403` alone would miss this case. ORDS also returned `401` for a missing, expired or altered token. With `leave.approve`, `approvals-bot` approved a request and the handler returned `204`.
+
+**Calling as a signed-in user.** Assign `leave.read` as an optional scope to the APEX or mobile client. Request it alongside `openid`. To follow the tested flow, send the API URI as [`resource`](./protecting-an-api.mdx#3-ask-for-a-token-for-the-api) in both the authorization request and the token request. Send the user's access token as a bearer token. In the handler, `:current_user` is the user's ID (`sub`).
 
 ## Troubleshooting
 

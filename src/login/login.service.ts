@@ -252,10 +252,10 @@ export class LoginService {
     return token;
   }
 
-  async validateLoginSession(
+  private async liveSession(
     realm: Realm,
     sessionToken: string,
-  ): Promise<User | null> {
+  ): Promise<(LoginSession & { user: User }) | null> {
     const tokenHash = this.crypto.sha256(sessionToken);
 
     const session = await this.prisma.loginSession.findUnique({
@@ -280,9 +280,26 @@ export class LoginService {
       return null;
     }
 
-    if (!session.user.enabled) {
-      return null;
-    }
+    return session.user.enabled ? session : null;
+  }
+
+  /**
+   * A live first factor for hosted authorization. The authorization endpoint
+   * must enforce the current MFA policy before issuing a code. Other callers
+   * need a fully authenticated user and use validateLoginSession.
+   */
+  async sessionForAuthorization(realm: Realm, sessionToken: string) {
+    const session = await this.liveSession(realm, sessionToken);
+    if (session) await this.recordActivity(realm, session, new Date());
+    return session;
+  }
+
+  async validateLoginSession(
+    realm: Realm,
+    sessionToken: string,
+  ): Promise<User | null> {
+    const session = await this.liveSession(realm, sessionToken);
+    if (!session) return null;
 
     // A password session can predate a membership or policy change.
     // Sessions established at MFA or higher need no membership lookup.
@@ -294,7 +311,7 @@ export class LoginService {
       return null;
     }
 
-    await this.recordActivity(realm, session, now);
+    await this.recordActivity(realm, session, new Date());
     return session.user;
   }
 
@@ -332,10 +349,8 @@ export class LoginService {
   /**
    * In a realm that requires MFA, an SSO session only counts once a second
    * factor is behind it: either it was established with one, or a step-up has
-   * raised it since. Every reader of IDENPLANE_SESSION goes through
-   * `validateLoginSession`, so this one check covers silent SSO, SAML, the
-   * account pages and the admin step-up flows alike — including password-only
-   * sessions that predate this check or the realm turning MFA on.
+   * raised it since. This keeps the account pages, SAML and admin actions
+   * closed to password sessions that predate an MFA requirement.
    */
   private async sessionSatisfiesMfa(session: {
     id: string;
@@ -370,10 +385,11 @@ export class LoginService {
     userId: string,
   ): Promise<LoginSession | null> {
     if (!token) return null;
-    const user = await this.validateLoginSession(realm, token);
-    if (user?.id !== userId) return null;
-    const session = await this.findLoginSession(token);
-    return session?.id === sessionId ? session : null;
+    // The pending factor is what will satisfy the new MFA requirement.
+    const session = await this.sessionForAuthorization(realm, token);
+    return session?.id === sessionId && session.userId === userId
+      ? session
+      : null;
   }
 
   async findUserById(userId: string): Promise<User | null> {

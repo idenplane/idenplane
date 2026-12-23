@@ -797,6 +797,26 @@ describe('NhiTokenService', () => {
       );
     });
 
+    it('excludes openid from configured and requested client credentials scopes', async () => {
+      prisma.nhiCredential.findMany.mockResolvedValue([
+        credential({
+          credentialType: 'OAUTH',
+          keyHash: sha(SECRET),
+          nhiIdentity: identity({
+            permissionScopes: ['openid', 'orders:read'],
+          }),
+        }),
+      ]);
+
+      const all = await grant();
+      expect(all?.scope).toBe('orders:read');
+      expect(signed().scope).toBe(all?.scope);
+
+      const narrowed = await grant({ scope: 'openid' });
+      expect(narrowed).not.toHaveProperty('scope');
+      expect(signed()).not.toHaveProperty('scope');
+    });
+
     it('accepts client_secret_post for a client registered with it', async () => {
       lookups.client.mockResolvedValue(
         nhiClient({ tokenEndpointAuthMethod: 'client_secret_post' }),
@@ -972,6 +992,16 @@ describe('NhiTokenService', () => {
       expect(prisma.nhiUsageStats.upsert).toHaveBeenCalled();
       // AuthService signs the token.
       expect(jwk.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('leaves openid out of certificate grants even if configured', async () => {
+      prisma.nhiCredential.findFirst.mockResolvedValue(
+        certCredential({
+          nhiIdentity: identity({ permissionScopes: ['orders:read openid'] }),
+        }),
+      );
+
+      expect((await grant()).scopes).toEqual(['orders:read']);
     });
 
     it('narrows the scope on request, refuses to widen it, and resolves resources', async () => {

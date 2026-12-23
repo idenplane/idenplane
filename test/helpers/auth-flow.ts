@@ -6,6 +6,7 @@ import type { PrismaService } from '../../src/prisma/prisma.service';
 import { MfaService } from '../../src/mfa/mfa.service';
 import type { SoftAuthenticator } from './soft-authenticator';
 import { forgetCachedRealm } from './realm-cache';
+import { freshCode } from './totp';
 
 /** Shared fixtures for the custom auth-flow runtime suites. */
 
@@ -176,11 +177,7 @@ export async function createClient(
 }
 
 export interface Totp {
-  /**
-   * A fresh code: used codes are forgotten first (replay protection).
-   * `step` -1 or 1 gives the previous or next period's code.
-   */
-  code(step?: number): Promise<string>;
+  code(): Promise<string>;
 }
 
 /** Enrols an authenticator app for the user, as the account page does. */
@@ -200,16 +197,15 @@ export async function enrolTotp(
     digits: 6,
     period: 30,
   });
-  await mfa.verifyAndActivateTotp(userId, totp.generate());
-  return {
-    async code(step = 0) {
-      await prisma.usedTotpCode.deleteMany({ where: { userId } });
-      // `step` picks a neighbouring period (the server accepts one either
-      // side): a second sign-in within the same period needs another code,
-      // because the server also remembers used codes in memory.
-      return totp.generate({ timestamp: Date.now() + step * 30_000 });
-    },
-  };
+  const activated = await mfa.verifyAndActivateTotp(
+    userId,
+    await freshCode(totp),
+  );
+  expect(activated).not.toBeNull();
+  expect(
+    await prisma.usedTotpCode.count({ where: { userId } }),
+  ).toBeGreaterThan(0);
+  return { code: () => freshCode(totp) };
 }
 
 /** Registers a soft passkey for the user directly in the database. */

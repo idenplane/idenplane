@@ -1124,6 +1124,7 @@ export class LoginController {
     const webauthn = body.webauthnResponse
       ? parseWebAuthnAnswer(body.webauthnResponse)
       : undefined;
+    const clientId = challenge.oauthParams?.['client_id'] ?? challenge.clientId;
     const result = await this.secondFactorVerifier.verify(
       realm,
       challenge.userId,
@@ -1136,6 +1137,7 @@ export class LoginController {
       },
       challengeToken,
       resolveClientIp(req),
+      clientId,
     );
     if (!result.ok && result.reason === 'rate_limited') {
       return this.retryMfa(realm, res, {
@@ -1164,7 +1166,9 @@ export class LoginController {
     await this.secondFactorVerifier.recordSuccess(
       realm,
       challenge.userId,
+      result.factor,
       resolveClientIp(req),
+      clientId,
     );
 
     // MFA verified — complete login
@@ -1187,6 +1191,35 @@ export class LoginController {
       req,
       res,
     );
+  }
+
+  @Post('mfa-enrollment/cancel')
+  @UseFilters(HostedMfaErrorFilter)
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async cancelMfaEnrollment(
+    @CurrentRealm() realm: Realm,
+    @Body() body: CsrfOnlyDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.csrfService.assertValid(realm.name, body, req, '/account/totp-setup');
+    const token = (req.cookies as Record<string, string | undefined>)?.[
+      MFA_ENROLLMENT_COOKIE
+    ];
+    const enrollment = token
+      ? await this.mfaService.cancelMfaEnrollment(token, realm.id)
+      : null;
+    if (!enrollment) return res.redirect(`/realms/${realm.name}/login`);
+
+    res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
+    if (
+      enrollment.authnTxnId &&
+      !(await this.flowRuntime.cancelEnrolment(realm, enrollment, req, res))
+    ) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    return this.loginFlow.denyMfaAuthorization(realm, enrollment, res);
   }
 
   /**
