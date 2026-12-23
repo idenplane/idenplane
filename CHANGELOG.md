@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Documentation
+
+- **[Oracle APEX](https://docs.idenplane.com/guides/oracle-apex).** The guide now shows how to read MFA claims and call ORDS as a signed-in user. It also covers group mappings after an upgrade, signing algorithms and key rotation.
+
 ## [1.5.0] - 2026-12-22
 
 A minor release of fixes and additions found while connecting Oracle APEX to Idenplane.
