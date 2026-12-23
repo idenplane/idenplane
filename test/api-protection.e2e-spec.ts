@@ -83,7 +83,11 @@ describe('Protecting an API (e2e)', () => {
     return { page, code: codeFrom(res.headers['location']) };
   };
 
-  const exchange = async (code: string, extra: Record<string, string> = {}) =>
+  const exchange = async (
+    code: string,
+    extra: Record<string, string> = {},
+    status = 200,
+  ) =>
     (
       await request(app.getHttpServer())
         .post(`${PROTOCOL}/token`)
@@ -96,8 +100,17 @@ describe('Protecting an API (e2e)', () => {
           client_secret: secrets['web-app'],
           ...extra,
         })
-        .expect(200)
+        .expect(status)
     ).body as Record<string, string>;
+
+  const refresh = (refreshToken: string, resource?: string) =>
+    request(app.getHttpServer()).post(`${PROTOCOL}/token`).type('form').send({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: 'web-app',
+      client_secret: secrets['web-app'],
+      resource,
+    });
 
   const introspectAs = async (clientId: string, token: string) =>
     (
@@ -107,6 +120,22 @@ describe('Protecting an API (e2e)', () => {
         .send({ token, client_id: clientId, client_secret: secrets[clientId] })
         .expect(200)
     ).body as Record<string, unknown>;
+
+  const clientCredentials = (
+    clientId: string,
+    resource?: string,
+    scope?: string,
+  ) =>
+    request(app.getHttpServer())
+      .post(`${PROTOCOL}/token`)
+      .type('form')
+      .send({
+        grant_type: 'client_credentials',
+        client_id: clientId,
+        client_secret: secrets[clientId],
+        resource,
+        ...(scope === undefined ? {} : { scope }),
+      });
 
   /** The error an authorization request is redirected back with. */
   const authorizeError = async (params: Record<string, string>) => {
@@ -148,10 +177,24 @@ describe('Protecting an API (e2e)', () => {
 
     // The API's permission, which the frontend may ask for, and one it may not.
     const ordersRead = await createScope('orders:read');
-    await createScope('orders:write');
-    await admin('post', '/clients/web-app/optional-client-scopes')
-      .send({ clientScopeId: ordersRead })
-      .expect(201);
+    const ordersWrite = await createScope('orders:write');
+    await createClient({
+      clientId: 'orders-reader',
+      grantTypes: ['client_credentials'],
+    });
+    await createClient({
+      clientId: 'orders-writer',
+      grantTypes: ['client_credentials'],
+    });
+    for (const [clientId, clientScopeId] of [
+      ['web-app', ordersRead],
+      ['orders-reader', ordersRead],
+      ['orders-writer', ordersWrite],
+    ]) {
+      await admin('post', `/clients/${clientId}/optional-client-scopes`)
+        .send({ clientScopeId })
+        .expect(201);
+    }
   }, 30_000);
 
   afterAll(async () => {
@@ -193,19 +236,8 @@ describe('Protecting an API (e2e)', () => {
     });
 
     // A refresh keeps the audience.
-    const refreshed = (
-      await request(app.getHttpServer())
-        .post(`${PROTOCOL}/token`)
-        .type('form')
-        .send({
-          grant_type: 'refresh_token',
-          refresh_token: body.refresh_token,
-          client_id: 'web-app',
-          client_secret: secrets['web-app'],
-        })
-        .expect(200)
-    ).body as Record<string, string>;
-    expect(claims(refreshed.access_token)['aud']).toBe(API);
+    const refreshed = await refresh(body.refresh_token).expect(200);
+    expect(claims(refreshed.body.access_token)['aud']).toBe(API);
   });
 
   it('accepts the resource on the token request too', async () => {
@@ -217,6 +249,37 @@ describe('Protecting an API (e2e)', () => {
     expect((await introspectAs('orders-api', body.access_token)).active).toBe(
       true,
     );
+  });
+
+  it.each(['authorization', 'token'])(
+    'refuses a code with no granted scopes and a resource on the %s request',
+    async (step) => {
+      const { code } = await signIn({
+        scope: 'unknown-permission',
+        ...(step === 'authorization' ? { resource: API } : {}),
+      });
+      const result = await exchange(
+        code,
+        step === 'token' ? { resource: API } : {},
+        400,
+      );
+      expect(result.error).toBe('invalid_scope');
+      expect(result).not.toHaveProperty('access_token');
+    },
+  );
+
+  it('refuses to add a resource to an empty grant without spending the refresh token', async () => {
+    const { code } = await signIn({ scope: 'unknown-permission' });
+    const original = await exchange(code);
+    expect(original).not.toHaveProperty('scope');
+
+    const refused = await refresh(original.refresh_token, API).expect(400);
+    expect(refused.body.error).toBe('invalid_scope');
+    expect(refused.body).not.toHaveProperty('access_token');
+    const retry = await refresh(original.refresh_token).expect(200);
+    const token = claims(retry.body.access_token);
+    expect(token.aud).toBe('web-app');
+    expect(token).not.toHaveProperty('scope');
   });
 
   it('issues a client that asks for neither the same token as before', async () => {
@@ -246,46 +309,72 @@ describe('Protecting an API (e2e)', () => {
     });
   });
 
-  it('gives a client_credentials token for the API to that API', async () => {
-    const body = (
-      await request(app.getHttpServer())
-        .post(`${PROTOCOL}/token`)
-        .type('form')
-        .send({
-          grant_type: 'client_credentials',
-          client_id: 'third-party',
-          client_secret: secrets['third-party'],
-          resource: API,
-        })
-        .expect(200)
-    ).body as Record<string, string>;
+  it.each([
+    ['orders-reader', 'orders:read', 'orders:write'],
+    ['orders-writer', 'orders:write', 'orders:read'],
+  ])(
+    'issues only the requested permission held by %s',
+    async (clientId, held, other) => {
+      const { body } = await clientCredentials(clientId, API, held).expect(200);
+      expect(body.scope).toBe(held);
+      expect(claims(body.access_token)).toMatchObject({
+        aud: API,
+        azp: clientId,
+        scope: held,
+      });
+      expect(await introspectAs('orders-api', body.access_token)).toMatchObject(
+        {
+          active: true,
+          scope: held,
+        },
+      );
+      const denied = await clientCredentials(clientId, API, other).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+    },
+  );
 
-    expect(claims(body.access_token)).toMatchObject({
-      aud: API,
-      azp: 'third-party',
-    });
-    expect((await introspectAs('orders-api', body.access_token)).active).toBe(
-      true,
-    );
+  it.each(['orders-reader', 'orders-writer', 'third-party'])(
+    'refuses a resource with no granted scope for %s',
+    async (clientId) => {
+      const { body } = await clientCredentials(clientId, API).expect(400);
+      expect(body).toMatchObject({
+        error: 'invalid_scope',
+        error_description: expect.stringContaining('Assign a client scope'),
+      });
+      expect(body).not.toHaveProperty('access_token');
+    },
+  );
+
+  it('requires a scope when the client ID itself matches the API URI', async () => {
+    await createClient({ clientId: API, grantTypes: ['client_credentials'] });
+    const denied = await clientCredentials(API).expect(400);
+    expect(denied.body.error).toBe('invalid_scope');
+    expect(denied.body).not.toHaveProperty('access_token');
   });
 
   it('issues an audience array when the client requests two resources', async () => {
     const inventory = 'https://inventory.example.com';
-    await createClient({ clientId: 'inventory-api', grantTypes: ['client_credentials'], resourceIdentifier: inventory });
+    await createClient({
+      clientId: 'inventory-api',
+      grantTypes: ['client_credentials'],
+      resourceIdentifier: inventory,
+    });
 
-    const response = await request(app.getHttpServer())
-      .post(`${PROTOCOL}/token`)
-      .type('form')
-      .send({
-        grant_type: 'client_credentials',
-        client_id: 'third-party',
-        client_secret: secrets['third-party'],
-        resource: `${API} ${inventory}`,
-      })
-      .expect(200);
+    const resources = `${API} ${inventory}`;
+    const denied = await clientCredentials('orders-reader', resources).expect(
+      400,
+    );
+    expect(denied.body.error).toBe('invalid_scope');
+    const response = await clientCredentials(
+      'orders-reader',
+      resources,
+      'orders:read',
+    ).expect(200);
     const { access_token } = response.body as { access_token: string };
     expect(claims(access_token)['aud']).toEqual([API, inventory]);
-    expect((await introspectAs('inventory-api', access_token)).active).toBe(true);
+    expect((await introspectAs('inventory-api', access_token)).active).toBe(
+      true,
+    );
   });
 
   it('refuses an unknown resource with invalid_target', async () => {
@@ -293,16 +382,10 @@ describe('Protecting an API (e2e)', () => {
       await authorizeError({ resource: 'https://unknown.example.com' }),
     ).toBe('invalid_target');
 
-    const res = await request(app.getHttpServer())
-      .post(`${PROTOCOL}/token`)
-      .type('form')
-      .send({
-        grant_type: 'client_credentials',
-        client_id: 'third-party',
-        client_secret: secrets['third-party'],
-        resource: 'https://unknown.example.com',
-      })
-      .expect(400);
+    const res = await clientCredentials(
+      'third-party',
+      'https://unknown.example.com',
+    ).expect(400);
     expect(res.body).toMatchObject({ error: 'invalid_target' });
   });
 

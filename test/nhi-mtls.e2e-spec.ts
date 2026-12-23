@@ -777,6 +777,13 @@ describe('NHI certificate binding (e2e)', () => {
       expect(widened.body.error).toBe('invalid_scope');
     });
 
+    it('refuses a resource when the request narrows the permissions to none', async () => {
+      const res = await tokenRequest({ resource: API, scope: '' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_scope');
+      expect(res.body).not.toHaveProperty('access_token');
+    });
+
     it('names a requested resource server in aud', async () => {
       const res = await tokenRequest({ resource: API });
       expect(res.status).toBe(200);

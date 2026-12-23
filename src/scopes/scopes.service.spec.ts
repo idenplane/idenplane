@@ -34,6 +34,10 @@ describe('ScopesService', () => {
     });
   });
 
+  it('loads no audience or other protocol mappers for an empty grant', async () => {
+    await expect(service.getScopeMappers([], 'realm-1')).resolves.toEqual([]);
+  });
+
   describe('getClaimsForScopes', () => {
     it('should return sub for openid scope', () => {
       const claims = service.getClaimsForScopes(['openid']);

@@ -187,7 +187,11 @@ With **Rejoin Sessions** set to **Disabled** (the default in the test), opening 
 
 ## Part 2. Protect ORDS REST APIs with Idenplane access tokens {#ords}
 
-ORDS verified the token's signature, issuer, audience, expiry and scope locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.
+ORDS checks the token locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.
+
+:::warning
+In tests, Oracle ORDS 26.3.2 allowed every protected operation when a token for the API had an empty or missing `scope`. Idenplane now refuses to issue such tokens with HTTP 400 `invalid_scope`. Check the required privilege explicitly if your API can still receive older tokens. Omitting the claim offers no protection.
+:::
 
 ### Register the API and its callers
 
@@ -296,6 +300,6 @@ With `resource`, the access token's `aud` is the API URI. Without it, the audien
 | An older server returns “MFA is not set up for this account” during step-up. | The user has a password-only session and no second factor. | Sign out of Idenplane and sign in again to enrol, or upgrade for hosted enrolment during step-up. |
 | ORDS reports `ORA-02290` with `OAUTH_JWT_PROFILE_JWK_HTTPS`. | `p_jwk_url` uses HTTP. | Serve the realm's keys over HTTPS and use that URL in the JWT profile. |
 | ORDS cannot fetch keys from an internal host. | The URL is private or Java does not trust the certificate. | Check the exact URL in `security.jwks.allowed.urls` and the trust store used by ORDS. |
-| Idenplane returns `invalid_scope` to `hr-sync`. | The caller requested an unassigned scope such as `leave.approve`. | Request `leave.read` with `hr-sync`. Use the authorized caller for approvals. |
+| Idenplane returns `invalid_scope` to `hr-sync`. | The caller requested an unassigned scope such as `leave.approve`, or no scope was granted for the resource. | Request `leave.read` with `hr-sync`. Use the authorized caller for approvals. |
 | ORDS returns `401` even with a fresh token. | Omitting `resource` left the caller as the audience. | Request a new token with `resource` equal to `resourceIdentifier` and `p_audience`, including the trailing slash. |
 | A token works on one handler but another returns `401` where you expected `403`. | ORDS also returned `401` for a missing privilege. | Check that the token's `scope` contains the exact privilege name for that handler. |

@@ -305,6 +305,18 @@ describe('API key grant (e2e)', () => {
       });
     });
 
+    it('requires a granted scope when the key requests a resource', async () => {
+      const key = await createKey({ scopes: [] });
+      const denied = await exchange({
+        api_key: key.plainKey,
+        resource: API,
+      }).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      expect(denied.body).not.toHaveProperty('access_token');
+      const issued = await exchange({ api_key: key.plainKey }).expect(200);
+      expect(issued.body).not.toHaveProperty('scope');
+    });
+
     it('the API the token names in aud can introspect it while the key works; no one else can', async () => {
       const key = await createKey();
       const res = await exchange({

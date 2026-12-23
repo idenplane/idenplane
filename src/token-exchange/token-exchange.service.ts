@@ -15,7 +15,7 @@ import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { InvalidScopeError } from '../scopes/scope-names.js';
+import { InvalidScopeError, scopeClaim } from '../scopes/scope-names.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
 import { TokenBlacklistService } from '../tokens/token-blacklist.service.js';
 import { isAccessTokenPayload } from '../tokens/access-token-type.js';
@@ -27,6 +27,7 @@ import { loadUserGrants } from '../auth/user-grants.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import type { TokenResponse } from '../auth/auth.service.js';
 import { ACR_PASSWORD } from '../authn-core/acr.js';
+import { missingResourceScope } from '../authn-core/resource-indicators.js';
 import {
   ACCESS_TOKEN_TYPE,
   actClaim,
@@ -286,6 +287,12 @@ export class TokenExchangeService {
         );
       }
     }
+    if (await missingResourceScope(this.prisma, realm.id, granted, target)) {
+      throw new OAuthTokenError(
+        'invalid_scope',
+        'Exchange for a resource server requires a subject token with at least one granted scope.',
+      );
+    }
     const allowedClaims = this.scopes.getClaimsForScopes(granted);
     const grants = await this.lookups.userGrants(user.id, () =>
       loadUserGrants(this.prisma, this.customAttributes, user.id),
@@ -319,11 +326,14 @@ export class TokenExchangeService {
       if (subject[claim] !== undefined) carried[claim] = subject[claim];
     }
     const sid = typeof subject['sid'] === 'string' ? subject['sid'] : null;
-    const scope = this.scopes.toString(granted);
+    const scope = scopeClaim(this.scopes.toString(granted));
+    // A mapped user attribute cannot supply a scope the subject lacked.
+    const userClaims = admin
+      ? {}
+      : resolveUserClaims(user, allowedClaims, grants.attributeClaims);
+    delete userClaims['scope'];
     const payload: JWTPayload = {
-      // Do not add the user's mapped OIDC attributes back during MCP exchange.
-      ...(!admin &&
-        resolveUserClaims(user, allowedClaims, grants.attributeClaims)),
+      ...userClaims,
       ...(roles
         ? {
             realm_access: { roles: roles.realmRoles },
@@ -337,7 +347,7 @@ export class TokenExchangeService {
       aud: audience,
       azp: client.clientId,
       ...(admin && { mcp_client_id: subject['azp'] }),
-      scope,
+      ...scope,
       typ: 'Bearer',
       ...(sid ? { sid } : {}),
       ...(act ? { act } : {}),
@@ -372,7 +382,7 @@ export class TokenExchangeService {
       ipAddress: ip,
       details: {
         audience,
-        scope,
+        ...scope,
         ...(act ? { actor: act.sub } : {}),
       },
     });
@@ -388,7 +398,7 @@ export class TokenExchangeService {
       token_type:
         boundDpopThumbprint(cnf) !== null ? DPOP_TOKEN_TYPE : 'Bearer',
       expires_in: lifetime,
-      scope,
+      ...scope,
     };
   }
 

@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Security
+
+- Since 1.6.0, `client_credentials` requests with a `resource` and no granted scopes could yield tokens with `"scope": ""`. API key and JWT bearer requests with a `resource` and no scopes were affected in earlier versions too. Their tokens omitted `scope`. Resource servers that treat an empty or missing `scope` as unrestricted are exposed. Tests confirmed both behaviours in Oracle ORDS 26.3.2.
+
+### Changed
+
+- The token endpoint now returns HTTP 400 `invalid_scope` for an access token targeting a resource server without a granted scope, including on refresh and token exchange. Request an assigned API scope or make it a default. Unscoped tokens for ordinary clients still work. Access tokens, token responses and introspection responses omit `scope` when empty.
+
 ## [1.6.0] - 2026-12-23
 
 A minor release of fixes found while re-testing Oracle APEX against Idenplane 1.5.0.

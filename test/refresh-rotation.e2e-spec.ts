@@ -183,6 +183,50 @@ describe('Refresh token rotation (e2e)', () => {
     }
   });
 
+  it('keeps an empty grant through introspection and rotation', async () => {
+    const original = await userTokens(app, {
+      realm: REALM,
+      scope: 'unknown-permission',
+    });
+    expect(original).not.toHaveProperty('scope');
+    expect(original.refresh_token).toBeDefined();
+    for (const token of [original.access_token, original.refresh_token]) {
+      const info = await request(app.getHttpServer())
+        .post(`${TOKEN}/introspect`)
+        .type('form')
+        .send({ ...client, token })
+        .expect(200);
+      expect(info.body.active).toBe(true);
+      expect(info.body).not.toHaveProperty('scope');
+    }
+
+    const rotated = await refresh(original.refresh_token!).expect(200);
+    expect(rotated.body).not.toHaveProperty('scope');
+    expect(decodeJwt(rotated.body.access_token)).not.toHaveProperty('scope');
+    const widened = await refresh(rotated.body.refresh_token, {
+      scope: 'openid',
+    }).expect(400);
+    expect(widened.body.error).toBe('invalid_scope');
+  });
+
+  it('refuses an older empty grant that already names a resource', async () => {
+    const rt = await signIn();
+    const tokenHash = createHash('sha256').update(rt).digest('hex');
+    // Reproduce a refresh token issued before resource grants needed scopes.
+    await ctx.prisma.refreshToken.update({
+      where: { tokenHash },
+      data: { scope: '', resource: ['https://api.example.com'] },
+    });
+
+    const denied = await refresh(rt).expect(400);
+    expect(denied.body.error).toBe('invalid_scope');
+    expect(denied.body).not.toHaveProperty('access_token');
+    const stored = await ctx.prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash },
+    });
+    expect(stored.revoked).toBe(false);
+  });
+
   it('refuses a scope the token was not granted', async () => {
     const res = await refresh(await signIn(), {
       scope: 'openid profile email',

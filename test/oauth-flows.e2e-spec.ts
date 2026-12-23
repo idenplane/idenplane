@@ -245,7 +245,8 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
         clientId: client.clientId,
         scope: 'profile email roles',
       });
-      expect(filtered.scope).toBe('');
+      expect(filtered).not.toHaveProperty('scope');
+      expect(decodeJwt(filtered.access_token)).not.toHaveProperty('scope');
       expect(filtered.id_token).toBeUndefined();
       expect(decodeJwt(filtered.access_token)).not.toHaveProperty(
         'realm_access',
