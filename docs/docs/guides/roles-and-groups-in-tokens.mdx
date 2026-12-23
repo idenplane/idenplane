@@ -71,7 +71,7 @@ curl -fsS -X POST "$MAPPERS" \
                  "id.token.claim":true,"userinfo.token.claim":true}}'
 ```
 
-Any claim name other than `realm_access` gives a flat array of realm roles, including `[]` when there are none. It excludes client roles. Dots are literal characters in output names. If an application requires the name `groups` for roles, use that name only when no group membership mapper writes to it.
+Any claim name other than `realm_access` gives a flat array of realm roles. It excludes client roles. User tokens include `[]` when there are no realm roles. [Client credentials](./authentication.mdx#client-credentials-grant) omit empty lists and empty nested role claims. Dots are literal characters in output names. If an application requires the name `groups` for roles, use that name only when no group membership mapper writes to it.
 
 ## Request group membership
 

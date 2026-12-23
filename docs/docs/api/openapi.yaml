@@ -18528,8 +18528,8 @@ components:
           description: A JWT signed by an NHI identity with a key of one of its JWT credentials (for the urn:ietf:params:oauth:grant-type:jwt-bearer grant, RFC 7523)
         scope:
           type: string
-          description: Requested scopes (space-separated)
-          example: openid profile email
+          description: Requested scopes (space-separated). The client_credentials grant excludes openid.
+          example: orders:read
       required:
         - grant_type
     CreateServiceAccountDto:

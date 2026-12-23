@@ -317,7 +317,7 @@ def verifier(oauth: OAuthClient) -> TokenVerifier:
 @pytest.fixture
 def service_token(oauth: OAuthClient) -> str:
     tokens = oauth.tokens("client_credentials", scope="openid profile")
-    assert set(tokens["scope"].split()) == {"openid", "profile"}
+    assert tokens["scope"] == "profile"
     token = tokens["access_token"]
     assert isinstance(token, str)
     return token
@@ -335,10 +335,10 @@ def test_client_credentials(
     assert claims.authorized_party == oauth.client_id
     assert claims["typ"] == "Bearer"
     assert claims.expires_at is not None and claims.expires_at > claims["iat"]
-    assert set(claims.scopes) == {"openid", "profile"}
+    assert claims.scopes == ["profile"]
     assert claims.has_scope("profile") and not claims.has_scope("email")
     bearer = f"Bearer {service_token}"
-    assert verifier.authorize(bearer, scopes=["openid", "profile"]) == claims
+    assert verifier.authorize(bearer, scopes=["profile"]) == claims
     with pytest.raises(AuthorizationError) as denied:
         verifier.authorize(bearer, scopes=["profile", "email"])
     assert denied.value.status_code == 403
@@ -529,7 +529,7 @@ def test_flask(oauth: OAuthClient, verifier: TokenVerifier, service_token: str) 
     def me() -> dict[str, str | None]:
         return {"sub": current_claims().subject}
 
-    limited = oauth.tokens("client_credentials", scope="openid")["access_token"]
+    limited = oauth.tokens("client_credentials")["access_token"]
     with app.test_client() as client:
         missing = client.get("/me")
         assert missing.status_code == 401
@@ -561,7 +561,7 @@ def test_fastapi(oauth: OAuthClient, verifier: TokenVerifier, service_token: str
     ) -> dict[str, str | None]:
         return {"sub": claims.subject}
 
-    limited = oauth.tokens("client_credentials", scope="openid")["access_token"]
+    limited = oauth.tokens("client_credentials")["access_token"]
     with TestClient(app) as client:
         missing = client.get("/me")
         assert missing.status_code == 401
