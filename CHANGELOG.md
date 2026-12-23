@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Documentation
+
+- **[Oracle APEX](https://docs.idenplane.com/guides/oracle-apex).** The guide explains why ORDS REST APIs with client credentials require Idenplane 1.6.1 or later and shows how to assign both callers' scopes and save MFA claims in APEX.
+
 ## [1.6.0] - 2026-12-23
 
 A minor release of fixes found while re-testing Oracle APEX against Idenplane 1.5.0.
