@@ -224,6 +224,7 @@ describe('Security keys and email codes as second factors (e2e)', () => {
     });
 
     it('answer the second-factor page: a wrong code counts, the emailed code signs in (amr otp)', async () => {
+      const since = new Date();
       const failures = jest.spyOn(
         app.get(BruteForceService),
         'recordTotpFailure',
@@ -260,6 +261,12 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       );
       expect(claims['acr']).toBe(ACR_MFA);
       expect(claims['amr']).toEqual(['pwd', 'otp']);
+      for (const type of ['MFA_VERIFY_ERROR', 'MFA_VERIFY']) {
+        expect(await eventOf(type, since)).toMatchObject({
+          clientId: oauthQuery.client_id,
+          details: { method: 'email' },
+        });
+      }
     });
 
     it('refuse a code that was sent for a different sign-in', async () => {
@@ -401,6 +408,13 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       );
       expect(claims['acr']).toBe(ACR_MFA);
       expect(claims['amr']).toEqual(['pwd', 'hwk']);
+      const event = await eventOf('MFA_VERIFY', since);
+      expect(event.clientId).toBe(oauthQuery.client_id);
+      expect(event.details).toEqual({ method: 'webauthn' });
+      expect((await eventOf('LOGIN', since)).details).toEqual({
+        acr: claims['acr'],
+        amr: claims['amr'],
+      });
     });
 
     it('count an answer that is not an assertion as a failed second factor', async () => {
@@ -583,6 +597,25 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       await setRealm({ mfaRequired: false });
     });
 
+    it('lets the user cancel security key setup back to the requesting client', async () => {
+      const browser = new Browser(app);
+      await signInEnrolling(browser);
+      const page = await browser.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      const cancel = `/realms/${REALM}/mfa-enrollment/cancel`;
+      expect(page.text).toContain(`action="${cancel}"`);
+      const response = await browser.post(cancel, {
+        _csrf: csrfFrom(page.text),
+      });
+      const url = new URL(response.headers.location as string);
+      expect(url.origin + url.pathname).toBe(REDIRECT_URI);
+      expect(url.searchParams.get('state')).toBe(oauthQuery.state);
+      expect(url.searchParams.get('error')).toBe('access_denied');
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+      expect(browser.jar.has('IDENPLANE_MFA_ENROLLMENT')).toBe(false);
+    });
+
     it('is offered on the enrolment page, bound to that sign-in, and finishes it at MFA (amr hwk)', async () => {
       const since = new Date();
       const browser = new Browser(app);
@@ -602,6 +635,9 @@ describe('Security keys and email codes as second factors (e2e)', () => {
           `/realms/${REALM}/account/security-key-setup`,
         );
         expect(midnight.text).toContain('id="securityKeySetupBtn"');
+        expect(midnight.text).toContain(
+          `action="/realms/${REALM}/mfa-enrollment/cancel"`,
+        );
         expect(midnight.text).not.toMatch(/<script(?![^>]*nonce=)/);
       } finally {
         await setRealm({ accountTheme: 'idenplane' });

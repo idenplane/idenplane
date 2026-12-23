@@ -35,6 +35,8 @@ describe('AccountController', () => {
   };
   let mfaService: {
     isMfaEnabled: jest.Mock;
+    getMfaEnrollment: jest.Mock;
+    isMfaPolicyRequired: jest.Mock;
     isTotpEnabled: jest.Mock;
     isEmailEnabled: jest.Mock;
     enableEmail: jest.Mock;
@@ -108,6 +110,7 @@ describe('AccountController', () => {
     };
     mfaService = {
       isMfaEnabled: jest.fn(),
+      getMfaEnrollment: jest.fn(),
       isTotpEnabled: jest.fn(),
       isEmailEnabled: jest.fn().mockResolvedValue(false),
       enableEmail: jest.fn().mockResolvedValue(undefined),
@@ -179,6 +182,9 @@ describe('AccountController', () => {
       }) as any,
       bruteForce as any,
       themeEmail as any,
+      undefined, // samlBrokerLogout
+      undefined, // ldapWrite
+      { canDeliver: jest.fn().mockResolvedValue(true) } as never,
     );
 
     mockRes = {
@@ -715,9 +721,11 @@ describe('AccountController', () => {
         expect.objectContaining({
           qrCodeDataUrl: 'data:image/png;base64,abc',
           secret: 'JBSWY3DPEHPK3PXP',
+          cancelUrl: '/realms/test-realm/account',
         }),
         mockReqWithSession,
       );
+      expect(themeRender.render.mock.calls[0][4].cancelAction).toBeUndefined();
     });
   });
 
@@ -785,7 +793,7 @@ describe('AccountController', () => {
       (loginService as any).findUserById = jest
         .fn()
         .mockResolvedValue(enrollingUser);
-      (mfaService as any).getMfaEnrollment = jest.fn().mockResolvedValue({
+      mfaService.getMfaEnrollment.mockResolvedValue({
         userId: 'user-2',
         realmId: 'realm-1',
         verified: false,
@@ -826,8 +834,53 @@ describe('AccountController', () => {
       );
     });
 
+    it.each([
+      'showTotpSetup',
+      'showSecurityKeySetup',
+      'showSmsSetup',
+      'showEmailOtpSetup',
+    ] as const)(
+      '%s offers a local Cancel POST for a pending client',
+      async (show) => {
+        mfaService.getMfaEnrollment.mockResolvedValue({
+          userId: enrollingUser.id,
+          realmId: realm.id,
+          oauthParams: {
+            client_id: 'app',
+            redirect_uri: 'https://app.example/cb',
+            state: 'private-state',
+          },
+        });
+        mfaService.setupTotp.mockResolvedValue({
+          qrCodeDataUrl: 'qr',
+          secret: 's',
+        });
+        await controller[show](
+          {
+            ...realm,
+            webAuthnEnabled: true,
+            webAuthnMfaEnabled: true,
+            smsMfaEnabled: true,
+            smsProvider: 'twilio',
+            emailMfaEnabled: true,
+          },
+          reqEnrolling,
+          mockRes as never,
+        );
+
+        const view = themeRender.render.mock.calls[0][4];
+        expect(view).toMatchObject({
+          cancelAction: '/realms/test-realm/mfa-enrollment/cancel',
+          csrfToken: 'csrf-token-test',
+        });
+        expect(view.cancelUrl).toBeUndefined();
+        expect(JSON.stringify(view)).not.toContain('private-state');
+        expect(JSON.stringify(view)).not.toContain('https://app.example/cb');
+      },
+    );
+
     it('ignores an enrolment from another realm', async () => {
-      (mfaService as any).getMfaEnrollment.mockResolvedValue({
+      mfaService.getMfaEnrollment.mockResolvedValue({
         userId: 'user-2',
         realmId: 'other-realm',
       });
@@ -895,7 +948,7 @@ describe('AccountController', () => {
     });
 
     it('requires the original SSO session before showing a step-up secret', async () => {
-      (mfaService as any).getMfaEnrollment.mockResolvedValue({
+      mfaService.getMfaEnrollment.mockResolvedValue({
         userId: enrollingUser.id,
         realmId: realm.id,
         stepUpSessionId: 'session-2',
@@ -1191,7 +1244,7 @@ describe('AccountController', () => {
       );
 
       it('shows Continue again when the page is reloaded after the key was set up', async () => {
-        (mfaService as any).getMfaEnrollment.mockResolvedValue({
+        mfaService.getMfaEnrollment.mockResolvedValue({
           userId: 'user-2',
           realmId: 'realm-1',
           verified: true,

@@ -12,6 +12,13 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Changed
 
 - Resource servers should check the API scopes they require and treat missing role claims as empty. New `client_credentials` tokens and responses exclude `openid`, and the tokens omit empty `realm_access` and `resource_access` claims.
+- Login events and webhooks now report `acr` and `amr` on `LOGIN` and the method and applicable client ID on `MFA_VERIFY` and `MFA_VERIFY_ERROR`. Recovery codes appear as `recovery_code` in the audit trail and still count as `otp` in OpenID Connect tokens.
+
+### Fixed
+
+- Cancelling required MFA enrolment returns `access_denied` and the original `state` to the application and ends the pending authorization request.
+- A valid password-only SSO session now goes directly to MFA enrolment or verification when a group, realm role, organization or realm requires a second factor.
+- The authenticator code used to confirm TOTP enrolment can no longer be reused at sign-in.
 
 ## [1.5.0] - 2026-12-22
 

@@ -41,7 +41,14 @@
   <a href="{{totpSetupUrl}}" style="color: #06b6d4; font-size: 0.85rem;">{{msg "smsSetupUseAuthenticator"}}</a>
 </div>
 <div style="margin-top: 0.5rem; text-align: center;">
+  {{#if cancelAction}}
+  <form method="POST" action="{{cancelAction}}">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <button type="submit" class="btn-secondary">{{msg "totpSetupCancel"}}</button>
+  </form>
+  {{else}}
   <a href="{{cancelUrl}}" style="color: #64748b; font-size: 0.85rem;">{{msg "totpSetupCancel"}}</a>
+  {{/if}}
 </div>
 
 <script nonce="{{scriptNonce}}">

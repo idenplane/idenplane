@@ -10,6 +10,7 @@ import {
   type TestContext,
 } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import { freshCode } from './helpers/totp';
 import { MfaService } from '../src/mfa/mfa.service.js';
 import { SmsOtpService } from '../src/sms/sms-otp.service.js';
 import { SmsService } from '../src/sms/sms.service.js';
@@ -159,7 +160,10 @@ describe('Login parity (e2e)', () => {
       digits: 6,
       period: 30,
     });
-    const recovery = await mfa.verifyAndActivateTotp(user.id, totp.generate());
+    const recovery = await mfa.verifyAndActivateTotp(
+      user.id,
+      await freshCode(totp),
+    );
     expect(recovery?.length).toBeGreaterThan(0);
     return { ...user, totp, recovery: recovery as string[] };
   };
@@ -168,6 +172,21 @@ describe('Login parity (e2e)', () => {
     ctx.prisma.client.update({ where: { id: seeded.client.id }, data });
   const setRealm = (data: Record<string, unknown>) =>
     ctx.prisma.realm.update({ where: { id: seeded.realm.id }, data });
+
+  /** Wait for a login event to reach the admin API's client filter. */
+  const eventDetails = async (userId: string, type: string) => {
+    for (let i = 0; i < 30; i++) {
+      const response = await request(app.getHttpServer())
+        .get(`/api/v1/admin/realms/${REALM}/events`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .query({ userId, type, clientId: 'test-client' })
+        .expect(200);
+      const [event] = response.body as Array<{ details: unknown }>;
+      if (event) return event.details;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`Missing ${type} event for test-client`);
+  };
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -201,6 +220,7 @@ describe('Login parity (e2e)', () => {
     await setClient({ requiredAcr: null, requireConsent: false });
     await setRealm({
       adaptiveAuthEnabled: false,
+      eventsEnabled: false,
       requireEmailVerification: false,
       passwordMaxAgeDays: 0,
       bruteForceEnabled: false,
@@ -282,6 +302,7 @@ describe('Login parity (e2e)', () => {
   // ─── Second factor ─────────────────────────────────────────────────────
 
   it('sends a TOTP user to /totp, then issues an MFA-level code', async () => {
+    await setRealm({ eventsEnabled: true });
     const browser = new Browser(app);
     const first = await signIn(browser, { username: users.totp.username });
     expect(first.status).toBe(302);
@@ -290,12 +311,19 @@ describe('Login parity (e2e)', () => {
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
 
     const res = await answerSecondFactor(browser, {
-      code: users.totp.totp!.generate(),
+      code: await freshCode(users.totp.totp!),
     });
 
     const claims = await idTokenClaims(codeFrom(res));
     expect(claims['acr']).toBe(ACR_MFA);
     expect(claims['amr']).toEqual(['pwd', 'otp']);
+    expect(await eventDetails(users.totp.id, 'MFA_VERIFY')).toEqual({
+      method: 'totp',
+    });
+    expect(await eventDetails(users.totp.id, 'LOGIN')).toEqual({
+      acr: claims['acr'],
+      amr: claims['amr'],
+    });
     expect(browser.jar.has('IDENPLANE_MFA_CHALLENGE')).toBe(false);
     expect(browser.raw.get('IDENPLANE_SESSION')).toMatch(/SameSite=Lax/i);
 
@@ -307,6 +335,7 @@ describe('Login parity (e2e)', () => {
   });
 
   it('refuses a wrong code and keeps the challenge, then accepts a recovery code', async () => {
+    await setRealm({ eventsEnabled: true });
     const browser = new Browser(app);
     const first = await signIn(browser, { username: users.recovery.username });
     expect(first.headers['location']).toBe(`/realms/${REALM}/totp`);
@@ -332,10 +361,24 @@ describe('Login parity (e2e)', () => {
     const claims = await idTokenClaims(codeFrom(res));
     expect(claims['acr']).toBe(ACR_MFA);
     expect(claims['amr']).toEqual(['pwd', 'otp']);
+
+    for (const type of ['MFA_VERIFY_ERROR', 'MFA_VERIFY']) {
+      expect(await eventDetails(users.recovery.id, type)).toEqual({
+        method: 'recovery_code',
+      });
+    }
+    expect(await eventDetails(users.recovery.id, 'LOGIN')).toEqual({
+      acr: claims['acr'],
+      amr: claims['amr'],
+    });
   });
 
   it('accepts a texted code and records sms as the method', async () => {
-    await setRealm({ bruteForceEnabled: true, maxLoginFailures: 10 });
+    await setRealm({
+      bruteForceEnabled: true,
+      maxLoginFailures: 10,
+      eventsEnabled: true,
+    });
     const browser = new Browser(app);
     const first = await signIn(browser, { username: users.sms.username });
     expect(first.headers['location']).toBe(`/realms/${REALM}/totp`);
@@ -370,6 +413,9 @@ describe('Login parity (e2e)', () => {
     const claims = await idTokenClaims(codeFrom(res));
     expect(claims['acr']).toBe(ACR_MFA);
     expect(claims['amr']).toEqual(['pwd', 'sms']);
+    for (const type of ['MFA_VERIFY_ERROR', 'MFA_VERIFY']) {
+      expect(await eventDetails(users.sms.id, type)).toEqual({ method: 'sms' });
+    }
   });
 
   it('sends a second-factor answer without a challenge back to sign in', async () => {
@@ -390,7 +436,7 @@ describe('Login parity (e2e)', () => {
     const browser = new Browser(app);
     await signIn(browser, { username: users.consent.username });
     const afterMfa = await answerSecondFactor(browser, {
-      code: users.consent.totp!.generate(),
+      code: await freshCode(users.consent.totp!),
     });
     expect(afterMfa.status).toBe(302);
     expect(afterMfa.headers['location']).toMatch(
@@ -531,55 +577,49 @@ describe('Login parity (e2e)', () => {
     const wrongPassword = 'WrongPassword123!';
     const identifiers = [`${username}@example.com`, 'missing-sign-in-user'];
     await setRealm({ eventsEnabled: true });
-    try {
-      const responses = [];
-      for (const identifier of identifiers) {
-        responses.push(
-          loginError(
-            await signIn(new Browser(app), {
-              username: identifier,
-              form: { password: wrongPassword },
-            }),
-          ).get('error'),
-        );
-      }
-      expect(responses).toEqual(['Invalid credentials', 'Invalid credentials']);
-
-      const deadline = Date.now() + 3000;
-      const readEvents = async () => {
-        const res = await request(app.getHttpServer())
-          .get(`/admin/realms/${REALM}/events?type=LOGIN_ERROR`)
-          .set('x-admin-api-key', TEST_ADMIN_API_KEY)
-          .expect(200);
-        return (
-          res.body as Array<{
-            details: { username?: string } | null;
-            userId: string | null;
-          }>
-        ).filter((event) =>
-          identifiers.includes(event.details?.username ?? ''),
-        );
-      };
-      let events = await readEvents();
-      while (events.length < 2 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        events = await readEvents();
-      }
-      expect(events).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            userId: user.id,
-            details: { username: identifiers[0] },
+    const responses = [];
+    for (const identifier of identifiers) {
+      responses.push(
+        loginError(
+          await signIn(new Browser(app), {
+            username: identifier,
+            form: { password: wrongPassword },
           }),
-          expect.objectContaining({
-            userId: null,
-            details: { username: identifiers[1] },
-          }),
-        ]),
+        ).get('error'),
       );
-    } finally {
-      await setRealm({ eventsEnabled: seeded.realm.eventsEnabled });
     }
+    expect(responses).toEqual(['Invalid credentials', 'Invalid credentials']);
+
+    const deadline = Date.now() + 3000;
+    const readEvents = async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/admin/realms/${REALM}/events?type=LOGIN_ERROR`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .expect(200);
+      return (
+        res.body as Array<{
+          details: { username?: string } | null;
+          userId: string | null;
+        }>
+      ).filter((event) => identifiers.includes(event.details?.username ?? ''));
+    };
+    let events = await readEvents();
+    while (events.length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      events = await readEvents();
+    }
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: user.id,
+          details: { username: identifiers[0] },
+        }),
+        expect.objectContaining({
+          userId: null,
+          details: { username: identifiers[1] },
+        }),
+      ]),
+    );
   });
 
   it('sends an expired password to change-password, without a session', async () => {
@@ -702,7 +742,7 @@ describe('Login parity (e2e)', () => {
 
     const claims = await idTokenClaims(
       codeFrom(
-        await answerSecondFactor(browser, { code: user.totp.generate() }),
+        await answerSecondFactor(browser, { code: await freshCode(user.totp) }),
       ),
     );
     expect(claims['acr']).toBe(ACR_MFA);

@@ -132,7 +132,8 @@ async function enrolAndChallenge(page: Page, visit?: Visit, tryWrongCode = false
   }
   await visit?.('TOTP enrolment');
   await expect(secret, 'The manual setup key is the same after navigating back to enrolment').toHaveText(original);
-  await field(page, codeLabel).fill(await freshCode(otp));
+  const enrolmentCode = await freshCode(otp);
+  await field(page, codeLabel).fill(enrolmentCode);
   await activate.click();
   await button(page, 'Done').click();
   await callback(page, flow);
@@ -142,7 +143,8 @@ async function enrolAndChallenge(page: Page, visit?: Visit, tryWrongCode = false
   await enterPassword(page, user.username);
   await expect(page, 'The next sign-in asks for an authenticator code').toHaveURL(/\/totp(?:\?|$)/);
   await visit?.('MFA challenge');
-  await field(page, 'Authentication Code').fill(await freshCode(otp));
+  // The code that confirmed enrolment cannot be used again at sign-in.
+  await field(page, 'Authentication Code').fill(await freshCode(otp, enrolmentCode));
   await button(page, 'Verify').click();
   await callback(page, next);
 }

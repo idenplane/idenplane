@@ -65,7 +65,6 @@ describe('AdminMfaService', () => {
         .mockResolvedValue({ remaining: 0, oldFormat: false }),
       setupTotp: jest.fn().mockResolvedValue({ secret: 'S' }),
       verifyAndActivateTotp: jest.fn(),
-      claimTotpCode: jest.fn().mockResolvedValue(true),
       ensureRecoveryCodes: jest.fn().mockResolvedValue(['code-a']),
       generateRecoveryCodes: jest.fn().mockResolvedValue(['code-b']),
       disableAllFactors: jest.fn(),
@@ -203,6 +202,7 @@ describe('AdminMfaService', () => {
         expect.objectContaining({
           type: 'MFA_VERIFY_ERROR',
           userId: 'admin-1',
+          details: { via: 'admin-console', method: 'totp' },
         }),
       );
     });
@@ -221,6 +221,12 @@ describe('AdminMfaService', () => {
         acr: 'urn:idenplane:acr:mfa',
       });
       expect(mfa.verifyTotp).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY',
+          details: { via: 'admin-console', method: 'recovery_code' },
+        }),
+      );
     });
 
     it('refuses with 429, without checking the code, while locked', async () => {
@@ -242,6 +248,12 @@ describe('AdminMfaService', () => {
         await service.verifyCode('admin-1', 'recovery', 'x'.repeat(65)),
       ).toBeNull();
       expect(mfa.verifyRecoveryCode).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY_ERROR',
+          details: { via: 'admin-console', method: 'recovery_code' },
+        }),
+      );
     });
   });
 
@@ -251,6 +263,12 @@ describe('AdminMfaService', () => {
       await expect(
         service.verifyPasskey('admin-1', {} as any, 'bind'),
       ).resolves.toEqual(proofFor('passkey'));
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY',
+          details: { via: 'admin-console', method: 'webauthn' },
+        }),
+      );
       const args = webAuthn.verifyAuthentication.mock.calls[0];
       expect(args[0]).toBe(master);
       expect(args[2]).toBe('bind');
@@ -269,6 +287,12 @@ describe('AdminMfaService', () => {
         service.verifyPasskey('admin-1', {} as any, 'bind', 'ip'),
       ).resolves.toBeNull();
       expect(bruteForce.recordTotpFailure).toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'MFA_VERIFY_ERROR',
+          details: { via: 'admin-console', method: 'webauthn' },
+        }),
+      );
     });
 
     it('offers passkey options only to an admin who has one', async () => {
@@ -317,7 +341,7 @@ describe('AdminMfaService', () => {
       expect(mfa.setupTotp).not.toHaveBeenCalled();
     });
 
-    it('activates TOTP, claims the code and records it', async () => {
+    it('uses shared TOTP activation without setup expiry and records it', async () => {
       mfa.verifyAndActivateTotp.mockResolvedValue(['c1', 'c2']);
       await expect(
         service.activateTotp('admin-1', '123456', actor),
@@ -327,7 +351,6 @@ describe('AdminMfaService', () => {
         '123456',
         { expires: false },
       );
-      expect(mfa.claimTotpCode).toHaveBeenCalledWith('admin-1', '123456');
       expect(events.recordAdminEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           always: true,
@@ -340,7 +363,7 @@ describe('AdminMfaService', () => {
       mfa.verifyAndActivateTotp.mockResolvedValue(null);
       expect(await service.activateTotp('admin-1', '123456', actor)).toBeNull();
       expect(await service.activateTotp('admin-1', 'abc', actor)).toBeNull();
-      expect(mfa.claimTotpCode).not.toHaveBeenCalled();
+      expect(mfa.verifyAndActivateTotp).toHaveBeenCalledTimes(1);
       expect(events.recordAdminEvent).not.toHaveBeenCalled();
     });
   });

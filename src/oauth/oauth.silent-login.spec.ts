@@ -14,12 +14,13 @@ describe('OIDC silent authorization decisions', () => {
   let controller: OAuthController;
   let startMfa: jest.Mock;
   let isMfaEnabled: jest.Mock;
+  let isMfaPolicyRequired: jest.Mock;
   let oauth: {
     validateAuthRequest: jest.Mock;
     checkTargets: jest.Mock;
     authorizeWithUser: jest.Mock;
   };
-  let login: { validateLoginSession: jest.Mock; findLoginSession: jest.Mock };
+  let login: { sessionForAuthorization: jest.Mock };
   let consent: { hasConsent: jest.Mock; storeConsentRequest: jest.Mock };
   let stepUp: {
     getLoginSessionAcr: jest.Mock;
@@ -73,10 +74,11 @@ describe('OIDC silent authorization decisions', () => {
         }),
     };
     login = {
-      validateLoginSession: jest.fn().mockResolvedValue(user),
-      findLoginSession: jest.fn().mockResolvedValue({
+      sessionForAuthorization: jest.fn().mockResolvedValue({
         id: 'session-1',
         userId: user.id,
+        user,
+        createdAt: new Date(Date.now() - 60_000),
         satisfiedAcr: ACR_PASSWORD,
         amr: ['pwd'],
       }),
@@ -100,6 +102,7 @@ describe('OIDC silent authorization decisions', () => {
     };
     startMfa = jest.fn();
     isMfaEnabled = jest.fn().mockResolvedValue(true);
+    isMfaPolicyRequired = jest.fn().mockResolvedValue(false);
     controller = new OAuthController(
       oauth as never,
       login as never,
@@ -109,7 +112,7 @@ describe('OIDC silent authorization decisions', () => {
       flowRuntime as never,
       {} as never, // requestObjects
       { startMfa } as never,
-      { isMfaEnabled } as never,
+      { isMfaEnabled, isMfaPolicyRequired } as never,
       { hasCredentials: jest.fn().mockResolvedValue(false) } as never,
     );
   });
@@ -139,6 +142,7 @@ describe('OIDC silent authorization decisions', () => {
     await authorize();
     expect(redirect().searchParams.get('code')).toBe('test-code');
     expect(oauth.authorizeWithUser).toHaveBeenCalledWith(realm, user, query, {
+      authTime: expect.any(Date),
       acr: ACR_PASSWORD,
       amr: ['pwd'],
     });
@@ -148,7 +152,7 @@ describe('OIDC silent authorization decisions', () => {
     'returns login_required without a UI for a %s session',
     async (kind) => {
       if (kind === 'missing') req.cookies = {};
-      else login.validateLoginSession.mockResolvedValue(null);
+      else login.sessionForAuthorization.mockResolvedValue(null);
       await authorize();
       expectSilentError('login_required');
     },
@@ -168,11 +172,12 @@ describe('OIDC silent authorization decisions', () => {
       'profile',
     ]);
   });
-  it.each(['requested', 'client', 'risk'])(
+  it.each(['requested', 'client', 'risk', 'policy'])(
     'returns interaction_required for stronger %s assurance',
     async (source) => {
       if (source === 'requested') query.acr_values = ACR_MFA;
       if (source === 'client') client.requiredAcr = ACR_MFA;
+      if (source === 'policy') isMfaPolicyRequired.mockResolvedValue(true);
       if (source === 'risk')
         stepUp.getRiskRequiredAcr.mockResolvedValue(ACR_MFA);
       await authorize();
@@ -180,17 +185,19 @@ describe('OIDC silent authorization decisions', () => {
     },
   );
   it('does not bypass an assurance requirement when the session record is missing', async () => {
-    login.findLoginSession.mockResolvedValue(null);
+    login.sessionForAuthorization.mockResolvedValue(null);
     client.requiredAcr = ACR_MFA;
     await authorize();
-    expectSilentError('interaction_required');
+    expectSilentError('login_required');
   });
   it('allows an existing session that already satisfies the requested assurance', async () => {
     client.requiredAcr = ACR_MFA;
     stepUp.getLoginSessionAcr.mockResolvedValue(ACR_MFA);
     await authorize();
+    expect(isMfaPolicyRequired).not.toHaveBeenCalled();
     expect(redirect().searchParams.get('code')).toBe('test-code');
     expect(oauth.authorizeWithUser.mock.calls[0][3]).toEqual({
+      authTime: expect.any(Date),
       acr: ACR_MFA,
       amr: ['pwd', 'otp'],
     });
@@ -201,7 +208,7 @@ describe('OIDC silent authorization decisions', () => {
       query.prompt = prompt;
       await authorize();
       expectSilentError('invalid_request');
-      expect(login.validateLoginSession).not.toHaveBeenCalled();
+      expect(login.sessionForAuthorization).not.toHaveBeenCalled();
     },
   );
   it('preserves an explicitly empty state in a silent error', async () => {
@@ -216,12 +223,18 @@ describe('OIDC silent authorization decisions', () => {
     await authorize();
     expect(redirect().searchParams.get('code')).toBe('test-code');
   });
-  it('retains interactive login when requested explicitly', async () => {
-    query.prompt = 'login';
-    await authorize();
-    expect(redirect().pathname).toBe('/realms/test/login');
-    expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
-  });
+  it.each([{ prompt: 'login' }, { max_age: '0' }])(
+    'requires a new first factor before policy MFA with %j',
+    async (params) => {
+      delete query.prompt;
+      Object.assign(query, params);
+      isMfaPolicyRequired.mockResolvedValue(true);
+      await authorize();
+      expect(redirect().pathname).toBe('/realms/test/login');
+      expect(startMfa).not.toHaveBeenCalled();
+      expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+    },
+  );
   it.each(['select_account', 'select_account consent', 'login select_account'])(
     'shows the login page instead of reusing the session for prompt=%s',
     async (prompt) => {
@@ -239,14 +252,25 @@ describe('OIDC silent authorization decisions', () => {
     expect(consent.storeConsentRequest).toHaveBeenCalled();
     expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
   });
-  it.each([true, false])(
-    'starts hosted MFA on the same session (enrolled=%s)',
-    async (enrolled) => {
+  it.each([
+    { source: 'policy', enrolled: true },
+    { source: 'policy', enrolled: false },
+    { source: 'client', enrolled: true },
+    { source: 'client', enrolled: false },
+  ])(
+    'steps up the existing session for $source MFA (enrolled=$enrolled)',
+    async ({ source, enrolled }) => {
       delete query.prompt;
-      client.requiredAcr = ACR_MFA;
-      query.acr_values = ACR_WEBAUTHN;
+      if (source === 'policy') {
+        isMfaPolicyRequired.mockResolvedValue(true);
+      } else {
+        client.requiredAcr = ACR_MFA;
+        query.acr_values = ACR_WEBAUTHN;
+      }
       isMfaEnabled.mockResolvedValue(enrolled);
       await authorize();
+      if (source === 'policy')
+        expect(isMfaPolicyRequired).toHaveBeenCalledWith(realm, user.id);
       expect(startMfa).toHaveBeenCalledWith(
         realm,
         user,

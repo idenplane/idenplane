@@ -15,7 +15,7 @@ import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { SmsOtpService, type SmsOtpPurpose } from '../sms/sms-otp.service.js';
 import { EmailOtpService } from '../auth-flow/email-otp.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
-import type { Realm } from '@prisma/client';
+import type { Realm, UserCredential } from '@prisma/client';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { totpSecret } from './totp-secret.js';
 import { membershipRequiresMfa } from './membership-mfa.js';
@@ -151,6 +151,14 @@ export interface MfaEnrollmentData extends PendingMfa {
   authnTxnId?: string;
 }
 
+/** Distinguish a client's pending request from a standalone hosted login. */
+export function hasPendingAuthorization(
+  enrollment: MfaEnrollmentData,
+): boolean {
+  const params = enrollment.oauthParams;
+  return !!params?.['client_id'] && !!params['redirect_uri'];
+}
+
 export { MFA_ENROLLMENT_COOKIE } from '../authn-core/cookies.js';
 export const MFA_ENROLLMENT_TTL_SECONDS = 15 * 60;
 
@@ -195,14 +203,11 @@ export class MfaService {
    * on several) cannot both succeed. A row whose window has passed but that
    * the cleanup job has not deleted yet is taken over by a conditional
    * update, so a code that comes round again later still works.
-   *
-   * Public for the admin console, which claims the code an authenticator is
-   * activated with, so it cannot be replayed as a sign-in code.
    */
-  async claimTotpCode(
+  private async claimTotpCode(
     userId: string,
     code: string,
-    ttlSeconds = TOTP_USED_CODE_TTL_SECONDS,
+    ttlSeconds: number,
   ): Promise<boolean> {
     const key = `totp:used:${userId}:${code}`;
     const codeHash = this.crypto.sha256(code);
@@ -383,17 +388,9 @@ export class MfaService {
       return null;
     }
 
-    const totp = new OTPAuth.TOTP({
-      secret: OTPAuth.Secret.fromBase32(
-        totpSecret.base32(this.crypto, credential),
-      ),
-      algorithm: credential.algorithm,
-      digits: credential.digits,
-      period: credential.period,
-    });
-
-    const delta = totp.validate({ token: code, window: 1 });
-    if (delta === null) return null;
+    // Claim before making the credential usable, so a concurrent sign-in
+    // cannot use the activation code in between the two writes.
+    if (!(await this.validateAndClaimTotp(credential, code))) return null;
 
     const { count } = await this.prisma.userCredential.updateMany({
       where: {
@@ -426,6 +423,14 @@ export class MfaService {
       return false;
     }
 
+    return this.validateAndClaimTotp(credential, code);
+  }
+
+  private async validateAndClaimTotp(
+    credential: UserCredential,
+    code: string,
+  ): Promise<boolean> {
+    const { userId } = credential;
     const totp = new OTPAuth.TOTP({
       secret: OTPAuth.Secret.fromBase32(
         totpSecret.base32(this.crypto, credential),
@@ -982,6 +987,28 @@ export class MfaService {
     if (!action || action.type !== 'mfa_enrollment') return null;
     if (action.expiresAt < new Date()) return null;
     return action.data as unknown as MfaEnrollmentData;
+  }
+
+  /** Cancel competes with Continue for the same single-use enrolment. */
+  async cancelMfaEnrollment(
+    token: string,
+    realmId: string,
+  ): Promise<MfaEnrollmentData | null> {
+    const enrollment = await this.getMfaEnrollment(token);
+    if (
+      enrollment?.realmId !== realmId ||
+      !hasPendingAuthorization(enrollment)
+    ) {
+      return null;
+    }
+    const { count } = await this.prisma.pendingAction.deleteMany({
+      where: {
+        tokenHash: this.crypto.sha256(token),
+        type: 'mfa_enrollment',
+        expiresAt: { gt: new Date() },
+      },
+    });
+    return count === 1 ? enrollment : null;
   }
 
   /** Record that a second factor was activated through this enrolment. */

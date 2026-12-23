@@ -168,7 +168,10 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(rows).toBe(0);
 
     // The login event is recorded as for the built-in login.
-    expect(await eventOf(user.id, 'LOGIN')).toBeTruthy();
+    expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+      clientId: 'test-client',
+      details: { acr: claims['acr'], amr: claims['amr'] },
+    });
   });
 
   it('password → totp: rotates the transaction cookie and issues an MFA code', async () => {
@@ -208,8 +211,14 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(claims['acr']).toBe(ACR.mfa);
     expect(claims['amr']).toEqual(['pwd', 'otp']);
 
-    expect(await eventOf(user.id, 'MFA_VERIFY')).toBeTruthy();
-    expect(await eventOf(user.id, 'LOGIN')).toBeTruthy();
+    expect(await eventOf(user.id, 'MFA_VERIFY')).toMatchObject({
+      clientId: 'test-client',
+      details: { method: 'totp' },
+    });
+    expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+      clientId: 'test-client',
+      details: { acr: claims['acr'], amr: claims['amr'] },
+    });
   });
 
   it('password-only flow still asks an enrolled user for the second factor (never weaker than legacy)', async () => {
@@ -293,6 +302,10 @@ describe('Auth-flow runtime (e2e)', () => {
       expect(claims['sub']).toBe(user.id);
       expect(claims['acr']).toBe(ACR.webauthn);
       expect(claims['amr']).toEqual(['hwk']);
+      expect(await eventOf(user.id, 'LOGIN')).toMatchObject({
+        clientId: 'test-client',
+        details: { acr: claims['acr'], amr: claims['amr'] },
+      });
     });
 
     it('falls back to the password after a failed passkey', async () => {
@@ -511,8 +524,7 @@ describe('Auth-flow runtime (e2e)', () => {
     );
   });
 
-  /** Password, then the TOTP setup page, up to the "Continue" form. */
-  const enrolDetour = async (browser: Browser, username: string) => {
+  const startEnrolment = async (browser: Browser, username: string) => {
     const afterPassword = await postPassword(
       browser,
       await start(browser),
@@ -524,6 +536,44 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
     const setupPage = await browser.get(`/realms/${REALM}/account/totp-setup`);
     expect(setupPage.status).toBe(200);
+    return setupPage;
+  };
+
+  it('cancelling enrolment ends the pending authorization and its flow', async () => {
+    const flow = await createFlow(
+      ctx.prisma,
+      seeded.realm.id,
+      'cancel-enrol',
+      PASSWORD_TOTP,
+    );
+    await bindRealm(ctx.prisma, seeded.realm.id, flow.id);
+    const user = await newUser();
+    const browser = new Browser(app);
+    const page = await startEnrolment(browser, user.username);
+    const cancelled = await browser.post(
+      `/realms/${REALM}/mfa-enrollment/cancel`,
+      {
+        _csrf: csrfFrom(page.text),
+      },
+    );
+    const url = new URL(cancelled.headers.location as string);
+    expect(url.searchParams.get('error')).toBe('access_denied');
+    expect(url.searchParams.get('state')).toBe('xyz');
+    expect(browser.jar.has(TXN_COOKIE)).toBe(false);
+    expect(browser.jar.has('IDENPLANE_MFA_ENROLLMENT')).toBe(false);
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    const rows = await ctx.prisma.pendingAction.count({
+      where: {
+        type: { in: ['authn_txn', 'mfa_enrollment'] },
+        data: { path: ['userId'], equals: user.id },
+      },
+    });
+    expect(rows).toBe(0);
+  });
+
+  /** Password, then the TOTP setup page, up to the "Continue" form. */
+  const enrolDetour = async (browser: Browser, username: string) => {
+    const setupPage = await startEnrolment(browser, username);
     const secret = /<code[^>]*>([A-Z2-7]+)<\/code>/.exec(setupPage.text)?.[1];
     expect(secret).toBeTruthy();
     const OTPAuth = await import('otpauth');
