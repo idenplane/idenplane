@@ -41,7 +41,7 @@ describe('AuditExportService', () => {
           clientId: 'client-1',
           ipAddress: '127.0.0.1',
           error: null,
-          details: null,
+          details: { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] },
           createdAt: new Date('2025-01-01T10:00:00Z'),
         },
       ];
@@ -83,7 +83,7 @@ describe('AuditExportService', () => {
           clientId: 'my-app',
           ipAddress: '10.0.0.1',
           error: null,
-          details: null,
+          details: { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] },
           createdAt: new Date('2025-06-01T12:00:00Z'),
         },
       ];
@@ -117,6 +117,9 @@ describe('AuditExportService', () => {
       expect(dataRow).toContain('realm-1');
       expect(dataRow).toContain('LOGIN');
       expect(dataRow).toContain('user-1');
+      expect(dataRow).toContain(
+        '"{""acr"":""urn:idenplane:acr:mfa"",""amr"":[""pwd"",""otp""]}"',
+      );
       expect(dataRow).toContain('2025-06-01T12:00:00.000Z');
       expect(res.end).toHaveBeenCalled();
     });

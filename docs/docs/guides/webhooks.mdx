@@ -22,7 +22,7 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 
 | Event type | Sent when |
 |---|---|
-| `user.login` | A user signed in (also through an external identity provider) |
+| `user.login` | A user signed in, including through an external identity provider. `details.acr` and `details.amr` describe the sign-in. |
 | `user.login_error` | A sign-in failed |
 | `user.logout` | A user signed out |
 | `user.logout_error` | Idenplane refused a post-logout redirect, even if there was no session to end |
@@ -33,8 +33,8 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.client_login` | A client signed in with the client credentials grant |
 | `user.client_login_error` | A client credentials grant failed |
 | `user.mfa_challenge` | A second factor was asked for |
-| `user.mfa_verify` | A second factor was verified |
-| `user.mfa_verify_error` | A second factor was wrong |
+| `user.mfa_verify` | A second factor was verified. `details.method` identifies the factor. |
+| `user.mfa_verify_error` | A second factor was rejected. `details.method` identifies the attempted factor. |
 | `user.update_credential` | A user added a second factor (an authenticator app, text-message or email codes, a passkey or security key) |
 | `user.remove_credential` | A user removed a second factor |
 | `user.password_reset` | A user reset their password |
@@ -181,11 +181,13 @@ There's no wrapper envelope — the event type, timestamp, and realm are spread 
   eventType: string;   // e.g. "user.login"
   timestamp: string;   // ISO 8601, set at dispatch time
   realmId: string;
+  clientId?: string;
+  details?: Record<string, unknown>;
   // ...event-specific fields, spread at the top level
 }
 ```
 
-A `user.login` delivery looks like:
+A `user.login` delivery after a password and a one-time code includes the achieved authentication level and the methods used.
 
 ```json
 {
@@ -193,13 +195,32 @@ A `user.login` delivery looks like:
   "timestamp": "2026-08-02T10:15:00.000Z",
   "realmId": "3f1b2c4d-...",
   "userId": "6a9e...",
-  "sessionId": "sess_...",
   "clientId": "my-app",
-  "ipAddress": "203.0.113.4"
+  "ipAddress": "203.0.113.4",
+  "details": {
+    "acr": "urn:idenplane:acr:mfa",
+    "amr": ["pwd", "otp"]
+  }
 }
 ```
 
-(`error` and `details` are also part of this payload, but are only present when they have a value — e.g. on a `user.login_error` delivery. A field with no value is omitted from the JSON entirely rather than sent as `null`.)
+The separate `user.mfa_verify` delivery identifies the second factor. For example, this user [used a recovery code](./mfa.mdx#monitor-account-activity).
+
+```json
+{
+  "eventType": "user.mfa_verify",
+  "timestamp": "2026-08-02T10:14:59.000Z",
+  "realmId": "3f1b2c4d-...",
+  "userId": "6a9e...",
+  "clientId": "my-app",
+  "ipAddress": "203.0.113.4",
+  "details": { "method": "recovery_code" }
+}
+```
+
+Both `user.mfa_verify` and `user.mfa_verify_error` use `totp`, `recovery_code`, `webauthn`, `sms` or `email` in `details.method`. The error event also includes `error`. The payload never includes the submitted code, assertion or credential ID. For admin console checks, `details.via` is `admin-console`.
+
+These deliveries use the same `details` object as the [login events](./audit-trail.mdx#login-events). Fields with no value are omitted, including `clientId` when there is no client authorization request. Receivers should tolerate older deliveries without `details`.
 
 A `user.registered` delivery looks like:
 

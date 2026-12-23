@@ -36,6 +36,7 @@ import {
 import { SmsOtpError, SmsOtpService } from '../sms/sms-otp.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { loginEventDetails } from '../events/login-event-details.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
@@ -1166,7 +1167,14 @@ export class FlowRuntimeService {
         if (!pinned) throw new Error('A totp step needs an identified user');
         // A texted code is bound to the transaction id, which survives the
         // cookie rotation.
-        return this.handlers.totp(realm, pinned.id, submission, txn.id, ip);
+        return this.handlers.totp(
+          realm,
+          pinned.id,
+          submission,
+          txn.id,
+          ip,
+          txn.state.oauthParams['client_id'],
+        );
       case 'webauthn':
         return this.handlers.webauthn(
           realm,
@@ -1223,7 +1231,7 @@ export class FlowRuntimeService {
     active: ActiveTxn,
     state: AuthnTxnState,
     step: RuntimeStep,
-    outcome: { userId: string; amr: string[]; user?: User },
+    outcome: Extract<StepOutcome, { kind: 'passed' }> & { user?: User },
     submission: FlowSubmission,
     req: Request,
     res: Response,
@@ -1282,11 +1290,13 @@ export class FlowRuntimeService {
     });
     state.failures = 0;
     if (step.type === 'magic_link') state.magicLink = null;
-    if (step.type === 'totp') {
+    if (outcome.factor) {
       await this.secondFactorVerifier.recordSuccess(
         realm,
         user.id,
+        outcome.factor,
         resolveClientIp(req),
+        state.oauthParams['client_id'],
       );
     }
 
@@ -1528,6 +1538,7 @@ export class FlowRuntimeService {
       userId: user.id,
       clientId: state.oauthParams['client_id'],
       ipAddress: resolveClientIp(req),
+      details: loginEventDetails(authContext),
     });
 
     // Consent is not a flow step: the same decisions as every sign-in.

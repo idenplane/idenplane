@@ -183,6 +183,8 @@ A recovery code is entered wherever a second factor is asked for:
 
 Codes are 8 hexadecimal characters, and each one works once. There is no endpoint to regenerate them: a user who has used up their codes removes and re-enrols the factor, which issues a new set.
 
+In an OpenID Connect sign-in, a recovery code counts as `otp` in `amr`. RFC 8176 has no separate value for recovery codes. A password followed by either a recovery code or an authenticator code gives `["pwd", "otp"]`. To tell them apart, read `details.method` on the `MFA_VERIFY` event. It is `recovery_code` for a recovery code and `totp` for an authenticator code.
+
 ---
 
 ## Check MFA Status
@@ -327,7 +329,20 @@ Tell users to keep recovery codes offline, for example printed or in a password 
 
 ### Monitor Account Activity
 
-MFA events are recorded in the realm's events (when `eventsEnabled` is on) and can be sent to a webhook: `user.mfa_challenge`, `user.mfa_verify` and `user.mfa_verify_error`. See [Webhooks](./webhooks.mdx).
+With `eventsEnabled` on, a realm can send `user.mfa_challenge`, `user.mfa_verify` and `user.mfa_verify_error` to a [webhook](./webhooks.mdx).
+
+To alert on successful recovery-code use, subscribe to `user.mfa_verify`. After [verifying the signature](./webhooks.mdx#verifying-the-signature) and discarding duplicate deliveries, check the JSON body in your receiver.
+
+```js
+if (
+  event.eventType === 'user.mfa_verify' &&
+  event.details?.method === 'recovery_code'
+) {
+  alertSecurityTeam(event.realmId, event.userId, event.clientId);
+}
+```
+
+The client ID is present when the user is signing in to an application. A rejected code produces `user.mfa_verify_error` instead.
 
 ---
 

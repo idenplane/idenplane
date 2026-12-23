@@ -170,7 +170,24 @@ describe('LoginFlowService', () => {
       expect(loginService.createLoginSession).not.toHaveBeenCalled();
     });
 
-    it('completes a single-factor sign-in at the password level with its own methods', async () => {
+    it('records a password-only sign-in', async () => {
+      await flow.continueAfterPrimaryAuth(
+        realm,
+        user,
+        oauthParams,
+        { primaryAmr: ['pwd'] },
+        req,
+        res as any,
+      );
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGIN',
+          details: { acr: 'urn:idenplane:acr:password', amr: ['pwd'] },
+        }),
+      );
+    });
+
+    it('keeps the empty methods of a federated sign-in at the password level', async () => {
       await flow.continueAfterPrimaryAuth(
         realm,
         user,
@@ -185,6 +202,12 @@ describe('LoginFlowService', () => {
         amr: [],
         authTime: expect.any(Date),
       };
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGIN',
+          details: { acr: context.acr, amr: [] },
+        }),
+      );
       expect(loginService.createLoginSession).toHaveBeenCalledWith(
         realm,
         user,
@@ -208,6 +231,43 @@ describe('LoginFlowService', () => {
         'https://app.example/cb?code=c',
       );
     });
+  });
+
+  it.each(['totp', 'recovery'] as const)(
+    'records password plus %s with the same otp AMR as the code',
+    async (factor) => {
+      await flow.completeMfa(
+        realm,
+        user,
+        {
+          userId: user.id,
+          realmId: realm.id,
+          oauthParams,
+          primaryAmr: ['pwd'],
+        },
+        factor,
+        req,
+        res as any,
+      );
+      const details = { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] };
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'LOGIN', clientId: 'app', details }),
+      );
+      expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
+        realm,
+        user,
+        oauthParams,
+        expect.objectContaining(details),
+      );
+    },
+  );
+
+  it('records a passkey-only sign-in at the WebAuthn level', async () => {
+    const details = { acr: 'urn:idenplane:acr:webauthn', amr: ['hwk'] };
+    await flow.finishLogin(realm, user, oauthParams, req, res as any, details);
+    expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'LOGIN', clientId: 'app', details }),
+    );
   });
 
   describe('a login bound to a custom flow', () => {

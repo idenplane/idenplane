@@ -41,6 +41,8 @@ describe('WebhookSchedulerService', () => {
       timestamp: '2026-03-24T00:00:00.000Z',
       realmId: 'realm-1',
       userId: 'user-1',
+      clientId: 'my-app',
+      details: { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] },
     },
     status: 'PENDING',
     attempts: 0,
@@ -424,6 +426,7 @@ describe('WebhookSchedulerService', () => {
         string,
         Record<string, string>,
       ];
+      expect(JSON.parse(sentBody)).toEqual(pendingEvent.payload);
       const match = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(
         sentHeaders['X-Idenplane-Signature'],
       );
