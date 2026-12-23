@@ -16,6 +16,7 @@ import { EventsService } from '../events/events.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
+import { clientCredentialsScopes } from '../scopes/scope-names.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 import { CNF_JKT, DPOP_TOKEN_TYPE } from '../dpop/dpop-proof.js';
 import {
@@ -714,7 +715,12 @@ export class NhiTokenService {
     if (replay) throw new NhiTokenDenied(replay, invalid);
 
     if (policy) await this.checkLimits(policy, credential.nhiIdentityId, now);
-    return { scopes, resources };
+    return {
+      scopes: CLIENT_GRANTS.includes(grant)
+        ? clientCredentialsScopes(scopes)
+        : scopes,
+      resources,
+    };
   }
 
   /**

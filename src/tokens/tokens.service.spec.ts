@@ -328,7 +328,7 @@ describe('TokensService', () => {
         sub: 'client-db-id',
         azp: 'backend',
         aud: 'backend',
-        scope: 'openid',
+        scope: '',
         exp: Math.floor(Date.now() / 1000) + 300,
         iat: Math.floor(Date.now() / 1000),
       });
@@ -348,7 +348,11 @@ describe('TokensService', () => {
 
         const result = await service.introspect(mockRealm, 'client-token');
 
-        expect(result).toMatchObject({ active: true, client_id: 'backend' });
+        expect(result).toMatchObject({
+          active: true,
+          client_id: 'backend',
+          scope: '',
+        });
       });
 
       it('is inactive once the client is disabled', async () => {
@@ -1213,6 +1217,24 @@ describe('TokensService', () => {
         mockRealm.id,
       );
     });
+
+    it.each(['', 'leave.read'])(
+      'returns the service account subject without adding openid (scope: %s)',
+      async (scope) => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        jwkService.verifyJwt.mockResolvedValue({ sub: mockUser.id, scope });
+        prisma.user.findUnique.mockResolvedValue(mockUser);
+        scopesService.getClaimsForScopes.mockReturnValue(new Set());
+
+        await expect(service.userinfo(mockRealm, 'token')).resolves.toEqual({
+          sub: mockUser.id,
+        });
+        expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
+          scope ? [scope] : [],
+          mockRealm.id,
+        );
+      },
+    );
 
     it('should default to openid scope when no scopes are in the token', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);

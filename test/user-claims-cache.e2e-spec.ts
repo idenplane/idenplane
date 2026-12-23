@@ -89,7 +89,7 @@ describe('User claims cache invalidation (e2e)', () => {
   });
 
   it('puts a role granted directly into the very next token, and takes it out', async () => {
-    expect((await tokenClaims()).realm_access?.roles).not.toContain('direct');
+    expect((await tokenClaims()).realm_access).toBeUndefined();
     await sql(
       `INSERT INTO roles (id, realm_id, name, updated_at)
        VALUES ('e2e-role-direct', '${realmId}', 'direct', now())`,
@@ -103,7 +103,7 @@ describe('User claims cache invalidation (e2e)', () => {
     });
     await sql(`DELETE FROM user_roles WHERE id = 'e2e-ur-direct'`);
     await eventually(async () => {
-      expect((await tokenClaims()).realm_access?.roles).not.toContain('direct');
+      expect((await tokenClaims()).realm_access).toBeUndefined();
     });
   });
 
@@ -155,9 +155,7 @@ describe('User claims cache invalidation (e2e)', () => {
 
     await sql(`DELETE FROM user_groups WHERE id = 'e2e-ug'`);
     await eventually(async () => {
-      const roles = (await tokenClaims()).realm_access?.roles;
-      expect(roles).not.toContain('from-child');
-      expect(roles).not.toContain('renamed');
+      expect((await tokenClaims()).realm_access).toBeUndefined();
     });
   });
 

@@ -77,8 +77,9 @@ export class TokenRequestDto {
   assertion?: string;
 
   @ApiPropertyOptional({
-    description: 'Requested scopes (space-separated)',
-    example: 'openid profile email',
+    description:
+      'Requested scopes (space-separated). The client_credentials grant excludes openid.',
+    example: 'orders:read',
   })
   scope?: string;
 }

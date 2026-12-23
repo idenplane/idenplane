@@ -17,6 +17,7 @@ import type { Realm } from '@prisma/client';
 import { ACR_PASSWORD, ACR_MFA } from '../step-up/step-up.service.js';
 import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
 import { ProtocolMapperExecutor } from '../scopes/protocol-mapper.executor.js';
+import { ScopesService } from '../scopes/scopes.service.js';
 import { Logger } from '@nestjs/common';
 
 /**
@@ -1325,6 +1326,27 @@ describe('AuthService', () => {
   });
 
   describe('client_credentials grant', () => {
+    const assignment = (name: string, builtIn = true) => ({
+      clientScope: { name, builtIn },
+    });
+    const accessPayload = () =>
+      jwkService.signJwt.mock.calls[0][0] as Record<string, unknown>;
+
+    beforeEach(() => {
+      // Exercise scope resolution and the actual mappers for this grant.
+      (service as any).scopesService = new ScopesService(prisma as any);
+      prisma.clientDefaultScope.findMany.mockResolvedValue([
+        assignment('openid'),
+        assignment('profile'),
+        assignment('email'),
+        assignment('roles'),
+      ]);
+      prisma.clientOptionalScope.findMany.mockResolvedValue([
+        assignment('leave.read', false),
+      ]);
+      prisma.clientScope.findMany.mockResolvedValue([]);
+    });
+
     it('should return a token without refresh_token for valid client credentials', async () => {
       setupValidClient();
       setupSigningKey();
@@ -1340,26 +1362,37 @@ describe('AuthService', () => {
         access_token: FAKE_ACCESS_TOKEN,
         token_type: 'Bearer',
         expires_in: realm.accessTokenLifespan,
-        scope: 'openid',
+        scope: '',
       });
+      expect(accessPayload().scope).toBe(result.scope);
 
       // Should NOT create a session or refresh token
       expect(prisma.session.create).not.toHaveBeenCalled();
       expect(prisma.refreshToken.create).not.toHaveBeenCalled();
     });
 
-    it('should default scope to "openid" when no scope is supplied', async () => {
-      setupValidClient();
-      setupSigningKey();
+    it.each([undefined, 'leave.read'])(
+      'grants only the API scope to a client without a service account (scope: %s)',
+      async (scope) => {
+        setupValidClient();
+        setupSigningKey();
 
-      const result = await service.handleTokenRequest(realm, {
-        grant_type: 'client_credentials',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-      });
+        const result = await service.handleTokenRequest(realm, {
+          grant_type: 'client_credentials',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          ...(scope === undefined ? {} : { scope }),
+        });
 
-      expect(result.scope).toBe('openid');
-    });
+        expect(result.scope).toBe(scope ?? '');
+        expect(accessPayload()).toMatchObject({
+          sub: dbClient.id,
+          scope: result.scope,
+        });
+        expect(accessPayload()).not.toHaveProperty('realm_access');
+        expect(accessPayload()).not.toHaveProperty('resource_access');
+      },
+    );
 
     describe('HTTP Basic client authentication (ctx.authorization)', () => {
       const basic = (id: string, secret: string) =>
@@ -1455,30 +1488,24 @@ describe('AuthService', () => {
     it('grants only validated scopes to a client without a service account', async () => {
       setupValidClient();
       setupSigningKey();
-      scopesService.parseAndValidate.mockReturnValue(['openid']);
-      scopesService.toString.mockReturnValue('openid');
+      prisma.clientDefaultScope.findMany.mockResolvedValue([
+        assignment('audit.read', false),
+      ]);
 
       const result = await service.handleTokenRequest(realm, {
         grant_type: 'client_credentials',
         client_id: 'my-client',
         client_secret: 'correct-secret',
-        scope: 'openid admin:everything',
+        scope: 'openid admin:everything offline_access leave.read',
       });
 
-      expect(scopesService.parseAndValidate).toHaveBeenCalledWith(
-        'openid admin:everything',
-      );
-      expect(jwkService.signJwt.mock.calls[0][0]).toMatchObject({
-        scope: 'openid',
-      });
-      expect(result).toMatchObject({ scope: 'openid' });
+      expect(result.scope).toBe('leave.read audit.read');
+      expect(accessPayload().scope).toBe(result.scope);
     });
 
     it('should sign the JWT with the correct payload shape', async () => {
       setupValidClient();
       setupSigningKey();
-      scopesService.parseAndValidate.mockReturnValue(['openid', 'profile']);
-      scopesService.toString.mockReturnValue('openid profile');
 
       await service.handleTokenRequest(realm, {
         grant_type: 'client_credentials',
@@ -1493,7 +1520,7 @@ describe('AuthService', () => {
           aud: 'my-client',
           azp: 'my-client',
           typ: 'Bearer',
-          scope: 'openid profile',
+          scope: 'profile',
         }),
         signingKey.privateKey,
         signingKey.kid,
@@ -1509,13 +1536,34 @@ describe('AuthService', () => {
         serviceAccountUserId: dbUser.id,
       };
 
-      const request = () =>
+      const request = (scope?: string) =>
         service.handleTokenRequest(realm, {
           grant_type: 'client_credentials',
           client_id: 'my-client',
           client_secret: 'correct-secret',
-          scope: 'openid',
+          ...(scope === undefined ? {} : { scope }),
         });
+      const realmRole = {
+        role: { id: 'r1', name: 'reader', clientId: null, client: null },
+      };
+      const clientRole = {
+        role: {
+          id: 'r2',
+          name: 'view',
+          clientId: dbClient.id,
+          client: { clientId: dbClient.clientId },
+        },
+      };
+      const roleMappers = (nested: boolean) => [
+        {
+          mapperType: 'oidc-role-list-mapper',
+          config: { 'access.token.claim': nested },
+        },
+        {
+          mapperType: 'oidc-role-list-mapper',
+          config: { 'claim.name': 'role_names' },
+        },
+      ];
 
       beforeEach(() => {
         setupValidClient(serviceAccountClient);
@@ -1525,22 +1573,107 @@ describe('AuthService', () => {
       });
 
       it('issues a token for the service account user and nothing else', async () => {
-        const result = await request();
+        const result = await request('openid');
 
         expect(result).toEqual({
           access_token: FAKE_ACCESS_TOKEN,
           token_type: 'Bearer',
           expires_in: realm.accessTokenLifespan,
-          scope: 'openid',
+          scope: '',
         });
         expect(jwkService.signJwt).toHaveBeenCalledWith(
-          expect.objectContaining({ sub: dbUser.id, azp: 'my-client' }),
+          expect.objectContaining({
+            sub: dbUser.id,
+            azp: 'my-client',
+            scope: result.scope,
+          }),
           signingKey.privateKey,
           signingKey.kid,
           realm.accessTokenLifespan,
           undefined,
           signingKey.algorithm,
         );
+      });
+
+      describe.each([undefined, 'leave.read'])('scope: %s', (scope) => {
+        it('omits both claims when the account has no roles', async () => {
+          const result = await request(scope);
+
+          expect(result.scope).toBe(scope ?? '');
+          expect(accessPayload().scope).toBe(result.scope);
+          expect(accessPayload()).not.toHaveProperty('realm_access');
+          expect(accessPayload()).not.toHaveProperty('resource_access');
+        });
+
+        it('keeps the default realm and client roles', async () => {
+          prisma.userRole.findMany.mockResolvedValue([realmRole, clientRole]);
+
+          const result = await request(scope);
+
+          expect(result.scope).toBe(scope ?? '');
+          expect(accessPayload()).toMatchObject({
+            scope: result.scope,
+            realm_access: { roles: ['reader'] },
+            resource_access: { 'my-client': { roles: ['view'] } },
+          });
+        });
+
+        it('does not grant optional roles implicitly', async () => {
+          prisma.clientDefaultScope.findMany.mockResolvedValue([]);
+          prisma.clientOptionalScope.findMany.mockResolvedValue([
+            assignment('roles'),
+            assignment('leave.read', false),
+          ]);
+          prisma.userRole.findMany.mockResolvedValue([realmRole, clientRole]);
+
+          await request(scope);
+
+          expect(accessPayload()).not.toHaveProperty('realm_access');
+          expect(accessPayload()).not.toHaveProperty('resource_access');
+        });
+      });
+
+      it('keeps legacy default roles without built-in assignments', async () => {
+        prisma.clientDefaultScope.findMany.mockResolvedValue([]);
+        prisma.userRole.findMany.mockResolvedValue([realmRole]);
+
+        await request();
+
+        expect(accessPayload().realm_access).toEqual({ roles: ['reader'] });
+        expect(accessPayload()).not.toHaveProperty('resource_access');
+      });
+
+      it('honours the role mapper switches on a granted API scope', async () => {
+        prisma.clientDefaultScope.findMany.mockResolvedValue([
+          assignment('profile'),
+        ]);
+        prisma.userRole.findMany.mockResolvedValue([realmRole]);
+        prisma.clientScope.findMany.mockResolvedValue([
+          { protocolMappers: roleMappers(false) },
+        ]);
+
+        await request('leave.read');
+
+        expect(accessPayload().role_names).toEqual(['reader']);
+        expect(accessPayload()).not.toHaveProperty('realm_access');
+        expect(accessPayload()).not.toHaveProperty('resource_access');
+      });
+
+      it('omits empty role claims even when a role mapper runs', async () => {
+        prisma.userRole.findMany.mockResolvedValue([clientRole]);
+        prisma.clientScope.findMany.mockResolvedValue([
+          { protocolMappers: roleMappers(true) },
+        ]);
+
+        const result = await request('leave.read openid roles');
+
+        expect(result.scope).toBe('roles leave.read');
+        expect(accessPayload().scope).toBe(result.scope);
+        expect(accessPayload()).not.toHaveProperty('realm_access');
+        expect(accessPayload()).not.toHaveProperty('role_names');
+        expect(accessPayload().resource_access).toEqual({
+          'my-client': { roles: ['view'] },
+        });
       });
 
       it('writes no session or refresh token and leaves sid out', async () => {
@@ -3745,8 +3878,7 @@ describe('AuthService', () => {
       expect(jwkService.signJwt).not.toHaveBeenCalled();
     });
 
-    it("grants the client's own client scopes after the built-in ones", async () => {
-      scopesService.parseAndValidate.mockReturnValue(['openid']);
+    it("runs only the granted client scopes' mappers for a service account", async () => {
       scopesService.resolveClientScopes.mockResolvedValue([
         'openid',
         'orders:read',
@@ -3754,11 +3886,11 @@ describe('AuthService', () => {
 
       const result = await serviceAccountRequest('openid orders:read');
 
-      expect(accessPayload()['scope']).toBe('openid orders:read');
-      expect(result.scope).toBe('openid orders:read');
+      expect(accessPayload()['scope']).toBe('orders:read');
+      expect(result.scope).toBe('orders:read');
       // Their mappers run too.
       expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
-        ['openid', 'orders:read'],
+        ['orders:read'],
         realm.id,
       );
     });
@@ -3786,7 +3918,7 @@ describe('AuthService', () => {
         await ccRequest();
 
         expect(accessPayload()['aud']).toBe('my-client');
-        expect(accessPayload()['scope']).toBe('openid');
+        expect(accessPayload()['scope']).toBe('');
       });
 
       it('gives a service account token the resource as aud', async () => {

@@ -279,7 +279,7 @@ The Client Credentials grant is used for machine-to-machine communication where 
 
 ### Request
 
-Include the `roles` scope to get the service account’s `realm_access` and `resource_access` claims.
+Request the scopes your API requires. Include `roles` to request the service account's effective roles explicitly.
 
 ```bash
 curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
@@ -297,9 +297,17 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
   "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "expires_in": 300,
   "token_type": "Bearer",
-  "scope": "read write roles"
+  "scope": "roles read write"
 }
 ```
+
+The access token and the response have the same `scope`. Neither includes `openid`, even if the client asks for it. For example, with only the optional API scope `leave.read` and no custom defaults, requesting it gives `"scope": "leave.read"`. Omitting the parameter gives `"scope": ""`.
+
+Resource servers should check for each required API scope and treat missing role claims as empty. The token omits `realm_access` when there are no realm roles and `resource_access` when there are no client roles.
+
+With `roles` assigned as a default, service account roles appear both with and without an API scope. If `roles` is optional, request it explicitly. Older clients without any built-in scope assignments keep their default role claims when requesting no scopes or only API scopes. [Role mappers](./roles-and-groups-in-tokens.mdx) on granted scopes still apply.
+
+An enabled service account can still call UserInfo for its `sub`. A token whose subject is the client itself has no user profile.
 
 ### Service Account Setup
 

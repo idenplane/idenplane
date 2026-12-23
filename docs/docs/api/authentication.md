@@ -64,6 +64,8 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 
 #### Client Credentials Grant
 
+The client gets only an access token. The response and the token report the same `scope`, excluding `openid` even when requested. For an ordinary OAuth client with no granted scopes, both carry `"scope": ""`. A service account's `realm_access` and `resource_access` appear only when the corresponding roles are granted and nonempty.
+
 ```bash
 curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
@@ -144,7 +146,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 
 ### Scopes
 
-A token gets the built-in OIDC scopes it asks for (`openid`, `profile`, `email`, `roles`, `offline_access`) as before, plus the client's own client scopes: its default client scopes always, and its optional ones when asked for. Asking for a client scope of the realm that is not assigned to the client is `invalid_scope` (as in Keycloak); a name that is no client scope of the realm is ignored (RFC 6749 §3.3), and the response's `scope` says what was granted. The API key grant has its own rules (above).
+The grant determines which built-in scopes a client can receive. For example, `client_credentials` never grants `openid`. The client's custom default scopes apply automatically, and its optional scopes apply when requested. Asking for a client scope of the realm that is not assigned to the client returns `invalid_scope`. Idenplane ignores unknown scope names (RFC 6749 §3.3). The response's `scope` says what was granted. The API key grant and [NHI credentials](../guides/nhi-credentials.mdx) have their own permission rules.
 
 ### Response Headers
 

@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- Resource servers should check the API scopes they require and treat missing role claims as empty. New `client_credentials` tokens and responses exclude `openid`, and the tokens omit empty `realm_access` and `resource_access` claims.
+
 ## [1.5.0] - 2026-12-22
 
 A minor release of fixes and additions found while connecting Oracle APEX to Idenplane.
