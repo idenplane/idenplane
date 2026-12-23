@@ -103,7 +103,7 @@ Send the browser to the authorization endpoint with `client_id` and that `reques
 GET /realms/:realmName/protocol/openid-connect/userinfo
 ```
 
-Returns claims about the authenticated user. Requires a valid access token with the `openid` scope. A missing token returns 401 with a bare `WWW-Authenticate: Bearer` challenge. An invalid or expired token returns 401 with an `invalid_token` challenge and a JSON body containing `error` and `error_description`. A request that uses the DPoP authorization scheme receives a DPoP challenge.
+Returns claims about the authenticated user. An enabled service account can also use its access token to read its `sub`. If the token omits `scope`, UserInfo does not run `openid` mappers for that account. A missing token returns 401 with a bare `WWW-Authenticate: Bearer` challenge. An invalid or expired token returns 401 with an `invalid_token` challenge and a JSON body containing `error` and `error_description`. A request that uses the DPoP authorization scheme receives a DPoP challenge.
 
 ### Request
 

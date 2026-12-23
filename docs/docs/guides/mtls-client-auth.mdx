@@ -305,6 +305,8 @@ The responses are those of [the token request](#the-token-request). It needs `MT
 
 Once the certificate is accepted, the token request is checked like those of the identity's other credential types (see [What every credential type checks](nhi-credentials.mdx#what-every-credential-type-checks)): the credential's `allowedIpRanges`, the realm's credential policy for its type (`CERTIFICATE` or `MTLS`: `maxCredentialAgeDays`, `requireIpRestriction`, and the per-identity `rateLimitPerMinute`, `maxRequestsPerDay` and `maxRequestsPerMonth`; `requireCertificate` is met), and the `scope` against the identity's `permissionScopes`. The token carries the identity's permissions or the requested subset, excluding `openid`. A `resource` (RFC 8707) puts that resource server in its `aud`. A policy or IP refusal is `400 unauthorized_client`, a used-up limit `429`, a scope the identity is not granted `invalid_scope`.
 
+If a certificate request names a `resource` and no permission remains after filtering, the token endpoint returns HTTP 400 `invalid_scope`. Assign an API permission to the identity or request one it holds. Without `resource`, the client can still get a certificate-bound token for itself with `scope` omitted unless its client ID matches a registered resource URI.
+
 ### Credential status
 
 Each certificate credential shows a computed `status`. Only `active` and `grace` authenticate.

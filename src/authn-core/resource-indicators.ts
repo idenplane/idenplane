@@ -73,6 +73,42 @@ export async function resolveResources(
       'resource must be an absolute URI without a fragment',
     );
   }
+  const known = await registeredResources(db, realmId, values);
+  const unknown = values.filter((v) => !known.has(v));
+  if (unknown.length > 0) {
+    throw new InvalidTargetError(`Unknown resource: ${unknown.join(' ')}`);
+  }
+  return values;
+}
+
+/**
+ * Some APIs treat an empty or missing scope as unrestricted. Check the
+ * granted scopes against the resolved resources or the exchange target.
+ * Even without resource, a client ID or machine subject can itself be a
+ * registered resource URI. Only look it up for an otherwise unscoped token.
+ */
+export async function missingResourceScope(
+  db: ResourceServerLookup,
+  realmId: string,
+  scopes: string[],
+  target: {
+    clientId: string;
+    resources?: string[];
+    resourceIdentifier?: string | null;
+  },
+): Promise<boolean> {
+  if (scopes.some((scope) => scope.trim())) return false;
+  if (target.resources?.length || target.resourceIdentifier) return true;
+  const audience = target.clientId;
+  if (!isResourceUri(audience)) return false;
+  return (await registeredResources(db, realmId, [audience])).has(audience);
+}
+
+async function registeredResources(
+  db: ResourceServerLookup,
+  realmId: string,
+  values: string[],
+) {
   const found = await db.client.findMany({
     where: { realmId, resourceIdentifier: { in: values }, enabled: true },
     select: {
@@ -86,12 +122,7 @@ export async function resolveResources(
   const active = found.filter(
     (c) => mcpKind(c) !== 'server' || mcpServerActive(c),
   );
-  const known = new Set(active.map((c) => c.resourceIdentifier));
-  const unknown = values.filter((v) => !known.has(v));
-  if (unknown.length > 0) {
-    throw new InvalidTargetError(`Unknown resource: ${unknown.join(' ')}`);
-  }
-  return values;
+  return new Set(active.map((c) => c.resourceIdentifier));
 }
 
 /**

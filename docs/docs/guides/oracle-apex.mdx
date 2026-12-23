@@ -197,7 +197,7 @@ With **Rejoin Sessions** set to **Disabled** (the default in the test), opening 
 ## Part 2. Protect ORDS REST APIs with Idenplane access tokens {#ords}
 
 :::caution Use Idenplane 1.6.1 or later for ORDS REST APIs
-ORDS 26.3.2 treated a token for the API with an empty `scope`, or with no `scope` claim at all, as unrestricted: it passed every privilege. Idenplane 1.6.0 issued such a token when a caller sent `resource` without `scope`. Earlier versions did the same for a [service account API key](./service-account-api-keys.mdx) with no scopes. From 1.6.1, Idenplane refuses these requests. **Upgrade to 1.6.1 or later** before following these steps.
+ORDS 26.3.2 treated a token for the API with an empty `scope`, or with no `scope` claim at all, as unrestricted: it passed every privilege. Idenplane 1.6.0 issued such a token when a caller sent `resource` without `scope`. Earlier versions did the same for a [service account API key](./service-account-api-keys.mdx) with no scopes. From 1.6.1, Idenplane refuses these requests. **Upgrade to 1.6.1 or later** before following these steps. Tokens issued before the upgrade stay valid until they expire.
 :::
 
 ORDS verified the token's signature, issuer, audience, expiry and scope locally, without calling Idenplane on each request. The example uses the realm's default RS256 signing algorithm and the client credentials grant. The caller needs no APEX session.

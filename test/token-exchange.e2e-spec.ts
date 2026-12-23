@@ -71,6 +71,9 @@ describe('Token exchange (e2e)', () => {
           clientId,
           clientType: 'CONFIDENTIAL',
           grantTypes: ['client_credentials'],
+          ...(clientId === 'reports-api' && {
+            resourceIdentifier: 'https://reports.example.com',
+          }),
         })
         .expect(201);
     }
@@ -156,6 +159,40 @@ describe('Token exchange (e2e)', () => {
     expect(payload).not.toHaveProperty('act');
     expect(payload.exp!).toBeLessThanOrEqual(original.exp!);
     expect(payload.jti).not.toBe(original.jti);
+  });
+
+  it('exchanges an unscoped service account token only for an ordinary client', async () => {
+    const id = 'exchange-job';
+    const created = await admin('post', `/admin/realms/${REALM}/clients`)
+      .send({
+        clientId: id,
+        clientType: 'CONFIDENTIAL',
+        grantTypes: ['client_credentials', GRANT],
+        tokenExchangeAudiences: ['orders-api', 'reports-api'],
+      })
+      .expect(201);
+    const secret = created.body.clientSecret as string;
+    const subject = await http()
+      .post(tokenUrl(REALM))
+      .auth(id, secret)
+      .type('form')
+      .send({ grant_type: 'client_credentials' })
+      .expect(200);
+    expect(subject.body).not.toHaveProperty('scope');
+
+    const denied = await exchange(
+      { subject_token: subject.body.access_token, audience: 'reports-api' },
+      { id, secret },
+    ).expect(400);
+    expect(denied.body.error).toBe('invalid_scope');
+    expect(denied.body).not.toHaveProperty('access_token');
+
+    const result = await exchange(
+      { subject_token: subject.body.access_token, audience: 'orders-api' },
+      { id, secret },
+    ).expect(200);
+    expect(result.body).not.toHaveProperty('scope');
+    expect(decodeJwt(result.body.access_token)).not.toHaveProperty('scope');
   });
 
   it('narrows the scope on request and never widens it', async () => {

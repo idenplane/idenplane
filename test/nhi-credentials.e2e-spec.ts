@@ -25,6 +25,8 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
   const OTHER_REALM = 'e2e-nhi-credentials-other';
   const API_KEY_GRANT = 'urn:idenplane:params:oauth:grant-type:api-key';
   const JWT_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+  const API = 'https://orders.e2e-nhi.example.com';
+  const secrets: Record<string, string> = {};
 
   const http = () => request(ctx.app.getHttpServer() as App);
   const admin = (realm = REALM) => ({
@@ -46,6 +48,23 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
       .post(`/realms/${realm}/protocol/openid-connect/token`)
       .type('form')
       .send(fields);
+
+  const createClient = async (
+    clientId: string,
+    resourceIdentifier?: string,
+  ) => {
+    const res = await http()
+      .post(`/admin/realms/${REALM}/clients`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({
+        clientType: 'CONFIDENTIAL',
+        clientId,
+        grantTypes: ['client_credentials'],
+        resourceIdentifier,
+      })
+      .expect(201);
+    secrets[clientId] = (res.body as { clientSecret: string }).clientSecret;
+  };
 
   /** The payload of a JWT, unverified. */
   const claims = (jwt: string) =>
@@ -101,6 +120,8 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
     await ctx.seedTestRealm(REALM);
     await ctx.seedTestRealm(POLICY_REALM);
     await ctx.seedTestRealm(OTHER_REALM);
+    await createClient('nhi-orders-api', API);
+    await createClient('nhi-third-party');
   }, 30_000);
 
   afterAll(async () => {
@@ -455,6 +476,24 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
       });
     });
 
+    it('refuses a resource without permissions before spending the assertion', async () => {
+      const identityId = await createIdentity(REALM, { permissionScopes: [] });
+      const { privateKey, publicKey } = await generateKeyPair('ES256');
+      await createCredential(identityId, {
+        credentialType: 'JWT',
+        jwks: { keys: [{ ...(await exportJWK(publicKey)), kid: 'w1' }] },
+      });
+      const fields = {
+        grant_type: JWT_GRANT,
+        assertion: await assertion(privateKey, identityId),
+      };
+      const denied = await token({ ...fields, resource: API }).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      const issued = await token(fields).expect(200);
+      expect(issued.body).not.toHaveProperty('scope');
+      expect(claims(issued.body.access_token)).not.toHaveProperty('scope');
+    });
+
     it("checks the credential's issuer and audience, and an inline JWK Set", async () => {
       const identityId = await createIdentity();
       const { privateKey, publicKey } = await generateKeyPair('ES256');
@@ -540,6 +579,17 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
 
       const basic = (s: string) =>
         'Basic ' + Buffer.from(`${clientId}:${s}`).toString('base64');
+      const denied = await http()
+        .post(`/realms/${REALM}/protocol/openid-connect/token`)
+        .set('Authorization', basic(secret.plainKey!))
+        .type('form')
+        .send({
+          grant_type: 'client_credentials',
+          resource: API,
+          scope: 'openid',
+        })
+        .expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
       const res = await http()
         .post(`/realms/${REALM}/protocol/openid-connect/token`)
         .set('Authorization', basic(secret.plainKey!))
@@ -607,19 +657,6 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
     });
   });
   describe('introspection by a resource server (RFC 8707 resource)', () => {
-    const API = 'https://orders.e2e-nhi.example.com';
-    const secrets: Record<string, string> = {};
-
-    const createClient = async (body: Record<string, unknown>) => {
-      const res = await http()
-        .post(`/admin/realms/${REALM}/clients`)
-        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
-        .send({ clientType: 'CONFIDENTIAL', ...body })
-        .expect(201);
-      secrets[body['clientId'] as string] = (
-        res.body as { clientSecret: string }
-      ).clientSecret;
-    };
     const introspectAs = async (clientId: string, accessToken: string) =>
       (
         await http()
@@ -633,16 +670,34 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
           .expect(200)
       ).body as Record<string, unknown>;
 
-    beforeAll(async () => {
-      await createClient({
-        clientId: 'nhi-orders-api',
-        grantTypes: ['client_credentials'],
-        resourceIdentifier: API,
+    it('refuses a resource for a key without permission scopes', async () => {
+      const identityId = await createIdentity(REALM, { permissionScopes: [] });
+      const key = await createCredential(identityId, {
+        credentialType: 'API_KEY',
       });
-      await createClient({
-        clientId: 'nhi-third-party',
-        grantTypes: ['client_credentials'],
+      const denied = await token({
+        grant_type: API_KEY_GRANT,
+        api_key: key.plainKey!,
+        resource: API,
+      }).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      expect(denied.body).not.toHaveProperty('access_token');
+    });
+
+    it('checks the identity audience even when the key omits resource', async () => {
+      const identityId = await createIdentity(REALM, { permissionScopes: [] });
+      const key = await createCredential(identityId, {
+        credentialType: 'API_KEY',
       });
+      const fields = { grant_type: API_KEY_GRANT, api_key: key.plainKey! };
+      const issued = await token(fields).expect(200);
+      const audience = `nhi:${identityId}`;
+      expect(claims(issued.body.access_token).aud).toBe(audience);
+
+      await createClient('nhi-subject-api', audience);
+      const denied = await token(fields).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      expect(denied.body).not.toHaveProperty('access_token');
     });
 
     it('lets the API an NHI token names in aud introspect it, and no one else', async () => {
