@@ -1,6 +1,7 @@
 import {
   InvalidTargetError,
   isResourceUri,
+  missingResourceScope,
   narrowResources,
   resolveResources,
   resourceValues,
@@ -36,15 +37,53 @@ describe('resource indicators (RFC 8707)', () => {
     );
   });
 
-  describe('resolveResources', () => {
-    const db = (known: string[]) => ({
-      client: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue(known.map((r) => ({ resourceIdentifier: r }))),
-      },
+  const db = (known: string[]) => ({
+    client: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue(known.map((r) => ({ resourceIdentifier: r }))),
+    },
+  });
+
+  describe('missingResourceScope', () => {
+    it('checks a URI used as the client ID against resource servers of this realm', async () => {
+      const prisma = db([API]);
+      await expect(
+        missingResourceScope(prisma as never, 'realm-1', [], { clientId: API }),
+      ).resolves.toBe(true);
+      expect(prisma.client.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId: 'realm-1',
+            resourceIdentifier: { in: [API] },
+            enabled: true,
+          },
+        }),
+      );
+      await expect(
+        missingResourceScope(db([]) as never, 'realm-2', [], { clientId: API }),
+      ).resolves.toBe(false);
     });
 
+    it('needs no lookup for resolved resources, ordinary IDs or scoped grants', async () => {
+      const prisma = db([]);
+      const check = (
+        clientId: string,
+        scopes: string[],
+        resources: string[] = [],
+      ) =>
+        missingResourceScope(prisma as never, 'realm-1', scopes, {
+          clientId,
+          resources,
+        });
+      await expect(check('app', [' ', ''], [API])).resolves.toBe(true);
+      await expect(check('app', [])).resolves.toBe(false);
+      await expect(check(API, ['orders:read'])).resolves.toBe(false);
+      expect(prisma.client.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resolveResources', () => {
     it("returns the values that name the realm's enabled resource servers", async () => {
       const prisma = db([API]);
 

@@ -16,7 +16,7 @@ import { EventsService } from '../events/events.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
-import { clientCredentialsScopes } from '../scopes/scope-names.js';
+import { clientCredentialsScopes, scopeClaim } from '../scopes/scope-names.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 import { CNF_JKT, DPOP_TOKEN_TYPE } from '../dpop/dpop-proof.js';
 import {
@@ -35,6 +35,7 @@ import { ClientAssertionReplayCache } from '../client-auth/client-assertion-repl
 import {
   INVALID_TARGET,
   InvalidTargetError,
+  missingResourceScope,
   resolveResources,
 } from '../authn-core/resource-indicators.js';
 import { NhiAuditService } from './nhi-audit.service.js';
@@ -708,19 +709,31 @@ export class NhiTokenService {
       );
     }
 
-    const scopes = this.grantedScopes(identity.permissionScopes, req.scope);
+    const granted = this.grantedScopes(identity.permissionScopes, req.scope);
+    const scopes = CLIENT_GRANTS.includes(grant)
+      ? clientCredentialsScopes(granted)
+      : granted;
     const resources = await this.requestedResources(realm, req.resource);
+    if (
+      await missingResourceScope(this.prisma, realm.id, scopes, {
+        clientId: req.clientId ?? nhiSubject(credential.nhiIdentityId),
+        resources,
+      })
+    ) {
+      throw new NhiTokenDenied(
+        'invalid_scope',
+        new OAuthTokenError(
+          'invalid_scope',
+          'The identity holds no scope for this request. Assign a permission scope to the identity or request one it holds.',
+        ),
+      );
+    }
 
     const replay = await req.lastCheck?.();
     if (replay) throw new NhiTokenDenied(replay, invalid);
 
     if (policy) await this.checkLimits(policy, credential.nhiIdentityId, now);
-    return {
-      scopes: CLIENT_GRANTS.includes(grant)
-        ? clientCredentialsScopes(scopes)
-        : scopes,
-      resources,
-    };
+    return { scopes, resources };
   }
 
   /**
@@ -910,7 +923,7 @@ export class NhiTokenService {
         azp: clientId,
         client_id: clientId,
         typ: ACCESS_TOKEN_TYP,
-        ...(grantedScope ? { scope: grantedScope } : {}),
+        ...scopeClaim(grantedScope),
         [NHI_CREDENTIAL_CLAIM]: credential.id,
         // RFC 9449 §6.1: bound to the key of the request's DPoP proof.
         ...(req.dpopJkt ? { cnf: { [CNF_JKT]: req.dpopJkt } } : {}),
@@ -931,7 +944,7 @@ export class NhiTokenService {
       access_token: accessToken,
       token_type: req.dpopJkt ? DPOP_TOKEN_TYPE : 'Bearer',
       expires_in: expiresIn,
-      ...(grantedScope ? { scope: grantedScope } : {}),
+      ...scopeClaim(grantedScope),
     };
   }
 

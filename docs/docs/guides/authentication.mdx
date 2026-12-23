@@ -301,9 +301,13 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
 }
 ```
 
-The access token and the response have the same `scope`. Neither includes `openid`, even if the client asks for it. For example, with only the optional API scope `leave.read` and no custom defaults, requesting it gives `"scope": "leave.read"`. Omitting the parameter gives `"scope": ""`.
+The access token and the response report the same granted scopes. Neither includes `openid`, even if the client asks for it. A client with the optional API scope `leave.read` can request it with `scope=leave.read`.
 
-Resource servers should check for each required API scope and treat missing role claims as empty. The token omits `realm_access` when there are no realm roles and `resource_access` when there are no client roles.
+When you name a [resource server](./protecting-an-api.mdx), the request must result in at least one granted scope. If `leave.read` is the client's only permission and is optional, sending `resource` without `scope` returns HTTP 400 `invalid_scope`. Request `leave.read` or assign it as a default client scope. A default API scope applies even if the request omits `scope`.
+
+Without `resource`, an unscoped request still succeeds with the client ID as the audience unless that ID matches a registered resource URI. The token, response and introspection result omit `scope`. These rules apply to clients with and without service accounts. [NHI clients](./nhi-credentials.mdx) use the identity's permissions.
+
+Resource servers should check for each required API scope. An empty or missing `scope` grants no permissions. The token omits `realm_access` when there are no realm roles and `resource_access` when there are no client roles.
 
 With `roles` assigned as a default, service account roles appear both with and without an API scope. If `roles` is optional, request it explicitly. Older clients without any built-in scope assignments keep their default role claims when requesting no scopes or only API scopes. [Role mappers](./roles-and-groups-in-tokens.mdx) on granted scopes still apply.
 
@@ -472,6 +476,8 @@ The verification page (`/realms/<realm>/device`) only asks for the code. `verifi
 
 The token endpoint answers as [RFC 8628 §3.5](https://www.rfc-editor.org/rfc/rfc8628#section-3.5) describes: `authorization_pending` until the user decides, `slow_down` when the device polls faster than `interval`, `access_denied` when the user denies, and `expired_token` after `expires_in`. After approval the device gets the same tokens as after an authorization code flow sign-in: `acr` and `amr` say how the user signed in (`urn:idenplane:acr:mfa` and `["pwd","otp"]` after a password and TOTP), `auth_time` is when they signed in, and `sid` names the new session, which keeps `acr` and `amr` across refreshes. The device code is redeemed once.
 
+If the device will send `resource` when polling, request the API scope when starting device authorization. An approved device code with an explicitly empty scope cannot be redeemed for a resource. The endpoint returns HTTP 400 `invalid_scope` and leaves the code usable for the device itself.
+
 :::note Upgrading from 0.22.0 or earlier
 The verification page no longer has username and password fields: it sends the user through the login page instead. A device code approved before the upgrade still works for a user without a second factor; for a user with one it is refused (`invalid_grant`), as before, and the user approves the device again.
 :::
@@ -481,6 +487,8 @@ The verification page no longer has username and password fields: it sends the u
 ## Refreshing Tokens
 
 Access tokens expire after the configured lifespan (default: 5 minutes). Use refresh tokens to obtain new access tokens without re-authentication.
+
+If no scopes were granted, adding a `resource` on refresh returns HTTP 400 `invalid_scope` before rotation. You can retry without that resource. If the refresh token already names a resource, start a new authorization with the required API scope.
 
 ### Refresh Token Request
 

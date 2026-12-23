@@ -106,8 +106,8 @@ describe('Service account tokens (e2e)', () => {
     expect(body).not.toHaveProperty('session_state');
     const token = claims(body.access_token as string);
     expect(token.sub).toBe(machine.serviceAccountUserId);
-    expect(token.scope).toBe('');
-    expect(body.scope).toBe(token.scope);
+    expect(token).not.toHaveProperty('scope');
+    expect(body).not.toHaveProperty('scope');
     expect(token).not.toHaveProperty('sid');
   });
 
@@ -117,10 +117,12 @@ describe('Service account tokens (e2e)', () => {
       const body = await issue(scope);
       const jwt = body.access_token as string;
       const token = claims(jwt);
-      expect(body.scope).toBe(scope ?? '');
-      expect(token.scope).toBe(body.scope);
       const details = await introspect(jwt);
-      expect(details).toMatchObject({ active: true, scope: body.scope });
+      expect(details.active).toBe(true);
+      for (const payload of [body, token, details]) {
+        if (scope) expect(payload.scope).toBe(scope);
+        else expect(payload).not.toHaveProperty('scope');
+      }
       for (const payload of [token, details]) {
         expect(payload).not.toHaveProperty('realm_access');
         expect(payload).not.toHaveProperty('resource_access');
@@ -138,7 +140,7 @@ describe('Service account tokens (e2e)', () => {
     async (scope) => {
       const body = await issue(scope, reader);
       const token = claims(body.access_token as string);
-      expect(token.scope).toBe(scope ?? '');
+      expect(token.scope).toBe(scope);
       expect(body.scope).toBe(token.scope);
       expect(token.realm_access).toEqual({ roles: ['reader'] });
       expect(token).not.toHaveProperty('resource_access');

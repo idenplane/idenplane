@@ -313,6 +313,8 @@ GET /admin/realms/:realmName/clients/:clientId/service-account-user
 
 Returns the service account user of a client. A confidential client gets one when it is created with `client_credentials` in `grantTypes`; otherwise this returns `404`. Assign roles to this user to grant them to the client.
 
+For a [client credentials request](../guides/authentication.mdx#client-credentials-grant) with `resource`, assign a default API scope to the client or have the caller request an assigned optional scope. Service account roles alone do not satisfy the requirement for a granted scope. If none remains, the token endpoint returns HTTP 400 `invalid_scope`.
+
 ### Request Example
 
 ```bash

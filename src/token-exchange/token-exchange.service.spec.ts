@@ -50,6 +50,7 @@ describe('TokenExchangeService', () => {
   let metrics: { authTokenIssuedTotal: { inc: jest.Mock } };
   let service: TokenExchangeService;
   const consent = jest.fn();
+  const resourceServers = jest.fn();
 
   beforeAll(async () => {
     key = await jwk.generateRsaKeyPair();
@@ -103,7 +104,10 @@ describe('TokenExchangeService', () => {
     };
     service = new TokenExchangeService(
       lookups as never,
-      { userConsent: { findFirst: consent } } as never,
+      {
+        userConsent: { findFirst: consent },
+        client: { findMany: resourceServers },
+      } as never,
       jwk,
       scopes as never,
       blacklist as never,
@@ -204,9 +208,14 @@ describe('TokenExchangeService', () => {
     });
   });
 
-  it.each(['', 'leave.read'])(
+  it.each([undefined, '', 'leave.read'])(
     'exchanges a service account token without adding openid (scope: %s)',
     async (scope) => {
+      lookups.userGrants.mockResolvedValue({
+        attributeClaims: { scope: 'orders:write' },
+        realmRoles: [],
+        resourceAccess: {},
+      });
       const subject = await accessToken({
         scope,
         sid: undefined,
@@ -217,13 +226,65 @@ describe('TokenExchangeService', () => {
       });
 
       const result = await exchange({ subject_token: subject });
-      expect(result.scope).toBe(scope);
-      expect(decodeJwt(result.access_token).scope).toBe(scope);
+      for (const value of [result, decodeJwt(result.access_token)]) {
+        if (scope) expect(value.scope).toBe(scope);
+        else expect(value).not.toHaveProperty('scope');
+      }
       await expect(
         exchange({ subject_token: subject, scope: 'openid' }),
       ).rejects.toMatchObject({ code: 'invalid_scope' });
     },
   );
+
+  it.each([undefined, '', '  ', '\t'])(
+    'refuses an unscoped subject for a resource server (scope: %s)',
+    async (scope) => {
+      lookups.client.mockResolvedValueOnce({
+        ...ordersApi,
+        resourceIdentifier: 'https://orders.example.com',
+      });
+      const subject = await accessToken({ scope });
+      const err = await refused(exchange({ subject_token: subject }));
+
+      expect(err).toMatchObject({ code: 'invalid_scope', httpStatus: 400 });
+      expect(lookups.tokenSigningKey).not.toHaveBeenCalled();
+      expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: LoginEventType.TOKEN_EXCHANGE_ERROR,
+          error: 'invalid_scope',
+        }),
+      );
+    },
+  );
+
+  it('allows a scoped exchange for a resource server and keeps its client ID as aud', async () => {
+    lookups.client.mockResolvedValueOnce({
+      ...ordersApi,
+      resourceIdentifier: 'https://orders.example.com',
+    });
+    const subject = await accessToken({ scope: 'orders:read' });
+    const result = await exchange({ subject_token: subject });
+    expect(decodeJwt(result.access_token)).toMatchObject({
+      aud: ordersApi.clientId,
+      scope: 'orders:read',
+    });
+  });
+
+  it('refuses an unscoped exchange when the client ID matches another resource URI', async () => {
+    const audience = 'https://orders.example.com';
+    lookups.client.mockResolvedValueOnce({ ...ordersApi, clientId: audience });
+    resourceServers.mockResolvedValueOnce([{ resourceIdentifier: audience }]);
+    const subject = await accessToken({ scope: undefined, sid: undefined });
+    const err = await refused(
+      exchange(
+        { subject_token: subject, audience },
+        { ...gateway, tokenExchangeAudiences: [audience] },
+      ),
+    );
+    expect(err.code).toBe('invalid_scope');
+    expect(lookups.tokenSigningKey).not.toHaveBeenCalled();
+  });
 
   it('carries only the roles the subject token had and the user still has', async () => {
     const res = await exchange({ subject_token: await accessToken() });

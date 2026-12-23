@@ -15,7 +15,7 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { revokeRefreshToken } from '../sessions/revoke-refresh-token.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { splitScopes } from '../scopes/scope-names.js';
+import { scopeClaim, splitScopes } from '../scopes/scope-names.js';
 import {
   ACR_AMR_MAPPER_TYPE,
   ProtocolMapperExecutor,
@@ -97,7 +97,10 @@ export class TokensService {
     @Optional() private readonly dpop?: DpopService,
   ) {}
 
-  async introspect(realm: Realm, token: string) {
+  async introspect(
+    realm: Realm,
+    token: string,
+  ): Promise<JWTPayload & { active: boolean; scope?: string }> {
     try {
       // The published key the token names (a rotation leaves the old one published).
       const signingKey = await this.lookups.verificationKey(realm.id, token);
@@ -228,7 +231,7 @@ export class TokensService {
         aud: payload.aud,
         exp: payload.exp,
         iat: payload.iat,
-        scope: payload['scope'],
+        ...scopeClaim(payload['scope']),
         azp,
         client_id: azp,
         username,
@@ -348,7 +351,7 @@ export class TokensService {
       // is the client the token was issued to.
       azp: stored.clientId ?? undefined,
       client_id: stored.clientId ?? undefined,
-      scope: stored.scope ?? undefined,
+      ...scopeClaim(stored.scope),
       exp: Math.floor(stored.expiresAt.getTime() / 1000),
       iat: Math.floor(stored.createdAt.getTime() / 1000),
       // A public client's refresh token bound to its certificate (RFC 8705
@@ -849,16 +852,13 @@ export class TokensService {
       presentedCert,
       presentation,
     );
-    const scopeString = payload['scope'] as string | undefined;
     // The token's scopes were checked when it was issued: its client's own
     // client scopes count too, so their UserInfo mappers run.
-    const scopes = splitScopes(scopeString);
-    // A session-less service account can have an explicitly empty grant.
-    // Its sub still identifies the account, but no openid mapper applies.
+    const scopes = splitScopes(payload['scope'] as string | undefined);
+    // Only a user session gets the legacy openid fallback. A service
+    // account with no scopes still has a sub, but no openid mapper applies.
     const effectiveScopes =
-      scopes.length > 0 || (scopeString === '' && !payload['sid'])
-        ? scopes
-        : ['openid'];
+      scopes.length === 0 && payload['sid'] ? ['openid'] : scopes;
     const allowedClaims =
       this.scopesService.getClaimsForScopes(effectiveScopes);
     const { attributeClaims, realmRoles, resourceAccess } = structuredClone(

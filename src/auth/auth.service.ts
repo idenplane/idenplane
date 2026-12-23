@@ -21,6 +21,7 @@ import { ScopesService } from '../scopes/scopes.service.js';
 import {
   clientCredentialsScopes,
   InvalidScopeError,
+  scopeClaim,
   splitScopes,
   isBuiltInScope,
 } from '../scopes/scope-names.js';
@@ -36,6 +37,7 @@ import {
 import {
   INVALID_TARGET,
   InvalidTargetError,
+  missingResourceScope,
   narrowResources,
   resolveResources,
 } from '../authn-core/resource-indicators.js';
@@ -197,8 +199,6 @@ function recentRotationWhere(
 
 interface IssueTokensOptions {
   refreshRetry?: RefreshRetry;
-  /** Already validated for the session-less service account grant. */
-  clientCredentialsScopes?: string[];
   binding?: CertificateBinding | null;
   /** RFC 9449: the DPoP key the tokens are bound to. */
   dpop?: DpopBinding | null;
@@ -585,6 +585,20 @@ export class AuthService {
       client,
       body,
     );
+    if (
+      await missingResourceScope(this.prisma, realm.id, scopes, {
+        clientId: client_id,
+        resources,
+      })
+    ) {
+      throw this.refuseMachineScope(
+        realm,
+        client.clientId,
+        'client_credentials',
+        ip,
+        'The client holds no scope for this request. Assign a client scope to the client or request one it holds.',
+      );
+    }
 
     // If client has a service account user, issue tokens through that user
     if (client.serviceAccountUserId) {
@@ -601,14 +615,14 @@ export class AuthService {
           user,
           client_id,
           null,
+          scopes,
           scope,
           undefined,
           new Date(),
           undefined,
           undefined,
           undefined,
-          false,
-          { binding, dpop, resources, clientCredentialsScopes: scopes },
+          { binding, dpop, resources },
         );
       }
     }
@@ -628,7 +642,7 @@ export class AuthService {
         sub: client.id,
         // No mapper runs on this path: the client, or the resources.
         aud: accessTokenAudience(client_id, resources, []),
-        scope: grantedScope,
+        ...scopeClaim(grantedScope),
         typ: 'Bearer',
         azp: client_id,
         // No mapper or plugin runs on this path; cnf is set like the rest.
@@ -656,7 +670,7 @@ export class AuthService {
       access_token: accessToken,
       token_type: tokenType(dpop),
       expires_in: realm.accessTokenLifespan,
-      scope: grantedScope,
+      ...scopeClaim(grantedScope),
     };
   }
 
@@ -703,7 +717,7 @@ export class AuthService {
         iss: this.getIssuer(realm),
         sub: client.id,
         aud: accessTokenAudience(client.clientId, decision.resources, []),
-        ...(grantedScope ? { scope: grantedScope } : {}),
+        ...scopeClaim(grantedScope),
         typ: 'Bearer',
         azp: client.clientId,
         ...cnfClaim(binding, dpop),
@@ -723,7 +737,7 @@ export class AuthService {
       access_token: accessToken,
       token_type: tokenType(dpop),
       expires_in: realm.accessTokenLifespan,
-      ...(grantedScope ? { scope: grantedScope } : {}),
+      ...scopeClaim(grantedScope),
     };
   }
 
@@ -864,6 +878,21 @@ export class AuthService {
     // RFC 8707: the resource servers the token is for become its `aud`, so
     // they can introspect it.
     const resources = await this.grantResources(realm, [], body);
+    const subject = serviceAccountSubject(apiKey.serviceAccountId);
+    if (
+      await missingResourceScope(this.prisma, realm.id, scopes, {
+        clientId: subject,
+        resources,
+      })
+    ) {
+      throw this.refuseMachineScope(
+        realm,
+        subject,
+        API_KEY_GRANT_TYPE,
+        ip,
+        'The API key holds no scope for this request. Assign scopes to the key or request one it holds.',
+      );
+    }
 
     const expiresIn = apiKey.expiresAt
       ? Math.min(
@@ -876,7 +905,6 @@ export class AuthService {
       throw new OAuthTokenError('invalid_grant', 'Invalid or expired API key');
     }
 
-    const subject = serviceAccountSubject(apiKey.serviceAccountId);
     // No OAuth client, so no client setting: the proof alone binds.
     const dpop: DpopBinding | null = ctx.dpop
       ? { jkt: ctx.dpop.jkt, refreshToken: false }
@@ -891,7 +919,7 @@ export class AuthService {
         azp: subject,
         client_id: subject,
         typ: ACCESS_TOKEN_TYP,
-        ...(grantedScope ? { scope: grantedScope } : {}),
+        ...scopeClaim(grantedScope),
         // Which key: for the resource server's audit log, and so an admin
         // can trace a token back to the key to revoke.
         api_key_id: apiKey.id,
@@ -926,7 +954,7 @@ export class AuthService {
       access_token: accessToken,
       token_type: tokenType(dpop),
       expires_in: expiresIn,
-      ...(grantedScope ? { scope: grantedScope } : {}),
+      ...scopeClaim(grantedScope),
     };
   }
 
@@ -970,7 +998,7 @@ export class AuthService {
       );
     }
 
-    const { binding, dpop } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'refresh_token',
@@ -1119,6 +1147,16 @@ export class AuthService {
       storedToken.resource ?? [],
       body,
     );
+    // A request containing only spaces must not turn an empty grant into
+    // the defaults for an omitted scope.
+    const refreshScope =
+      storedToken.scope === '' ? '' : scope || (storedToken.scope ?? undefined);
+    const scopes = await this.checkUserGrantScopes(
+      client,
+      refreshScope,
+      resources,
+      storedToken.isOffline,
+    );
 
     // Claim the rotation once. A retry can use the old token only within the
     // window measured from this write, and never updates the timestamp.
@@ -1172,14 +1210,14 @@ export class AuthService {
       user,
       client_id,
       storedToken.sessionId,
-      scope || (storedToken.scope ?? undefined),
+      scopes,
+      refreshScope,
       undefined,
       // The original sign-in time, not the refresh time (OIDC Core §12.2).
       session.authTime ?? session.createdAt,
       acr,
       amr,
       undefined,
-      storedToken.isOffline,
       // RFC 8705 §3.1: the refreshed access token is bound to the
       // certificate presented now (for a public client, the same one), and
       // RFC 9449 §5 to the key of this request's proof.
@@ -1361,6 +1399,13 @@ export class AuthService {
       );
     }
 
+    const scopes = await this.checkUserGrantScopes(
+      client,
+      authCode.scope ?? undefined,
+      resources,
+      await this.clientAllowsOfflineAccess(client.id),
+    );
+
     // Reflect the auth context actually *satisfied* during login (persisted on
     // the code at authorization time), not merely the client-*requested*
     // `acrValues`. Falls back to password-level for legacy/null codes.
@@ -1401,13 +1446,13 @@ export class AuthService {
       user,
       client_id,
       session,
+      scopes,
       authCode.scope ?? undefined,
       authCode.nonce ?? undefined,
       authCode.authTime ?? authCode.createdAt,
       acr,
       amr,
       authCode.code,
-      await this.clientAllowsOfflineAccess(client.id),
       { binding, dpop, resources },
     );
   }
@@ -1554,6 +1599,13 @@ export class AuthService {
       );
     }
 
+    const scopes = await this.checkUserGrantScopes(
+      client,
+      deviceCode.scope ?? undefined,
+      resources,
+      await this.clientAllowsOfflineAccess(client.id),
+    );
+
     // Single use: of concurrent polls, only the one that removes the code
     // gets tokens.
     const { count } = await this.prisma.deviceCode.deleteMany({
@@ -1597,13 +1649,13 @@ export class AuthService {
       user,
       client_id,
       session,
+      scopes,
       deviceCode.scope ?? undefined,
       undefined,
       authTime,
       acr,
       deviceCode.amr,
       undefined,
-      await this.clientAllowsOfflineAccess(client.id),
       { binding, dpop, resources },
     );
   }
@@ -1683,6 +1735,24 @@ export class AuthService {
     });
   }
 
+  private refuseMachineScope(
+    realm: Realm,
+    clientId: string,
+    grantType: string,
+    ip: string | undefined,
+    description: string,
+  ): OAuthTokenError {
+    void this.eventsService.recordLoginEvent({
+      realmId: realm.id,
+      type: LoginEventType.CLIENT_LOGIN_ERROR,
+      clientId,
+      ipAddress: ip,
+      error: 'invalid_scope',
+      details: { grant_type: grantType },
+    });
+    return new OAuthTokenError('invalid_scope', description);
+  }
+
   /**
    * Resolve the grant once for both kinds of client credentials. Neither
    * gets an ID token or an offline session. Keep the client's custom
@@ -1738,6 +1808,34 @@ export class AuthService {
     }
   }
 
+  /** Check the grant before rotating a refresh token or redeeming a device. */
+  private async checkUserGrantScopes(
+    client: Client,
+    scope: string | undefined,
+    resources: string[],
+    offlineAccess: boolean,
+  ): Promise<string[]> {
+    // An empty stored scope means none were granted, distinct from an
+    // omitted scope. MCP already rejects an empty grant in issueTokens.
+    const scopes =
+      scope === ''
+        ? []
+        : await this.grantedUserScopes(client, scope, offlineAccess);
+    if (
+      mcpKind(client) !== 'connector' &&
+      (await missingResourceScope(this.prisma, client.realmId, scopes, {
+        clientId: client.clientId,
+        resources,
+      }))
+    ) {
+      throw new OAuthTokenError(
+        'invalid_scope',
+        'A token for a resource requires at least one granted scope. Request an assigned scope when authorizing.',
+      );
+    }
+    return scopes;
+  }
+
   /**
    * The scopes a user token gets: the built-in OIDC scopes the request names
    * (`openid` if none; `offline_access` only where allowed), then the
@@ -1745,23 +1843,19 @@ export class AuthService {
    * built-in part is what every token had before 0.19.0.
    */
   private async grantedUserScopes(
-    realm: Realm,
-    clientId: string,
+    client: Client,
     scope: string | undefined,
     offlineAccess: boolean,
   ): Promise<string[]> {
     const builtIn = this.scopesService
       .parseAndValidate(scope)
       .filter((s) => offlineAccess || s !== 'offline_access');
-    const client = await this.lookups.client(realm.id, clientId);
-    const custom = client
-      ? (
-          await this.scopesService.resolveClientScopes(
-            { id: client.id, realmId: realm.id },
-            scope,
-          )
-        ).filter((s) => !isBuiltInScope(s))
-      : [];
+    const custom = (
+      await this.scopesService.resolveClientScopes(
+        { id: client.id, realmId: client.realmId },
+        scope,
+      )
+    ).filter((s) => !isBuiltInScope(s));
     return [...(builtIn.length > 0 ? builtIn : ['openid']), ...custom];
   }
 
@@ -1797,18 +1891,13 @@ export class AuthService {
      * what a service account gets from client_credentials (RFC 6749 §4.4.3).
      */
     session: string | NewSession | null,
+    effectiveScopes: string[],
     scope?: string,
     nonce?: string,
     authTime?: Date,
     acr?: string,
     amr?: string[],
     code?: string,
-    /**
-     * Whether `offline_access` may be granted (OIDC Core §11): only for a
-     * code-returning grant of a client with that scope assigned, or when
-     * refreshing a token that already is offline. Otherwise it is dropped.
-     */
-    offlineAccess = false,
     options: IssueTokensOptions = {},
   ): Promise<TokenResponse> {
     // The client's authorization policy (opt-in), for every grant that
@@ -1842,13 +1931,6 @@ export class AuthService {
       clientId,
     );
 
-    // An empty scope on an authorization code means none were granted.
-    // Keep it distinct from the default used when the request omitted scope.
-    let effectiveScopes =
-      options.clientCredentialsScopes ??
-      (scope === ''
-        ? []
-        : await this.grantedUserScopes(realm, clientId, scope, offlineAccess));
     const connector = client && mcpKind(client) === 'connector';
     const lifetime = connector ? mcpLifetime() : realm.accessTokenLifespan;
     if (connector) {
@@ -1959,7 +2041,7 @@ export class AuthService {
       iss: this.getIssuer(realm),
       sub: user.id,
       aud: accessTokenAudience(clientId, resources, mappers),
-      scope: validatedScope,
+      ...scopeClaim(validatedScope),
       typ: 'Bearer',
       azp: clientId,
       ...(sessionId ? { sid: sessionId } : {}),
@@ -2023,7 +2105,7 @@ export class AuthService {
         access_token: accessToken,
         token_type: tokenType(dpop),
         expires_in: lifetime,
-        scope: validatedScope,
+        ...scopeClaim(validatedScope),
       };
     }
 
@@ -2053,6 +2135,7 @@ export class AuthService {
 
     const refreshToken = {
       tokenHash: refreshTokenHash,
+      // An empty grant must stay distinct from a legacy, untracked (null) scope.
       scope: validatedScope,
       expiresAt: refreshTokenExpiresAt(realm, isOffline, sessionExpiry),
       isOffline,
@@ -2175,7 +2258,7 @@ export class AuthService {
       token_type: tokenType(dpop),
       expires_in: lifetime,
       refresh_token: rawRefreshToken,
-      scope: validatedScope,
+      ...scopeClaim(validatedScope),
       session_state: sessionId,
       ...(idToken ? { id_token: idToken } : {}),
     };
