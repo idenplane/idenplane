@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-23
+
+A security release. Upgrade if a resource server decides by the `scope` of machine tokens, in particular Oracle ORDS.
+- **A token for a resource server is no longer issued without a scope.** Since 1.6.0 a `client_credentials` request with a `resource` and no scope returned a token with an empty `scope`. Oracle ORDS 26.3.2 treats an empty or missing `scope` as unrestricted, so a client with nothing assigned could call every protected operation. API key and JWT bearer requests were affected in earlier versions too.
+- **The Oracle APEX guide** was run again on 1.6.0 from empty volumes and says what the ORDS part needs.
+- **SDKs:** no SDK changes. The Go SDK and the iOS SDK are tagged 1.6.1 with no change.
+
+### Before you upgrade
+
+- **Database:** no migrations.
+- **Machine callers that name a `resource` need a scope.** A request that ends with no granted scope now gets HTTP 400 `invalid_scope`. Give each caller the API scope it needs, as a default scope or one it asks for. Requests without `resource` are not affected.
+- **An empty `scope` is left out.** Access tokens, token responses and introspection responses omit `scope` when nothing was granted. Read a missing `scope` as no permissions.
+- **Tokens issued before the upgrade stay valid until they expire.** With the default lifetime that is five minutes.
+
 ### Changed
 
 - The token endpoint now returns HTTP 400 `invalid_scope` for an access token targeting a resource server without a granted scope, including on refresh and token exchange. Request an assigned API scope or make it a default. Unscoped tokens for ordinary clients still work. Access tokens, token responses and introspection responses omit `scope` when empty.
@@ -2312,7 +2326,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/idenplane/idenplane/releases/tag/v1.6.1
 [1.6.0]: https://github.com/idenplane/idenplane/releases/tag/v1.6.0
 [1.5.0]: https://github.com/idenplane/idenplane/releases/tag/v1.5.0
 [1.4.0]: https://github.com/idenplane/idenplane/releases/tag/v1.4.0
