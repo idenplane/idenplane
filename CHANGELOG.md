@@ -20,6 +20,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - A valid password-only SSO session now goes directly to MFA enrolment or verification when a group, realm role, organization or realm requires a second factor.
 - The authenticator code used to confirm TOTP enrolment can no longer be reused at sign-in.
 
+### Documentation
+
+- **[Oracle APEX](https://docs.idenplane.com/guides/oracle-apex).** The guide now shows how to read MFA claims and call ORDS as a signed-in user. It also covers group mappings after an upgrade, signing algorithms and key rotation.
+
 ## [1.5.0] - 2026-12-22
 
 A minor release of fixes and additions found while connecting Oracle APEX to Idenplane.
