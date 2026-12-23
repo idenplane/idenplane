@@ -2,6 +2,7 @@
  * Contracts between the custom auth-flow runtime and the rest of the login
  * stack. Pure types and helpers: no Nest providers, no I/O.
  */
+import type { VerifiedFactor } from '../mfa/mfa.service.js';
 
 /** The step types the runtime can execute (the validator refuses the rest). */
 export type FlowStepType =
@@ -118,7 +119,13 @@ export interface Receipt {
  * A thrown error is treated like `locked`: never a fallback.
  */
 export type StepOutcome =
-  | { kind: 'passed'; userId: string; amr: string[] }
+  | {
+      kind: 'passed';
+      userId: string;
+      amr: string[];
+      /** The verifier's result for the MFA event, kept out of the receipts. */
+      factor?: VerifiedFactor;
+    }
   | { kind: 'failed'; message: string }
   | { kind: 'locked'; message: string }
   | { kind: 'user_mismatch' };

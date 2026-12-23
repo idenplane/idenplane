@@ -154,7 +154,7 @@ Enforce MFA in Idenplane. The OpenID Connect `acr_values` parameter expresses a 
 
 For a managers-only requirement, set the flag on the group and leave the client's `requiredAcr` unset. A group or realm role requirement follows the user across applications in the realm.
 
-When the client requires MFA, Idenplane takes users without a second factor through hosted enrolment and returns them to the application. This includes users who already have a password-only Idenplane session.
+When the client, group or realm role requires MFA, users with a valid password-only Idenplane session go straight to [MFA enrolment or verification](./mfa.mdx#when-the-user-is-already-signed-in) unless the application requires a fresh sign-in. Completing enrolment returns them to the application. Cancelling enrolment returns `access_denied` with the original `state`. Idenplane 1.5.0 asked for the password again when a group or realm role required MFA, and its Cancel link lost the request. Upgrade to a later version for the behaviour described here.
 
 **What APEX can see.** The post-authentication procedure reads UserInfo. By default, the ID and access tokens contain the authentication level (`acr`) and methods (`amr`), but UserInfo omits them. To include them, add the opt-in `oidc-acr-amr-mapper` to a scope granted to the application and set `userinfo.token.claim` to `true`. It copies the values from the access token used for that UserInfo call. The mapper reports how the user signed in. It cannot require MFA.
 

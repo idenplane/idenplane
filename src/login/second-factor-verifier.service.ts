@@ -11,6 +11,7 @@ import {
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { MFA_EVENT_METHOD } from '../events/login-event-details.js';
 
 /** A second-factor answer as the sign-in form submits it. */
 export interface SecondFactorAnswer {
@@ -31,7 +32,7 @@ export interface SecondFactorAnswer {
 }
 
 export type SecondFactorResult =
-  | { ok: true; factor: VerifiedFactor | undefined }
+  | { ok: true; factor: VerifiedFactor }
   /** Too many recent failures: the answer was not checked at all. */
   | { ok: false; reason: 'rate_limited' }
   /**
@@ -72,6 +73,7 @@ export class SecondFactorVerifier {
     input: SecondFactorAnswer,
     binding: string,
     ip: string,
+    clientId?: string,
   ): Promise<SecondFactorResult> {
     // Check TOTP rate limit before processing
     const rateLimitCheck = await this.bruteForceService.checkTotpRateLimit(
@@ -85,19 +87,24 @@ export class SecondFactorVerifier {
       return { ok: false, reason: 'rate_limited' };
     }
 
+    const answer = SecondFactorVerifier.toInput(realm, input, binding);
     const { verified, factor } = await this.mfaService.verifySecondFactor(
       userId,
-      SecondFactorVerifier.toInput(realm, input, binding),
+      answer,
     );
 
     if (!verified) {
+      // A malformed assertion is refused via an empty code in toInput.
+      const attempted = input.webauthn === null ? 'webauthn' : answer.method;
       await this.bruteForceService.recordTotpFailure(realm, userId, ip);
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
         type: LoginEventType.MFA_VERIFY_ERROR,
         userId,
+        clientId,
         ipAddress: ip,
         error: 'Invalid MFA code',
+        details: { method: MFA_EVENT_METHOD[attempted] },
       });
       const remainingCheck = await this.bruteForceService.checkTotpRateLimit(
         realm,
@@ -115,7 +122,7 @@ export class SecondFactorVerifier {
       };
     }
 
-    return { ok: true, factor };
+    return { ok: true, factor: factor ?? answer.method };
   }
 
   /** The factor the form answered with, as MfaService checks it. */
@@ -123,7 +130,7 @@ export class SecondFactorVerifier {
     realm: Realm,
     input: SecondFactorAnswer,
     binding: string,
-  ): SecondFactorInput {
+  ): SecondFactorInput & { method: VerifiedFactor } {
     const { code, recoveryCode, smsCode, emailCode, webauthn } = input;
     // Nothing to check: an empty code is refused like a wrong one.
     if (webauthn === null) return { method: 'totp', code: '' };
@@ -160,14 +167,18 @@ export class SecondFactorVerifier {
   async recordSuccess(
     realm: Realm,
     userId: string,
+    factor: VerifiedFactor,
     ip?: string,
+    clientId?: string,
   ): Promise<void> {
     await this.bruteForceService.resetTotpFailures(realm.id, userId);
     void this.eventsService.recordLoginEvent({
       realmId: realm.id,
       type: LoginEventType.MFA_VERIFY,
       userId,
+      clientId,
       ipAddress: ip,
+      details: { method: MFA_EVENT_METHOD[factor] },
     });
   }
 }

@@ -14573,6 +14573,7 @@ paths:
         - Health
   /api/v1/admin/realms/{realmName}/events:
     get:
+      description: LOGIN records the satisfied level in details.acr and the methods in details.amr (an array, empty when unknown). MFA_VERIFY and MFA_VERIFY_ERROR record details.method (totp, recovery_code, webauthn, sms, email) and the authorization request’s clientId when present. Older events may have null details.
       operationId: EventsController_getLoginEvents
       parameters:
         - name: realmName
@@ -14657,6 +14658,7 @@ paths:
         - Events
   /api/v1/admin/realms/{realmName}/events/login/export:
     get:
+      description: Includes the same details as the login event list. CSV encodes details as JSON in one field.
       operationId: EventsController_exportLoginEvents
       parameters:
         - name: realmName
@@ -18526,8 +18528,8 @@ components:
           description: A JWT signed by an NHI identity with a key of one of its JWT credentials (for the urn:ietf:params:oauth:grant-type:jwt-bearer grant, RFC 7523)
         scope:
           type: string
-          description: Requested scopes (space-separated)
-          example: openid profile email
+          description: Requested scopes (space-separated). The client_credentials grant excludes openid.
+          example: orders:read
       required:
         - grant_type
     CreateServiceAccountDto:

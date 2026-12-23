@@ -520,7 +520,9 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
 
   describe('OAUTH (client_credentials with the client secret)', () => {
     it("authenticates the identity's OAuth client with the credential's secret", async () => {
-      const identityId = await createIdentity();
+      const identityId = await createIdentity(REALM, {
+        permissionScopes: ['openid', 'orders:read', 'orders:write'],
+      });
       const secret = await createCredential(identityId, {
         credentialType: 'OAUTH',
       });
@@ -542,8 +544,9 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
         .post(`/realms/${REALM}/protocol/openid-connect/token`)
         .set('Authorization', basic(secret.plainKey!))
         .type('form')
-        .send({ grant_type: 'client_credentials', scope: 'orders:read' })
+        .send({ grant_type: 'client_credentials', scope: 'openid orders:read' })
         .expect(200);
+      expect(res.body.scope).toBe('orders:read');
       expect(claims(res.body.access_token)).toMatchObject({
         sub: `nhi:${identityId}`,
         azp: clientId,

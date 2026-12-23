@@ -187,6 +187,8 @@ export interface MapperContext {
   lastName: string | null;
   realmRoles: string[];
   resourceAccess: Record<string, { roles: string[] }>;
+  /** Client credentials omit empty role claims, including mapped lists. */
+  omitEmptyRoles?: boolean;
   /**
    * The user's organizations for the `organization` claim, loaded only
    * when an organization mapper runs (see {@link hasOrganizationMapper}).
@@ -198,6 +200,19 @@ export interface MapperContext {
    * {@link hasGroupMembershipMapper}).
    */
   groups?: GroupClaimSource[];
+}
+
+/** Standard role claims, whether granted by the roles scope or a mapper. */
+export function nestedRoleClaims(context: MapperContext) {
+  const { realmRoles, resourceAccess, omitEmptyRoles } = context;
+  return {
+    ...(!omitEmptyRoles || realmRoles.length > 0
+      ? { realm_access: { roles: realmRoles } }
+      : {}),
+    ...(!omitEmptyRoles || Object.keys(resourceAccess).length > 0
+      ? { resource_access: resourceAccess }
+      : {}),
+  };
 }
 
 /** Whether any of `mappers` writes the `organization` claim. */
@@ -325,9 +340,12 @@ export class ProtocolMapperExecutor {
       mapper.mapperType === 'oidc-role-list-mapper' &&
       (claimName ?? 'realm_access') === 'realm_access'
     ) {
-      payload['realm_access'] = { roles: context.realmRoles };
-      payload['resource_access'] = context.resourceAccess;
-    } else if (typeof claimName === 'string' && claimName.trim()) {
+      Object.assign(payload, nestedRoleClaims(context));
+    } else if (
+      typeof claimName === 'string' &&
+      claimName.trim() &&
+      (!context.omitEmptyRoles || context.realmRoles.length > 0)
+    ) {
       // As for attribute and group mappers, dots are part of the key.
       payload[claimName] = context.realmRoles;
     }

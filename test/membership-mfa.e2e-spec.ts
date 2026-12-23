@@ -1,4 +1,5 @@
 import request from 'supertest';
+import * as OTPAuth from 'otpauth';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import {
@@ -50,20 +51,79 @@ describe('Group and effective realm-role MFA (e2e)', () => {
       200,
     );
 
-  it('requires only managers to enrol or verify on the same client and rejects an older password session', async () => {
+  it('goes directly to enrolment when an existing group starts requiring MFA', async () => {
+    const member = await createUser(ctx.prisma, realmId, 'editor');
+    const group = await asAdmin(api().post(`${admin}/groups`))
+      .send({ name: 'editors' })
+      .expect(201);
+    await addMember(member.id, group.body.id as string);
+    const browser = new Browser(ctx.app);
+    codeFrom((await signIn(browser, member.username)).headers.location);
+    const original = browser.jar.get('IDENPLANE_SESSION');
+    await asAdmin(api().put(`${admin}/groups/${group.body.id}`))
+      .send({ requireMfa: true })
+      .expect(200);
+
+    for (const url of [
+      authorizeUrl(realm, { prompt: 'login' }),
+      authorizeUrl(realm, { max_age: '0' }),
+    ]) {
+      const login = await browser.get(url);
+      expect(login.headers.location).toContain(`${base}/login?`);
+    }
+    const start = await browser.get(authorizeUrl(realm));
+    expect(start.headers.location).toContain(setup);
+    const page = await browser.get(start.headers.location as string);
+    const secret = /<code[^>]*>([A-Z2-7]+)<\/code>/.exec(page.text)?.[1];
+    expect(secret).toBeTruthy();
+    const totp = new OTPAuth.TOTP({
+      secret: OTPAuth.Secret.fromBase32(secret as string),
+    });
+    const code = totp.generate();
+    const activated = await browser.post(setup, {
+      code,
+      _csrf: csrfFrom(page.text),
+    });
+    const done = await browser.post(`${base}/mfa-enrollment/continue`, {
+      _csrf: csrfFrom(activated.text),
+    });
+    expect(
+      await idTokenClaims(ctx.app, realm, codeFrom(done.headers.location)),
+    ).toMatchObject({
+      acr: ACR.mfa,
+      amr: ['pwd', 'otp'],
+    });
+    expect(browser.jar.get('IDENPLANE_SESSION')).toBe(original);
+    const silent = await browser.get(authorizeUrl(realm, { prompt: 'none' }));
+    codeFrom(silent.headers.location);
+
+    const fresh = new Browser(ctx.app);
+    const challenge = await signIn(fresh, member.username);
+    expect(challenge.headers.location).toBe(`${base}/totp`);
+    const form = await fresh.get(`${base}/totp`);
+    const replay = await fresh.post(`${base}/totp`, {
+      code,
+      _csrf: csrfFrom(form.text),
+    });
+    expect(replay.headers.location).toContain(`${base}/totp?error=`);
+    expect(fresh.jar.has('IDENPLANE_SESSION')).toBe(false);
+  });
+
+  it('steps up an older password session when the user joins managers and leaves other users alone', async () => {
     const member = await createUser(ctx.prisma, realmId, 'manager');
-    const previous = new Browser(ctx.app);
-    codeFrom((await signIn(previous, member.username)).headers.location);
+    const browser = new Browser(ctx.app);
+    codeFrom((await signIn(browser, member.username)).headers.location);
 
     const created = await asAdmin(api().post(`${admin}/groups`))
       .send({ name: 'managers', requireMfa: true })
       .expect(201);
     expect(created.body.requireMfa).toBe(true);
     await addMember(member.id, created.body.id as string);
-    const silent = await previous.get(authorizeUrl(realm, { prompt: 'none' }));
+    const silent = await browser.get(authorizeUrl(realm, { prompt: 'none' }));
     expect(
       new URL(silent.headers.location as string).searchParams.get('error'),
-    ).toBe('login_required');
+    ).toBe('interaction_required');
+    expect(browser.jar.has('IDENPLANE_MFA_ENROLLMENT')).toBe(false);
 
     const waiting = new Browser(ctx.app);
     const paused = await signIn(waiting, member.username);
@@ -85,8 +145,7 @@ describe('Group and effective realm-role MFA (e2e)', () => {
       realm,
       member.username,
     );
-    const browser = new Browser(ctx.app);
-    const challenge = await signIn(browser, member.username);
+    const challenge = await browser.get(authorizeUrl(realm));
     expect(challenge.headers.location).toBe(`${base}/totp`);
     const form = await browser.get(`${base}/totp`);
     const answer = await browser.post(`${base}/totp`, {
@@ -127,7 +186,8 @@ describe('Group and effective realm-role MFA (e2e)', () => {
     await asAdmin(api().put(group)).send({ requireMfa: true }).expect(200);
     expect((await login()).headers.location).toContain(setup);
     await asAdmin(api().put(group)).send({ requireMfa: false }).expect(200);
-    codeFrom((await login()).headers.location);
+    const previous = new Browser(ctx.app);
+    codeFrom((await signIn(previous, user.username)).headers.location);
 
     const role = await asAdmin(api().post(`${admin}/roles`))
       .send({ name: 'approve', requireMfa: true })
@@ -142,6 +202,8 @@ describe('Group and effective realm-role MFA (e2e)', () => {
     await asAdmin(api().post(`${group}/role-mappings`))
       .send({ roleNames: ['bundle'] })
       .expect(201);
+    const stepUp = await previous.get(authorizeUrl(realm));
+    expect(stepUp.headers.location).toContain(setup);
     expect((await login()).headers.location).toContain(setup);
     await asAdmin(api().patch(`${admin}/roles/approve`))
       .send({ requireMfa: false })

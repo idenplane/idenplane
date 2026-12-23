@@ -70,6 +70,8 @@ describe('FlowRuntimeService.dispatch', () => {
   let current: AuthnTxn;
   let store: Record<string, jest.Mock>;
   let handlers: Record<string, jest.Mock>;
+  let verifier: { recordSuccess: jest.Mock };
+  let events: { recordLoginEvent: jest.Mock };
   let resolver: { resolve: jest.Mock };
   let mfa: Record<string, jest.Mock>;
   let webAuthn: Record<string, jest.Mock>;
@@ -155,7 +157,12 @@ describe('FlowRuntimeService.dispatch', () => {
         }),
       ),
       totp: jest.fn(() =>
-        Promise.resolve({ kind: 'passed', userId: alice.id, amr: ['otp'] }),
+        Promise.resolve({
+          kind: 'passed',
+          userId: alice.id,
+          amr: ['otp'],
+          factor: 'totp',
+        }),
       ),
       webauthn: jest.fn(() =>
         Promise.resolve({
@@ -180,6 +187,8 @@ describe('FlowRuntimeService.dispatch', () => {
       createMfaEnrollment: jest.fn().mockResolvedValue('enrol-token'),
     };
     webAuthn = { hasCredentials: jest.fn().mockResolvedValue(false) };
+    verifier = { recordSuccess: jest.fn() };
+    events = { recordLoginEvent: jest.fn() };
     sessionIssuer = { issue: jest.fn().mockResolvedValue('session') };
     postAuth = {
       continueAuthorization: jest
@@ -204,7 +213,7 @@ describe('FlowRuntimeService.dispatch', () => {
       store as never,
       handlers as never,
       gates as never,
-      { recordSuccess: jest.fn() } as never,
+      verifier as never,
       sessionIssuer as never,
       postAuth as never,
       {
@@ -217,9 +226,12 @@ describe('FlowRuntimeService.dispatch', () => {
       webAuthn as never,
       mfa as never,
       {} as never,
-      { recordLoginEvent: jest.fn() } as never,
+      events as never,
       theme as never,
       { formToken: () => 'csrf' } as never,
+      {} as never, // emailOtp
+      {} as never, // magicLinks
+      {} as never, // broker
     );
     req = {
       cookies: { [AUTHN_TXN_COOKIE]: 'cookie-token' },
@@ -789,6 +801,28 @@ describe('FlowRuntimeService.dispatch', () => {
       mfa.isMfaRequired.mockResolvedValue(true);
       mfa.isMfaEnabled.mockResolvedValue(true);
       await dispatch(totp);
+      expect(handlers.totp).toHaveBeenCalledWith(
+        realm,
+        alice.id,
+        totp,
+        current.id,
+        expect.any(String),
+        'app',
+      );
+      expect(verifier.recordSuccess).toHaveBeenCalledWith(
+        realm,
+        alice.id,
+        'totp',
+        expect.any(String),
+        'app',
+      );
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGIN',
+          clientId: 'app',
+          details: { acr: ACR_MFA, amr: ['pwd', 'otp'] },
+        }),
+      );
       expect(sessionIssuer.issue.mock.calls[0][2]).toEqual({
         acr: ACR_MFA,
         amr: ['pwd', 'otp'],
@@ -868,6 +902,36 @@ describe('FlowRuntimeService.dispatch', () => {
 
     const resume = (e: ReturnType<typeof enrollment>) =>
       runtime.resumeAfterEnrolment(realm, e, req as never, res as never);
+
+    it('ends the linked transaction on Cancel without issuing a session', async () => {
+      await expect(
+        runtime.cancelEnrolment(
+          realm,
+          enrollment(),
+          req as never,
+          res as never,
+        ),
+      ).resolves.toBe(true);
+      expect(store.destroy).toHaveBeenCalledWith('txn-1');
+      expect(res.clearCookie).toHaveBeenCalledWith(AUTHN_TXN_COOKIE, {
+        path: '/realms/acme',
+      });
+      expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
+
+    it('leaves a newer transaction and its cookie alone on Cancel', async () => {
+      await expect(
+        runtime.cancelEnrolment(
+          realm,
+          enrollment({ authnTxnId: 'txn-old' }),
+          req as never,
+          res as never,
+        ),
+      ).resolves.toBe(false);
+      expect(store.destroy).toHaveBeenCalledWith('txn-old');
+      expect(store.destroy).not.toHaveBeenCalledWith('txn-1');
+      expect(res.clearCookie).not.toHaveBeenCalled();
+    });
 
     it('returns an OIDC error if the new factor disappeared before Continue', async () => {
       mfa.isMfaEnabled.mockResolvedValue(false);

@@ -64,6 +64,8 @@ The `mfa_token` is a one-time pending action of its own type, `admin_mfa_challen
 
 **Brute force.** Before each answer is checked, the account lockout and the per-user second-factor limit are checked. A wrong code is counted in the master realm's brute-force counter (the TOTP failure tracker, with the realm's limits) and recorded as an `MFA_VERIFY_ERROR` login event. A correct password alone no longer clears the failure counter; only a completed sign-in does.
 
+With login events enabled in the master realm, `MFA_VERIFY` and `MFA_VERIFY_ERROR` include `details.via` set to `admin-console`. The audit method in `details.method` is `totp`, `webauthn` (passkey) or `recovery_code`. The console sign-in API still uses `passkey` and `recovery` in its list of methods. Console checks have no OAuth client ID.
+
 ## Requiring MFA for every admin
 
 ### The setting

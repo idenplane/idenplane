@@ -34,6 +34,65 @@ describe('SecondFactorVerifier', () => {
     );
   });
 
+  const factors = [
+    { input: { code: '123456' }, factor: 'totp', method: 'totp' },
+    {
+      input: { recoveryCode: 'r-1' },
+      factor: 'recovery',
+      method: 'recovery_code',
+    },
+    {
+      input: { webauthn: assertion },
+      factor: 'webauthn',
+      method: 'webauthn',
+    },
+    { input: { smsCode: '1234567' }, factor: 'sms', method: 'sms' },
+    { input: { emailCode: '123456' }, factor: 'email', method: 'email' },
+  ] as const;
+
+  it.each(factors)(
+    'records $method and the client only once the challenge is claimed',
+    async ({ input, factor, method }) => {
+      mfa.verifySecondFactor.mockResolvedValue({ verified: true, factor });
+      const result = await verifier.verify(
+        realm,
+        'user-1',
+        input,
+        'chal',
+        'ip',
+        'app',
+      );
+      if (!result.ok) throw new Error('Expected a verified factor');
+      expect(events.recordLoginEvent).not.toHaveBeenCalled();
+      await verifier.recordSuccess(realm, 'user-1', result.factor, 'ip', 'app');
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: LoginEventType.MFA_VERIFY,
+        userId: 'user-1',
+        clientId: 'app',
+        ipAddress: 'ip',
+        details: { method },
+      });
+    },
+  );
+
+  it.each(factors)(
+    'records a wrong $method answer without the submitted credential',
+    async ({ input, method }) => {
+      mfa.verifySecondFactor.mockResolvedValue({ verified: false });
+      await verifier.verify(realm, 'user-1', input, 'chal', 'ip', 'app');
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: LoginEventType.MFA_VERIFY_ERROR,
+        userId: 'user-1',
+        clientId: 'app',
+        ipAddress: 'ip',
+        error: 'Invalid MFA code',
+        details: { method },
+      });
+    },
+  );
+
   it('checks an emailed code bound to this sign-in', async () => {
     mfa.verifySecondFactor.mockResolvedValue({
       verified: true,
@@ -95,6 +154,12 @@ describe('SecondFactorVerifier', () => {
       code: '',
     });
     expect(bruteForce.recordTotpFailure).toHaveBeenCalled();
+    expect(events.recordLoginEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: LoginEventType.MFA_VERIFY_ERROR,
+        details: { method: 'webauthn' },
+      }),
+    );
   });
 
   it('does not check anything while the user is locked out', async () => {
@@ -106,6 +171,7 @@ describe('SecondFactorVerifier', () => {
       verifier.verify(realm, 'user-1', { emailCode: '123456' }, 'chal', 'ip'),
     ).resolves.toEqual({ ok: false, reason: 'rate_limited' });
     expect(mfa.verifySecondFactor).not.toHaveBeenCalled();
+    expect(events.recordLoginEvent).not.toHaveBeenCalled();
   });
 
   it('keeps the other factors as they were', async () => {

@@ -90,20 +90,20 @@ curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/t
 
 `resource` works with every token grant (authorization code, refresh token, client credentials, device code). It may be repeated: the token's `aud` is then the list.
 
-The access token for the API:
+The `reporting` service receives an access token like this. Its API should check for `orders:read`. Client credentials never grant `openid`, and the token omits empty role claims.
 
 ```json
 {
   "iss": "https://auth.example.com/realms/my-realm",
   "sub": "4f6c...",
   "aud": "https://api.example.com",
-  "azp": "web-app",
-  "scope": "openid orders:read",
+  "azp": "reporting",
+  "scope": "roles orders:read",
   "exp": 1765400000
 }
 ```
 
-`azp` is always the application the token was issued to. The ID token is unchanged: its `aud` is the application.
+`azp` identifies the application the token was issued to. Client credentials produce no ID token. In the authorization code flow, the ID token's `aud` remains the application.
 
 ## 4. Verify the token in the API
 

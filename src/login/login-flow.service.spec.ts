@@ -34,6 +34,7 @@ describe('LoginFlowService', () => {
     createMfaEnrollment: jest.Mock;
   };
   let flow: LoginFlowService;
+  let renderAuthorizationForm: jest.Mock;
   let res: { cookie: jest.Mock; redirect: jest.Mock };
   const req = { headers: { 'user-agent': 'jest' }, cookies: {} } as any;
 
@@ -58,6 +59,7 @@ describe('LoginFlowService', () => {
       createMfaChallenge: jest.fn().mockResolvedValue('challenge'),
       createMfaEnrollment: jest.fn().mockResolvedValue('enrolment'),
     };
+    renderAuthorizationForm = jest.fn();
     flow = new LoginFlowService(
       oauthService as any,
       eventsService as any,
@@ -68,11 +70,68 @@ describe('LoginFlowService', () => {
         { record: jest.fn().mockResolvedValue(undefined) } as any,
       ),
       new PostAuthService(oauthService as any, consentService as any),
-      { renderAuthorizationForm: jest.fn() } as never,
+      { renderAuthorizationForm } as never,
       loginService as never,
       {} as never,
     );
     res = { cookie: jest.fn(), redirect: jest.fn() };
+  });
+
+  describe('denyMfaAuthorization', () => {
+    const deny = (response_mode: string, state: string) =>
+      flow.denyMfaAuthorization(
+        realm,
+        {
+          realmId: realm.id,
+          userId: user.id,
+          oauthParams: { ...oauthParams, response_mode, state },
+        },
+        res as never,
+      );
+
+    it.each(['query', 'fragment'])(
+      'returns access_denied and the original state in %s mode',
+      async (mode) => {
+        const state = 'pending + & state';
+        await deny(mode, state);
+        expect(oauthService.validateAuthRequest).toHaveBeenCalledWith(realm, {
+          ...oauthParams,
+          response_mode: mode,
+          state,
+        });
+        const url = new URL(res.redirect.mock.calls[0][1]);
+        expect(url.origin + url.pathname).toBe(oauthParams.redirect_uri);
+        const params =
+          mode === 'query'
+            ? url.searchParams
+            : new URLSearchParams(url.hash.slice(1));
+        expect(params.get('error')).toBe('access_denied');
+        expect(params.get('error_description')).toBeTruthy();
+        expect(params.get('state')).toBe(state);
+        expect(params.has('code')).toBe(false);
+        expect(loginService.createLoginSession).not.toHaveBeenCalled();
+      },
+    );
+
+    it('honours form_post and an explicitly empty state', async () => {
+      await deny('form_post', '');
+      expect(renderAuthorizationForm).toHaveBeenCalledWith(res, realm, {
+        url: oauthParams.redirect_uri,
+        fields: {
+          error: 'access_denied',
+          error_description: expect.any(String),
+          state: '',
+        },
+      });
+      expect(res.redirect).not.toHaveBeenCalled();
+    });
+
+    it('keeps the browser local if the callback is no longer valid', async () => {
+      oauthService.validateAuthRequest.mockRejectedValue(new Error('removed'));
+      await deny('form_post', 'state');
+      expect(res.redirect).toHaveBeenCalledWith('/realms/test-realm/login');
+      expect(renderAuthorizationForm).not.toHaveBeenCalled();
+    });
   });
 
   describe('continueAfterPrimaryAuth', () => {
@@ -170,7 +229,24 @@ describe('LoginFlowService', () => {
       expect(loginService.createLoginSession).not.toHaveBeenCalled();
     });
 
-    it('completes a single-factor sign-in at the password level with its own methods', async () => {
+    it('records a password-only sign-in', async () => {
+      await flow.continueAfterPrimaryAuth(
+        realm,
+        user,
+        oauthParams,
+        { primaryAmr: ['pwd'] },
+        req,
+        res as any,
+      );
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGIN',
+          details: { acr: 'urn:idenplane:acr:password', amr: ['pwd'] },
+        }),
+      );
+    });
+
+    it('keeps the empty methods of a federated sign-in at the password level', async () => {
       await flow.continueAfterPrimaryAuth(
         realm,
         user,
@@ -185,6 +261,12 @@ describe('LoginFlowService', () => {
         amr: [],
         authTime: expect.any(Date),
       };
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'LOGIN',
+          details: { acr: context.acr, amr: [] },
+        }),
+      );
       expect(loginService.createLoginSession).toHaveBeenCalledWith(
         realm,
         user,
@@ -208,6 +290,43 @@ describe('LoginFlowService', () => {
         'https://app.example/cb?code=c',
       );
     });
+  });
+
+  it.each(['totp', 'recovery'] as const)(
+    'records password plus %s with the same otp AMR as the code',
+    async (factor) => {
+      await flow.completeMfa(
+        realm,
+        user,
+        {
+          userId: user.id,
+          realmId: realm.id,
+          oauthParams,
+          primaryAmr: ['pwd'],
+        },
+        factor,
+        req,
+        res as any,
+      );
+      const details = { acr: 'urn:idenplane:acr:mfa', amr: ['pwd', 'otp'] };
+      expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'LOGIN', clientId: 'app', details }),
+      );
+      expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
+        realm,
+        user,
+        oauthParams,
+        expect.objectContaining(details),
+      );
+    },
+  );
+
+  it('records a passkey-only sign-in at the WebAuthn level', async () => {
+    const details = { acr: 'urn:idenplane:acr:webauthn', amr: ['hwk'] };
+    await flow.finishLogin(realm, user, oauthParams, req, res as any, details);
+    expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'LOGIN', clientId: 'app', details }),
+    );
   });
 
   describe('a login bound to a custom flow', () => {

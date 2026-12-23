@@ -853,7 +853,12 @@ export class TokensService {
     // The token's scopes were checked when it was issued: its client's own
     // client scopes count too, so their UserInfo mappers run.
     const scopes = splitScopes(scopeString);
-    const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
+    // A session-less service account can have an explicitly empty grant.
+    // Its sub still identifies the account, but no openid mapper applies.
+    const effectiveScopes =
+      scopes.length > 0 || (scopeString === '' && !payload['sid'])
+        ? scopes
+        : ['openid'];
     const allowedClaims =
       this.scopesService.getClaimsForScopes(effectiveScopes);
     const { attributeClaims, realmRoles, resourceAccess } = structuredClone(
