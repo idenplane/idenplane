@@ -24,6 +24,7 @@ export type { SegmentedProps, SegmentedOption } from './Segmented';
 export { Switch } from './Switch';
 export type { SwitchProps } from './Switch';
 export { EmptyState } from './EmptyState';
+export { QueryState } from './QueryState';
 export type { EmptyStateProps } from './EmptyState';
 export { Sparkline } from './Sparkline';
 export type { SparklineProps } from './Sparkline';

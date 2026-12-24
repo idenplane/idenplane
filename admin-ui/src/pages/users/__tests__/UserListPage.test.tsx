@@ -14,9 +14,12 @@ function renderUserList(realm = 'test-realm') {
 }
 
 describe('UserListPage', () => {
-  it('shows loading text initially', () => {
+  it('announces loading until the first page arrives', async () => {
     renderUserList();
-    expect(screen.getByText(/loading users/i)).toBeInTheDocument();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(/loading users/i);
+    await screen.findByText('alice', {}, { timeout: 5000 });
+    expect(status).not.toBeInTheDocument();
   });
 
   it('renders user rows after data loads', async () => {
@@ -70,14 +73,26 @@ describe('UserListPage', () => {
     expect(await screen.findByText(/no users found/i)).toBeInTheDocument();
   });
 
-  it('shows an error state when the API fails', async () => {
+  it('keeps load failures distinct from empty results and retries', async () => {
     server.use(
       http.get('/admin/realms/:name/users', () =>
-        HttpResponse.json({ message: 'error' }, { status: 500 }),
-      ),
+        HttpResponse.json({ message: 'private diagnostic' }, { status: 500 }), { once: true }),
     );
     renderUserList();
-    expect(await screen.findByText(/error/i)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load users/i);
+    expect(screen.queryByText(/no users|private diagnostic/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('alice')).toBeInTheDocument();
+  });
+
+  it('keeps a 403 on the list in a single inline alert', async () => {
+    server.use(http.get('/admin/realms/:name/users', () =>
+      HttpResponse.json({ message: 'hidden details' }, { status: 403 })));
+    renderUserList();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/failed to load users/i);
+    expect(alert).toHaveTextContent(/admin role/i);
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
   });
 
   it('does not render pagination when only one page exists', async () => {
@@ -87,7 +102,7 @@ describe('UserListPage', () => {
     expect(screen.queryByRole('button', { name: /previous/i })).not.toBeInTheDocument();
   });
 
-  it('renders pagination when multiple pages exist', async () => {
+  it('keeps the previous rows busy and prevents repeated paging while the next page loads', async () => {
     const manyUsers = Array.from({ length: 25 }, (_, i) => ({
       id: `user-${i}`,
       realmId: 'realm-1',
@@ -101,13 +116,15 @@ describe('UserListPage', () => {
       updatedAt: '2024-01-01T00:00:00.000Z',
     }));
 
+    const nextPage = Promise.withResolvers<void>();
     server.use(
-      http.get('/admin/realms/:name/users', ({ request }) => {
+      http.get('/admin/realms/:name/users', async ({ request }) => {
         const url = new URL(request.url);
-        const page = Number(url.searchParams.get('page') ?? 1);
-        const limit = Number(url.searchParams.get('limit') ?? 20);
+        const first = Number(url.searchParams.get('first'));
+        const max = Number(url.searchParams.get('max'));
+        if (first) await nextPage.promise;
         return HttpResponse.json({
-          users: manyUsers.slice((page - 1) * limit, page * limit),
+          users: manyUsers.slice(first, first + max),
           total: manyUsers.length,
         });
       }),
@@ -115,8 +132,19 @@ describe('UserListPage', () => {
 
     renderUserList();
     await screen.findByText('user0');
-    expect(screen.getByRole('button', { name: /previous/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument();
+    const previous = screen.getByRole('button', { name: /previous/i });
+    const next = screen.getByRole('button', { name: /next/i });
+    try {
+      await userEvent.click(next);
+      expect(previous).toBeDisabled();
+      expect(next).toBeDisabled();
+      expect(screen.getByText('user0').closest('tbody')).toHaveAttribute('aria-busy', 'true');
+    } finally {
+      nextPage.resolve();
+    }
+    expect(await screen.findByText('user20')).toBeInTheDocument();
+    expect(screen.queryByText('user0')).not.toBeInTheDocument();
+    expect(previous).toBeEnabled();
   });
 
   it('shows total user count in description', async () => {

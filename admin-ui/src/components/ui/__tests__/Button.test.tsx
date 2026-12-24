@@ -5,6 +5,24 @@ import { Button } from '../Button';
 import { Icons } from '../icons';
 
 describe('Button', () => {
+  it('keeps the label and icons in the layout and disables clicks while loading', async () => {
+    const onClick = vi.fn();
+    const { rerender } = render(
+      <Button icon={Icons.Plus} loading loadingLabel="Creating" onClick={onClick}>Create</Button>,
+    );
+    const button = screen.getByRole('button', { name: 'Creating' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByText('Create')).toHaveClass('opacity-0');
+    expect(button.querySelector('svg')).toBeInTheDocument();
+    expect(button.querySelector('[class*="motion-safe:animate-spin"]')).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+    rerender(<Button disabled loading={false}>Create</Button>);
+    expect(button).toBeDisabled();
+    expect(button).not.toHaveAttribute('aria-busy');
+  });
+
   it('renders its children', () => {
     render(<Button>Save</Button>);
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
