@@ -59,6 +59,8 @@ interface FlowStep {
 | `totp`       | No (second factor)                                                                            | `issuer` (string), `digits` (`6` or `8`), `algorithm` (`SHA1`, `SHA256`, `SHA512`) |
 | `email_otp`  | No (second factor: a code sent to the account's email)                                        | `otpLength` (`6` or `8`), `expirySeconds` (integer, 60–600)                        |
 
+The server validates the `webauthn` and `totp` config keys above when you save the flow. It ignores those step settings at sign-in.
+
 `consent` is recognised but is not a flow step: a flow that uses it is rejected with `unsupported_type`. Consent is handled after the flow, as for every sign-in.
 
 ### Conditions
