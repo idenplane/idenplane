@@ -59,6 +59,8 @@ const CLIENT_SELECT = {
   jwksUri: true,
   nhiIdentityId: true,
   resourceIdentifier: true,
+  requireApiScope: true,
+  apiScopes: { select: { clientScope: { select: { name: true } } } },
   baseUrl: true,
   policyEnforcementMode: true,
   tokenExchangeAudiences: true,
@@ -72,8 +74,15 @@ const CLIENT_SELECT = {
  * password grant) that a client stored before 1.0 still lists is left out:
  * it grants nothing, and the next save drops it from the row.
  */
-function presented<T extends { grantTypes: string[] }>(client: T): T {
-  return { ...client, grantTypes: withoutRemovedGrantTypes(client.grantTypes) };
+function presented(
+  client: Prisma.ClientGetPayload<{ select: typeof CLIENT_SELECT }>,
+) {
+  return {
+    ...client,
+    grantTypes: withoutRemovedGrantTypes(client.grantTypes),
+    requireApiScope: client.requireApiScope ?? false,
+    apiScopes: client.apiScopes?.map((a) => a.clientScope.name).sort() ?? [],
+  };
 }
 
 /**
@@ -237,6 +246,7 @@ export class ClientsService {
       realm,
       dto.resourceIdentifier,
     );
+    const apiScopes = await this.apiScopesFor(realm, dto, resourceIdentifier);
     const tokenExchangeAudiences = await this.tokenExchangeAudiencesFor(
       realm,
       dto.tokenExchangeAudiences,
@@ -280,6 +290,8 @@ export class ClientsService {
         idTokenSignedResponseAlg: dto.idTokenSignedResponseAlg ?? null,
         accessTokenSignedResponseAlg: dto.accessTokenSignedResponseAlg ?? null,
         resourceIdentifier,
+        requireApiScope: dto.requireApiScope,
+        apiScopes: apiScopes && { create: apiScopes },
         baseUrl: dto.baseUrl || null,
         policyEnforcementMode: dto.policyEnforcementMode,
         tokenExchangeAudiences,
@@ -305,7 +317,7 @@ export class ClientsService {
     this.corsOriginService.invalidateLocalCache();
 
     return {
-      ...client,
+      ...presented(client),
       ...(rawSecret
         ? {
             clientSecret: rawSecret,
@@ -349,7 +361,7 @@ export class ClientsService {
       select: CLIENT_SELECT,
     });
     await this.assignBuiltInScopes(realm.id, client.id);
-    return client;
+    return presented(client);
   }
 
   /** An NHI-backed client's identity, or `null` (from the row, not the cache). */
@@ -424,13 +436,10 @@ export class ClientsService {
   async findByClientId(realm: Realm, clientId: string) {
     const cacheKey = `${realm.id}:${clientId}`;
     const cached =
-      await this.cache.getCachedClientConfig<typeof CLIENT_SELECT>(cacheKey);
-    if (cached)
-      return presented(
-        cached as unknown as Prisma.ClientGetPayload<{
-          select: typeof CLIENT_SELECT;
-        }>,
-      );
+      await this.cache.getCachedClientConfig<
+        Prisma.ClientGetPayload<{ select: typeof CLIENT_SELECT }>
+      >(cacheKey);
+    if (cached && !cached.resourceIdentifier) return presented(cached);
 
     let client = await this.prisma.client.findUnique({
       where: {
@@ -461,7 +470,10 @@ export class ClientsService {
       throw new NotFoundException(`Client '${clientId}' not found`);
     }
 
-    await this.cache.cacheClientConfig(cacheKey, client);
+    // Deleting a scope cascades to the API list without a client update.
+    if (!client.resourceIdentifier) {
+      await this.cache.cacheClientConfig(cacheKey, client);
+    }
 
     return presented(client);
   }
@@ -521,6 +533,14 @@ export class ClientsService {
       dto.resourceIdentifier,
       existing.id,
     );
+    const apiScopes = await this.apiScopesFor(
+      realm,
+      dto,
+      resourceIdentifier === undefined
+        ? existing.resourceIdentifier
+        : resourceIdentifier,
+      existing,
+    );
     const tokenExchangeAudiences = await this.tokenExchangeAudiencesFor(
       realm,
       dto.tokenExchangeAudiences,
@@ -550,6 +570,8 @@ export class ClientsService {
         idTokenSignedResponseAlg: dto.idTokenSignedResponseAlg,
         accessTokenSignedResponseAlg: dto.accessTokenSignedResponseAlg,
         resourceIdentifier,
+        requireApiScope: dto.requireApiScope,
+        apiScopes: apiScopes && { deleteMany: {}, create: apiScopes },
         // '' or null removes it; absent leaves it.
         baseUrl: dto.baseUrl === undefined ? undefined : dto.baseUrl || null,
         policyEnforcementMode: dto.policyEnforcementMode,
@@ -568,6 +590,7 @@ export class ClientsService {
     });
 
     await this.cache.invalidateClientCache(`${realm.id}:${resolvedClientId}`);
+    await this.cache.invalidateClientCache(`${realm.id}:${existing.id}`);
 
     // webOrigins may have changed — bust the CORS cache so new origins take effect
     // and revoked ones are no longer accepted.
@@ -737,6 +760,42 @@ export class ClientsService {
       );
     }
     return value;
+  }
+
+  /** Validate the resulting settings even when a PUT changes only the switch. */
+  private async apiScopesFor(
+    realm: Realm,
+    dto: UpdateClientDto,
+    resourceIdentifier: string | null | undefined,
+    existing?: { apiScopes: string[]; requireApiScope: boolean },
+  ) {
+    const names = dto.apiScopes ?? existing?.apiScopes ?? [];
+    if ((dto.requireApiScope ?? existing?.requireApiScope) && !names.length) {
+      throw new BadRequestException(
+        'requireApiScope needs at least one API scope in apiScopes',
+      );
+    }
+    if (names.length && !resourceIdentifier) {
+      throw new BadRequestException('apiScopes requires a resourceIdentifier');
+    }
+    if (dto.apiScopes === undefined) return undefined;
+    if (!names.length) return [];
+
+    const unique = [...new Set(names)];
+    const scopes = await this.prisma.clientScope.findMany({
+      where: { realmId: realm.id, name: { in: unique } },
+      select: { id: true, name: true },
+    });
+    const byName = new Map(scopes.map((s) => [s.name, s.id]));
+    return unique.map((name) => {
+      const clientScopeId = byName.get(name);
+      if (!clientScopeId) {
+        throw new BadRequestException(
+          `apiScopes: no client scope '${name}' in realm '${realm.name}'`,
+        );
+      }
+      return { clientScopeId };
+    });
   }
 
   /**

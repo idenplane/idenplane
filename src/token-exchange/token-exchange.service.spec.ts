@@ -50,7 +50,7 @@ describe('TokenExchangeService', () => {
   let metrics: { authTokenIssuedTotal: { inc: jest.Mock } };
   let service: TokenExchangeService;
   const consent = jest.fn();
-  const resourceServers = jest.fn();
+  const resourceServers = jest.fn().mockResolvedValue([]);
 
   beforeAll(async () => {
     key = await jwk.generateRsaKeyPair();
@@ -257,6 +257,27 @@ describe('TokenExchangeService', () => {
       );
     },
   );
+
+  it('checks the narrowed exchange scopes against the target API', async () => {
+    const resourceIdentifier = 'https://orders.example.com';
+    lookups.client.mockResolvedValueOnce({ ...ordersApi, resourceIdentifier });
+    resourceServers.mockResolvedValueOnce([
+      {
+        resourceIdentifier,
+        requireApiScope: true,
+        apiScopes: [{ clientScope: { name: 'orders:read' } }],
+      },
+    ]);
+    const subject = await accessToken({ scope: 'profile orders:read' });
+    const err = await refused(
+      exchange({ subject_token: subject, scope: 'profile' }),
+    );
+    expect(err).toMatchObject({
+      code: 'invalid_scope',
+      description: expect.stringContaining('API scope'),
+    });
+    expect(lookups.tokenSigningKey).not.toHaveBeenCalled();
+  });
 
   it('allows a scoped exchange for a resource server and keeps its client ID as aud', async () => {
     lookups.client.mockResolvedValueOnce({

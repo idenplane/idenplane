@@ -27,7 +27,10 @@ import { loadUserGrants } from '../auth/user-grants.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import type { TokenResponse } from '../auth/auth.service.js';
 import { ACR_PASSWORD } from '../authn-core/acr.js';
-import { missingResourceScope } from '../authn-core/resource-indicators.js';
+import {
+  API_SCOPE_REQUIRED,
+  missingResourceScope,
+} from '../authn-core/resource-indicators.js';
 import {
   ACCESS_TOKEN_TYPE,
   actClaim,
@@ -290,7 +293,9 @@ export class TokenExchangeService {
     if (await missingResourceScope(this.prisma, realm.id, granted, target)) {
       throw new OAuthTokenError(
         'invalid_scope',
-        'Exchange for a resource server requires a subject token with at least one granted scope.',
+        granted.length
+          ? API_SCOPE_REQUIRED
+          : 'Exchange for a resource server requires a subject token with at least one granted scope.',
       );
     }
     const allowedClaims = this.scopes.getClaimsForScopes(granted);

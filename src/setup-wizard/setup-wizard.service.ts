@@ -7,12 +7,28 @@ import {
 import { Prisma } from '@prisma/client';
 import type { WizardState } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CorsOriginService } from '../cors/cors-origin.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { EmailService } from '../email/email.service.js';
-import { seedDefaultScopesIn } from '../scopes/scope-seed.service.js';
+import { EventsService } from '../events/events.service.js';
+import { OperationType, ResourceType } from '../events/event-types.js';
+import {
+  DEFAULT_SCOPES,
+  OPTIONAL_SCOPES,
+  seedDefaultScopesIn,
+} from '../scopes/scope-seed.service.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import type {
+  SaveAdminAccountDto,
+  SaveRealmSettingsDto,
+  SaveSmtpConfigDto,
+  SaveClientDto,
+  WizardStatusDto,
+  WizardCompletionDto,
+} from './dto/wizard-state.dto.js';
 import { wizardSecrets } from './wizard-secrets.js';
+import { SECRET_PLACEHOLDER } from '../realms/secret-placeholder.js';
 import { NEW_REALM_SECURITY_DEFAULTS } from '../realms/realm-security-defaults.js';
 import { redirectUriListProblem } from '../common/redirect-uri.utils.js';
 
@@ -23,57 +39,15 @@ function setupComplete(): ConflictException {
   return new ConflictException(SETUP_COMPLETE_MESSAGE);
 }
 
-export interface WizardStatus {
-  isFirstRun: boolean;
-  wizardCompleted: boolean;
-  wizardSkipped: boolean;
-  currentStep: number;
-  totalSteps: number;
-  steps: WizardStepInfo[];
-}
-
-export interface WizardStepInfo {
-  index: number;
-  name: string;
-  description: string;
-  completed: boolean;
-  required: boolean;
-}
-
-export interface SaveAdminAccountDto {
-  username: string;
-  email: string;
-  password: string;
-}
-
-export interface SaveRealmSettingsDto {
-  name: string;
-  displayName?: string;
-}
-
-export interface SaveSmtpConfigDto {
-  host: string;
-  port: number;
-  user?: string;
-  password?: string;
-  from: string;
-  secure?: boolean;
-}
-
-export interface SaveClientDto {
-  clientId: string;
-  redirectUris: string[];
-}
-
 const WIZARD_STEPS = [
   {
     name: 'Admin Account',
-    description: 'Create your admin account',
+    description: 'Choose the admin account for the new realm',
     required: true,
   },
   {
     name: 'Realm Settings',
-    description: 'Configure your master realm',
+    description: 'Name the new realm',
     required: true,
   },
   {
@@ -83,7 +57,7 @@ const WIZARD_STEPS = [
   },
   {
     name: 'Client Application',
-    description: 'Create your first client application',
+    description: 'Configure a public client for Authorization Code with PKCE',
     required: true,
   },
   {
@@ -92,14 +66,27 @@ const WIZARD_STEPS = [
     required: false,
   },
   {
-    name: 'Test Authentication',
-    description: 'Verify your setup works',
-    required: false,
+    name: 'Review Setup',
+    description: 'Check the saved answers and finish setup',
+    required: true,
   },
 ] as const;
 
 /** The id of the one wizard state row created from now on. */
 const WIZARD_STATE_ID = 'wizard';
+
+const EMPTY_ANSWERS = {
+  adminUsername: null,
+  adminEmail: null,
+  adminPasswordHash: null,
+  realmName: null,
+  realmDisplayName: null,
+  smtpConfig: Prisma.DbNull,
+  clientId: null,
+  clientSecret: null,
+  redirectUris: [],
+  sdkGenerated: false,
+};
 
 /**
  * Completing creates a realm with a signing key, roles, a user and the
@@ -127,32 +114,33 @@ export class SetupWizardService {
     private readonly crypto: CryptoService,
     private readonly jwkService: JwkService,
     private readonly emailService: EmailService,
+    private readonly events: EventsService,
+    private readonly cors: CorsOriginService,
   ) {}
 
   /**
-   * Check if this is the first run (no realms exist and wizard not completed/skipped)
+   * Startup always seeds master, including on the first run.
    */
   async isFirstRun(): Promise<boolean> {
-    const realmCount = await this.prisma.realm.count();
-    if (realmCount > 0) {
-      return false;
-    }
+    return this.firstRunFor(await this.getWizardState());
+  }
 
-    const wizardState = await this.getWizardState();
-    return !wizardState.completed && !wizardState.skipped;
+  private async firstRunFor(state: WizardState): Promise<boolean> {
+    if (state.completed || state.skipped) return false;
+    const count = await this.prisma.realm.count({
+      where: { name: { not: 'master' } },
+    });
+    return count === 0;
   }
 
   /**
    * Get wizard status including step information
    */
-  async getWizardStatus(): Promise<WizardStatus> {
+  async getWizardStatus(): Promise<WizardStatusDto> {
     const wizardState = await this.getWizardState();
-    const realmCount = await this.prisma.realm.count();
+    const isFirstRun = await this.firstRunFor(wizardState);
 
-    const isFirstRun =
-      realmCount === 0 && !wizardState.completed && !wizardState.skipped;
-
-    const steps: WizardStepInfo[] = WIZARD_STEPS.map((step, index) => ({
+    const steps = WIZARD_STEPS.map((step, index) => ({
       index,
       name: step.name,
       description: step.description,
@@ -242,7 +230,7 @@ export class SetupWizardService {
           adminUsername: dto.username,
           adminEmail: dto.email,
           adminPasswordHash: passwordHash,
-          currentStep: Math.max(state.currentStep, 1),
+          currentStep: 1,
         },
       }),
     );
@@ -268,8 +256,9 @@ export class SetupWizardService {
         where: { id: state.id },
         data: {
           realmName: dto.name,
-          realmDisplayName: dto.displayName,
-          currentStep: Math.max(state.currentStep, 2),
+          realmDisplayName: dto.displayName ?? null,
+          sdkGenerated: false,
+          currentStep: 2,
         },
       });
     });
@@ -282,8 +271,23 @@ export class SetupWizardService {
     this.assertOpen(await this.getWizardState());
     this.validateSmtpConfig(dto);
 
-    return this.withOpenState((tx, state) =>
-      tx.wizardState.update({
+    return this.withOpenState((tx, state) => {
+      // A restored password must never be sent to a different SMTP server.
+      if (dto.password === SECRET_PLACEHOLDER) {
+        const saved = wizardSecrets.publicState(state).smtpConfig;
+        if (
+          !saved?.password ||
+          dto.host !== saved.host ||
+          dto.port !== saved.port ||
+          (dto.user ?? '') !== (saved.user ?? '') ||
+          (dto.secure ?? false) !== (saved.secure ?? false)
+        ) {
+          throw new BadRequestException(
+            'Re-enter or clear the password for this SMTP connection',
+          );
+        }
+      }
+      return tx.wizardState.update({
         where: { id: state.id },
         data: {
           smtpConfig: {
@@ -299,7 +303,22 @@ export class SetupWizardService {
             from: dto.from,
             secure: dto.secure,
           },
-          currentStep: Math.max(state.currentStep, 3),
+          currentStep: 3,
+        },
+      });
+    });
+  }
+
+  /**
+   * Skipping this optional step also discards settings saved to test mail.
+   */
+  async skipSmtp(): Promise<WizardState> {
+    return this.withOpenState((tx, state) =>
+      tx.wizardState.update({
+        where: { id: state.id },
+        data: {
+          smtpConfig: Prisma.DbNull,
+          currentStep: 3,
         },
       }),
     );
@@ -347,95 +366,56 @@ export class SetupWizardService {
   /**
    * Save client application (Step 4)
    */
-  async saveClient(
-    dto: SaveClientDto,
-  ): Promise<WizardState & { clientSecret: string }> {
+  async saveClient(dto: SaveClientDto): Promise<WizardState> {
     this.assertOpen(await this.getWizardState());
     this.validateClientConfig(dto);
 
-    // Generate client secret. Only its hash is stored, as for any client;
-    // the plaintext goes back in this response once and is never persisted.
-    const clientSecret = this.crypto.generateSecret();
-    const clientSecretHash = await this.crypto.hashSecret(clientSecret);
-
-    const updated = await this.withOpenState(async (tx, state) => {
+    return this.withOpenState(async (tx, state) => {
       if (!state.realmName) {
-        throw new BadRequestException(
-          'Realm must be created before adding a client',
-        );
+        throw new BadRequestException('Save realm settings before the client');
       }
-
-      const realm = await tx.realm.findUnique({
-        where: { name: state.realmName },
-      });
-      if (!realm) {
-        throw new BadRequestException(
-          'Realm not found. Please complete Step 2 first.',
-        );
-      }
-
-      const existingClient = await tx.client.findUnique({
-        where: {
-          realmId_clientId: { realmId: realm.id, clientId: dto.clientId },
-        },
-        select: { id: true },
-      });
-      if (existingClient) {
-        throw new BadRequestException(
-          `Client '${dto.clientId}' already exists in realm '${realm.name}'`,
-        );
-      }
-
-      await tx.client.create({
-        data: {
-          realmId: realm.id,
-          clientId: dto.clientId,
-          clientSecret: clientSecretHash,
-          clientType: 'CONFIDENTIAL',
-          name: dto.clientId,
-          enabled: true,
-          redirectUris: dto.redirectUris,
-          grantTypes: ['authorization_code'],
-        },
-      });
-
       return tx.wizardState.update({
         where: { id: state.id },
         data: {
           clientId: dto.clientId,
+          clientSecret: null,
           redirectUris: dto.redirectUris,
-          currentStep: Math.max(state.currentStep, 4),
+          sdkGenerated: false,
+          currentStep: 4,
         },
       });
     });
-    return { ...updated, clientSecret };
   }
 
   /**
    * Mark SDK step as completed (Step 5)
    */
   async markSdkGenerated(): Promise<WizardState> {
-    return this.withOpenState((tx, state) =>
-      tx.wizardState.update({
+    return this.withOpenState(async (tx, state) => {
+      this.assertCompletable(state);
+      return tx.wizardState.update({
         where: { id: state.id },
         data: {
           sdkGenerated: true,
-          currentStep: Math.max(state.currentStep, 5),
+          currentStep: 5,
         },
-      }),
-    );
+      });
+    });
   }
 
   /**
    * Complete the wizard and finalize the setup.
    *
    * One transaction under the state row's lock: it checks that setup is
-   * still open, creates the realm, its roles, the admin and the default
-   * scopes, and marks the wizard completed. Two completions at once
+   * still open, creates the realm, its roles, admin, scopes and public
+   * client, and marks the wizard completed. Two completions at once
    * serialize on the lock; the second sees `completed` and gets 409, and a
    * failure anywhere rolls everything back.
    */
-  async completeWizard(): Promise<{ success: boolean; message: string }> {
+  async completeWizard(
+    adminUserId = 'api-key',
+    ipAddress?: string,
+  ): Promise<WizardCompletionDto> {
     const before = await this.getWizardState();
     this.assertOpen(before);
     this.assertCompletable(before);
@@ -443,11 +423,11 @@ export class SetupWizardService {
     // The slow part happens before the lock is taken.
     const keyPair = await this.jwkService.generateRsaKeyPair();
 
-    let created: { realmName: string; adminUsername: string };
+    let created: { realmId: string; realmName: string; adminUsername: string };
     try {
       created = await this.withOpenState(async (tx, state) => {
         // Checked again under the lock: the answers may have changed.
-        const { realmName, adminUsername, adminPasswordHash } =
+        const { realmName, adminUsername, adminPasswordHash, clientId } =
           this.assertCompletable(state);
 
         const smtpConfig = state.smtpConfig as Record<string, unknown> | null;
@@ -517,12 +497,42 @@ export class SetupWizardService {
 
         await seedDefaultScopesIn(tx, realm.id);
 
-        await tx.wizardState.update({
-          where: { id: state.id },
-          data: { completed: true, currentStep: WIZARD_STEPS.length },
+        const scopeLinks = (scopes: { name: string }[]) => ({
+          create: scopes.map(({ name }) => ({
+            clientScope: {
+              connect: { realmId_name: { realmId: realm.id, name } },
+            },
+          })),
+        });
+        await tx.client.create({
+          data: {
+            realmId: realm.id,
+            clientId,
+            name: clientId,
+            clientType: 'PUBLIC',
+            enabled: true,
+            redirectUris: state.redirectUris,
+            webOrigins: [
+              ...new Set(state.redirectUris.map((uri) => new URL(uri).origin)),
+            ],
+            grantTypes: ['authorization_code', 'refresh_token'],
+            defaultScopes: scopeLinks(DEFAULT_SCOPES),
+            optionalScopes: scopeLinks(OPTIONAL_SCOPES),
+          },
         });
 
-        return { realmName: realm.name, adminUsername };
+        await tx.wizardState.update({
+          where: { id: state.id },
+          data: {
+            completed: true,
+            currentStep: WIZARD_STEPS.length,
+            adminPasswordHash: null,
+            clientSecret: null,
+            smtpConfig: Prisma.DbNull,
+          },
+        });
+
+        return { realmId: realm.id, realmName: realm.name, adminUsername };
       });
     } catch (err) {
       if ((err as { code?: string }).code === 'P2002') {
@@ -533,12 +543,28 @@ export class SetupWizardService {
       throw err;
     }
 
-    this.logger.log(
-      `Wizard completed. Realm '${created.realmName}' created with admin user '${created.adminUsername}'`,
-    );
+    // Let the browser use its callback origin immediately, even with CACHE_L1 off.
+    await this.cors.preloadCache();
+
+    // The admin event interceptor only covers /admin. Record the committed
+    // creation without copying any part of the draft into the audit trail.
+    await this.events
+      .recordAdminEvent({
+        realmId: created.realmId,
+        adminUserId,
+        ipAddress,
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.REALM,
+        resourcePath: '/setup-wizard/complete',
+      })
+      .catch(() => this.logger.warn('Failed to record setup completion'));
+
+    this.logger.log('Wizard completed');
 
     return {
       success: true,
+      realmName: created.realmName,
+      adminUsername: created.adminUsername,
       message: `Setup completed successfully. Realm '${created.realmName}' created with admin user '${created.adminUsername}'`,
     };
   }
@@ -576,15 +602,9 @@ export class SetupWizardService {
           data: {
             completed: true,
             currentStep: WIZARD_STEPS.length,
-            adminUsername: null,
-            adminEmail: null,
-            adminPasswordHash: null,
+            ...EMPTY_ANSWERS,
             realmName: summary.realmName ?? null,
             realmDisplayName: summary.realmDisplayName ?? null,
-            smtpConfig: Prisma.DbNull,
-            clientId: null,
-            clientSecret: null,
-            redirectUris: [],
           },
         });
         return { status: 'applied' as const, result };
@@ -600,21 +620,33 @@ export class SetupWizardService {
     realmName: string;
     adminUsername: string;
     adminPasswordHash: string;
+    clientId: string;
   } {
-    if (!state.adminUsername || !state.adminPasswordHash) {
+    if (!state.adminUsername || !state.adminEmail || !state.adminPasswordHash) {
       throw new BadRequestException(
-        'Admin account must be created before completing the wizard',
+        'Save the admin account before completing the wizard',
       );
     }
     if (!state.realmName) {
       throw new BadRequestException(
-        'Realm must be created before completing the wizard',
+        'Save realm settings before completing the wizard',
       );
     }
+    this.validateRealmSettings({ name: state.realmName });
+    if (!state.clientId) {
+      throw new BadRequestException(
+        'Save the client before completing the wizard',
+      );
+    }
+    this.validateClientConfig({
+      clientId: state.clientId,
+      redirectUris: state.redirectUris,
+    });
     return {
       realmName: state.realmName,
       adminUsername: state.adminUsername,
       adminPasswordHash: state.adminPasswordHash,
+      clientId: state.clientId,
     };
   }
 
@@ -625,7 +657,7 @@ export class SetupWizardService {
     return this.withOpenState((tx, state) =>
       tx.wizardState.update({
         where: { id: state.id },
-        data: { skipped: true },
+        data: { ...EMPTY_ANSWERS, skipped: true, currentStep: 0 },
       }),
     );
   }
@@ -642,26 +674,17 @@ export class SetupWizardService {
     return this.withOpenState((tx, state) =>
       tx.wizardState.update({
         where: { id: state.id },
-        data: {
-          currentStep: 0,
-          adminUsername: null,
-          adminEmail: null,
-          adminPasswordHash: null,
-          realmName: null,
-          realmDisplayName: null,
-          smtpConfig: Prisma.DbNull,
-          clientId: null,
-          clientSecret: null,
-          redirectUris: [],
-          sdkGenerated: false,
-        },
+        data: { ...EMPTY_ANSWERS, currentStep: 0 },
       }),
     );
   }
 
   private validateAdminAccount(dto: SaveAdminAccountDto): void {
-    if (!dto.username || dto.username.length < 3) {
+    if (!dto.username || dto.username.trim().length < 3) {
       throw new BadRequestException('Username must be at least 3 characters');
+    }
+    if (/[<>]/.test(dto.username)) {
+      throw new BadRequestException('Username must not contain angle brackets');
     }
     if (!dto.email || !dto.email.includes('@')) {
       throw new BadRequestException('Valid email address is required');
@@ -684,9 +707,9 @@ export class SetupWizardService {
     if (!dto.name || dto.name.length < 2) {
       throw new BadRequestException('Realm name must be at least 2 characters');
     }
-    if (!/^[a-z][a-z0-9-]*$/.test(dto.name)) {
+    if (!/^[a-z][a-z0-9-]*[a-z0-9]$/.test(dto.name)) {
       throw new BadRequestException(
-        'Realm name must start with a lowercase letter and contain only lowercase letters, numbers, and hyphens',
+        'Realm name must start with a lowercase letter, end with a letter or number and contain only lowercase letters, numbers and hyphens',
       );
     }
     if (dto.name === 'master' || dto.name === 'public') {
@@ -707,7 +730,7 @@ export class SetupWizardService {
   }
 
   private validateClientConfig(dto: SaveClientDto): void {
-    if (!dto.clientId || dto.clientId.length < 3) {
+    if (!dto.clientId || dto.clientId.trim().length < 3) {
       throw new BadRequestException('Client ID must be at least 3 characters');
     }
     if (!dto.redirectUris || dto.redirectUris.length === 0) {
@@ -715,15 +738,17 @@ export class SetupWizardService {
     }
     // Validate redirect URIs format
     for (const uri of dto.redirectUris) {
-      try {
-        const url = new URL(uri);
-        if (!['http:', 'https:'].includes(url.protocol)) {
-          throw new BadRequestException(
-            `Redirect URI must use http or https protocol: ${uri}`,
-          );
-        }
-      } catch {
-        throw new BadRequestException(`Invalid redirect URI format: ${uri}`);
+      const url = URL.parse(uri);
+      if (
+        !url ||
+        !/^https?:\/\/[^\s/\\]+/i.test(uri) ||
+        /[\s\\]/.test(uri) ||
+        url.username ||
+        url.password
+      ) {
+        throw new BadRequestException(
+          'Redirect URIs must be HTTP or HTTPS URLs without credentials',
+        );
       }
     }
     // A new client has no reason to start with an insecure wildcard.
@@ -732,6 +757,10 @@ export class SetupWizardService {
       dto.redirectUris,
       false,
     );
-    if (problem) throw new BadRequestException(problem);
+    if (problem) {
+      throw new BadRequestException(
+        'Redirect URIs must not contain wildcards or fragments',
+      );
+    }
   }
 }
