@@ -36,7 +36,7 @@ Only the admin API is versioned. The OAuth 2.0, OpenID Connect and SAML endpoint
 
 ## Swagger/OpenAPI
 
-Every Idenplane server publishes its own complete, always-current API reference, generated from the code it runs:
+When enabled, the server publishes an API reference generated from the code it runs.
 
 | Path | What it is |
 |---|---|
@@ -45,7 +45,7 @@ Every Idenplane server publishes its own complete, always-current API reference,
 
 Both are published outside production. In production (`NODE_ENV=production`, as the Docker image sets it) they are off unless `SWAGGER_ENABLED=true`; `SWAGGER_ENABLED=false` turns them off anywhere.
 
-For a local server, open `http://localhost:3000/api`. Authorize with your admin API key (`x-admin-api-key`) or a bearer token to try the admin endpoints.
+If Swagger UI is enabled locally, open `http://localhost:3000/api`. Authorize with your admin API key (`x-admin-api-key`) or a bearer token to try the admin endpoints.
 
 Without a running server, use [`openapi.yaml`](https://github.com/idenplane/idenplane/blob/main/docs/docs/api/openapi.yaml) in the repository: the same document, every endpoint included, generated from the code (`npm run openapi:generate`; CI fails when it is out of date). The pages in this section explain the core endpoints in more depth: realms, users, clients, the OAuth and OpenID Connect endpoints, and instance usage.
 
