@@ -13,6 +13,7 @@ import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsService } from '../events/events.service.js';
 import type { CreateScimTokenDto } from './dto/scim.dto.js';
+import { SCIM_SCOPES, effectiveScimScopes } from './scim-access.js';
 
 export interface ScimTokenResponse {
   id: string;
@@ -65,10 +66,8 @@ export class ScimTokensService {
         realmId,
         name: dto.name,
         description: dto.description,
-        scopes: dto.scopes || [
-          'urn:scim:schemas:core:1.0:Users',
-          'urn:scim:schemas:core:1.0:Groups',
-        ],
+        // Default only at issuance.
+        scopes: dto.scopes === undefined ? [...SCIM_SCOPES] : dto.scopes,
         expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
         tokenHash,
         enabled: true,
@@ -81,7 +80,7 @@ export class ScimTokensService {
       operationType: 'CREATE',
       resourceType: 'SCIM_TOKEN',
       resourcePath: `/admin/realms/${realmId}/scim-tokens`,
-      representation: { name: dto.name },
+      representation: { name: dto.name, scopes: token.scopes },
     });
 
     this.logger.log(`SCIM: Created token '${dto.name}' for realm ${realmId}`);
@@ -108,7 +107,7 @@ export class ScimTokensService {
       name: t.name,
       description: t.description,
       enabled: t.enabled,
-      scopes: t.scopes,
+      scopes: effectiveScimScopes(t.scopes),
       createdAt: t.createdAt,
       expiresAt: t.expiresAt,
       lastUsedAt: t.lastUsedAt,
@@ -137,7 +136,7 @@ export class ScimTokensService {
       name: token.name,
       description: token.description,
       enabled: token.enabled,
-      scopes: token.scopes,
+      scopes: effectiveScimScopes(token.scopes),
       createdAt: token.createdAt,
       expiresAt: token.expiresAt,
       lastUsedAt: token.lastUsedAt,

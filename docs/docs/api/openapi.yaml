@@ -16420,7 +16420,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Get all users (with filtering and pagination)
@@ -16436,7 +16440,11 @@ paths:
           schema: {}
       responses:
         '201':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write and User Autocreate.
       security:
         - bearer: []
       summary: Create a new user
@@ -16468,7 +16476,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Get a user by ID
@@ -16499,7 +16511,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Update a user (full replacement)
@@ -16530,7 +16546,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Patch a user (partial update)
@@ -16551,7 +16571,11 @@ paths:
           schema: {}
       responses:
         '204':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Delete a user (deprovision)
@@ -16568,7 +16592,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Search users using POST
@@ -16605,7 +16633,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Get all groups (with filtering and pagination)
@@ -16621,7 +16653,11 @@ paths:
           schema: {}
       responses:
         '201':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Create a new group
@@ -16653,7 +16689,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Get a group by ID
@@ -16684,7 +16724,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Update a group (full replacement)
@@ -16716,7 +16760,13 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '204':
+          description: Updated without a projection
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Patch a group (partial update)
@@ -16737,7 +16787,11 @@ paths:
           schema: {}
       responses:
         '204':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Delete a group
@@ -16754,7 +16808,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Search groups using POST
@@ -16762,6 +16820,7 @@ paths:
         - SCIM 2.0
   /scim/v2/{realmName}/Bulk:
     post:
+      description: Checks users:write or groups:write and the realm switches for each operation. A denied operation returns status "403" and a SCIM error in the BulkResponse. failOnErrors still applies.
       operationId: ScimController_bulkOperations
       parameters:
         - name: realmName
@@ -16771,7 +16830,9 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
       security:
         - bearer: []
       summary: Execute bulk operations
@@ -17003,7 +17064,7 @@ paths:
       tags:
         - SCIM Provisioning (Admin)
     post:
-      description: Copies a SCIM User attribute into a user field or a custom attribute whenever SCIM creates or updates a user (POST, PUT, PATCH, and in Bulk). A value the target refuses fails that SCIM request with 400 invalidValue.
+      description: Enabled inbound and bidirectional mappings copy a SCIM User attribute into a user field or a custom attribute on POST, PUT, PATCH and in Bulk. A value the target refuses fails that SCIM request with 400 invalidValue. Outbound mappings are stored but not used.
       operationId: ScimProvisioningController_createAttributeMapping
       parameters:
         - name: realmName
@@ -17055,6 +17116,7 @@ paths:
         - SCIM Provisioning (Admin)
   /api/v1/admin/realms/{realmName}/scim/status:
     get:
+      description: With SCIM disabled, Users, Groups and Bulk return 401. With userAutocreate off, POST /Users returns 403 and existing users can still be managed. With groupSyncEnabled off, all Group operations return 403 and User responses omit groups. Both switches also apply inside Bulk. Discovery remains public.
       operationId: ScimProvisioningController_getStatus
       parameters:
         - name: realmName
@@ -23404,8 +23466,20 @@ components:
           type: string
         scopes:
           type: array
+          minItems: 1
+          default:
+            - users:read
+            - users:write
+            - groups:read
+            - groups:write
+          description: Choose at least one scope. Omitting scopes on creation stores all four for compatibility. Read permits GET and POST .search. Write permits creation, replacement, patching and deletion, including in Bulk. Without read access to that resource, write responses contain at most the core schema, id and meta. Stored scopes are enforced on older tokens too. A token created before 1.7 without a scope choice keeps full access to users and groups.
           items:
             type: string
+            enum:
+              - users:read
+              - users:write
+              - groups:read
+              - groups:write
         expiresAt:
           type: string
           example: '2027-01-01T00:00:00.000Z'
@@ -23435,7 +23509,7 @@ components:
             - outbound
             - bidirectional
           default: inbound
-          description: inbound and bidirectional mappings apply when SCIM creates or updates a user. outbound is stored but not applied yet.
+          description: inbound maps SCIM attributes into Idenplane when SCIM creates or updates a user. bidirectional applies inbound only. outbound is stored but not used.
         enabled:
           type: boolean
           default: true

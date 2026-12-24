@@ -3,6 +3,7 @@
  */
 
 import {
+  ArrayNotEmpty,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -11,8 +12,10 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { SCIM_SCOPES, type ScimScope } from '../scim-access.js';
 import {
   MAX_SCIM_MAPPING_PATH_LENGTH,
   SCIM_MAPPING_DIRECTIONS,
@@ -30,11 +33,19 @@ export class CreateScimTokenDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ type: [String] })
-  @IsOptional()
+  @ApiPropertyOptional({
+    enum: SCIM_SCOPES,
+    isArray: true,
+    minItems: 1,
+    default: [...SCIM_SCOPES],
+    description:
+      'Choose at least one scope. Omitting scopes on creation stores all four for compatibility. Read permits GET and POST .search. Write permits creation, replacement, patching and deletion, including in Bulk. Without read access to that resource, write responses contain at most the core schema, id and meta. Stored scopes are enforced on older tokens too. A token created before 1.7 without a scope choice keeps full access to users and groups.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
-  @IsString({ each: true })
-  scopes?: string[];
+  @ArrayNotEmpty()
+  @IsIn(SCIM_SCOPES, { each: true })
+  scopes?: ScimScope[];
 
   @ApiPropertyOptional({ example: '2027-01-01T00:00:00.000Z' })
   @IsOptional()
@@ -77,7 +88,7 @@ export class CreateScimAttributeMappingDto {
     enum: SCIM_MAPPING_DIRECTIONS,
     default: 'inbound',
     description:
-      'inbound and bidirectional mappings apply when SCIM creates or updates a user. outbound is stored but not applied yet.',
+      'inbound maps SCIM attributes into Idenplane when SCIM creates or updates a user. bidirectional applies inbound only. outbound is stored but not used.',
   })
   @IsOptional()
   @IsString()

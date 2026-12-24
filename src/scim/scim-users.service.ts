@@ -35,6 +35,7 @@ import {
   type ExtensionChanges,
 } from './scim-attribute-mappings.js';
 import { ScimFilterParserService } from './filter-parser.service.js';
+import { canReadGroups } from './scim-access.js';
 import {
   ScimException,
   scimBadRequest,
@@ -270,7 +271,7 @@ export class ScimUsersService {
   ): Promise<ScimUser> {
     const user = await this.prisma.user.findFirst({
       where: { id: requireId(userId), realmId: realm.id },
-      include: WITH_GROUPS,
+      include: canReadGroups(realm) ? WITH_GROUPS : undefined,
     });
 
     if (!user) {
@@ -317,7 +318,7 @@ export class ScimUsersService {
         ? []
         : await this.prisma.user.findMany({
             where,
-            include: WITH_GROUPS,
+            include: canReadGroups(realm) ? WITH_GROUPS : undefined,
             skip: startIndex - 1,
             take: count,
             // id breaks ties, so pages never overlap or skip a user.
@@ -1108,7 +1109,7 @@ export class ScimUsersService {
     };
 
     // Add groups if available
-    if (user.userGroups && user.userGroups.length > 0) {
+    if (canReadGroups(realm) && user.userGroups?.length) {
       scimUser.groups = user.userGroups.map((ug) => ({
         value: ug.group.id,
         display: ug.group.name,

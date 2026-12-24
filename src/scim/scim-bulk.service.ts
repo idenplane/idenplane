@@ -7,6 +7,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ScimUsersService } from './scim-users.service.js';
 import { ScimGroupsService } from './scim-groups.service.js';
 import { getPatchOperations } from './patch-request.js';
+import { requireScimAccess } from './scim-access.js';
 import { ScimException, scimBadRequest, toScimError } from './scim-errors.js';
 import { scimLocation } from './scim-resource.js';
 import { SCIM_BULK_MAX_OPERATIONS } from './schemas/scim.schemas.js';
@@ -31,6 +32,37 @@ interface Resolved {
   data: unknown;
   /** bulkIds referenced but not created (yet). */
   missing: string[];
+}
+
+interface BulkTarget {
+  resourceType: 'Users' | 'Groups';
+  resourceId?: string;
+}
+
+function authorizedTarget(
+  realm: ScimRealmRef,
+  method: string,
+  path: unknown,
+): BulkTarget {
+  const match =
+    typeof path === 'string'
+      ? path.match(/^\/(Users|Groups)(?:\/([^/]+))?$/)
+      : null;
+  if (!match) {
+    throw scimBadRequest('invalidPath', `Invalid path: ${String(path)}`);
+  }
+  const resourceType = match[1] as BulkTarget['resourceType'];
+  if (resourceType === 'Groups') {
+    requireScimAccess(realm, 'groups:write');
+  } else {
+    requireScimAccess(realm, method === 'POST' ? 'createUser' : 'users:write');
+  }
+  try {
+    const resourceId = match[2] ? decodeURIComponent(match[2]) : undefined;
+    return { resourceType, resourceId };
+  } catch {
+    throw scimBadRequest('invalidPath', `Invalid path: ${String(path)}`);
+  }
 }
 
 @Injectable()
@@ -111,21 +143,28 @@ export class ScimBulkService {
       for (const operation of pending) {
         if (errors >= failOnErrors) break;
         const method = String(operation?.method ?? '').toUpperCase();
-        const resolved = resolveReferences(operation, createdIds);
-        if (resolved.missing.length > 0) {
-          const canWait = resolved.missing.every(
-            (id) => declared.has(id) && !failedIds.has(id),
-          );
-          if (canWait) waiting.push(operation);
-          else fail(operation, method, unresolved(resolved.missing));
-          continue;
-        }
         try {
+          const { path, data, missing } = resolveReferences(
+            operation,
+            createdIds,
+          );
+          // A denied operation counts towards failOnErrors immediately, even
+          // when it references a later operation.
+          const target = authorizedTarget(realm, method, path);
+          if (missing.length > 0) {
+            const canWait = missing.every(
+              (id) => declared.has(id) && !failedIds.has(id),
+            );
+            if (canWait) waiting.push(operation);
+            else fail(operation, method, unresolved(missing));
+            continue;
+          }
           const result = await this.processOperation(
             realm,
             method,
-            operation,
-            resolved,
+            operation.bulkId,
+            target,
+            data,
           );
           if (operation?.bulkId && result.id) {
             createdIds.set(operation.bulkId, result.id);
@@ -163,28 +202,10 @@ export class ScimBulkService {
   private async processOperation(
     realm: ScimRealmRef,
     method: string,
-    operation: ScimBulkOperation,
-    resolved: Resolved,
+    bulkId: string | undefined,
+    { resourceType, resourceId }: BulkTarget,
+    data: unknown,
   ): Promise<{ id?: string; response: ScimBulkResponseOperation }> {
-    const { path, data } = resolved;
-    const bulkId = operation?.bulkId;
-
-    // Path format: /Users, /Users/{id}, /Groups or /Groups/{id}
-    const match =
-      typeof path === 'string'
-        ? path.match(/^\/(Users|Groups)(?:\/([^/]+))?$/)
-        : null;
-    if (!match) {
-      throw scimBadRequest('invalidPath', `Invalid path: ${String(path)}`);
-    }
-
-    const resourceType = match[1] as 'Users' | 'Groups';
-    let resourceId: string | undefined;
-    try {
-      resourceId = match[2] ? decodeURIComponent(match[2]) : undefined;
-    } catch {
-      throw scimBadRequest('invalidPath', `Invalid path: ${String(path)}`);
-    }
     const isUsers = resourceType === 'Users';
     const base = { ...(bulkId ? { bulkId } : {}), method };
 

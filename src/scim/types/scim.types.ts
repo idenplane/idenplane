@@ -413,11 +413,14 @@ export interface NormalizedScimPatchOperation {
 }
 
 /**
- * The realm a SCIM request acts in. `name` is needed for `meta.location`.
+ * The authenticated realm and token permissions for one SCIM request.
  */
 export interface ScimRealmRef {
   id: string;
   name: string;
+  scimUserAutocreate: boolean;
+  scimGroupSyncEnabled: boolean;
+  scopes: readonly string[];
 }
 
 /**
