@@ -81,7 +81,8 @@ describe('Server pages (HTTP integration)', () => {
                 : null,
           };
         }
-        if (provider === FlowRuntimeService) return { showLoginPage: () => false };
+        if (provider === FlowRuntimeService)
+          return { showLoginPage: () => false };
         if (provider === OrganizationHomeRealmService) {
           return {
             identityProviderByHint: () => null,
