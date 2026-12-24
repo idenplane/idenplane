@@ -74,7 +74,7 @@ The authorization request can skip the page too:
 - **`login_hint`** with an address in a routed domain goes straight to the organization's provider.
 - **`kc_idp_hint=<alias>`** naming an enabled identity provider of the realm goes straight to that provider, as in Keycloak. An unknown or disabled alias is ignored and the page is shown.
 
-Routing needs an authorization request (`client_id` and `redirect_uri`), as the "Sign in with …" buttons do. A login bound to a [custom authentication flow](/guides/auth-flows) follows its flow; use a `social` step there.
+Automatic routing needs an authorization request (`client_id` and `redirect_uri`). The "Sign in with …" buttons also work when the login page opens without an application. A login bound to a [custom authentication flow](/guides/auth-flows) follows its flow. Use a `social` step there.
 
 ### Why a single page
 

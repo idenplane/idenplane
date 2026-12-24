@@ -351,7 +351,9 @@ secrets:
 
 ### Redis (Optional)
 
-Redis is optional. With more than one instance it shares the cache, the revoked-token list, the rate-limit counters and the global request throttle between them. Uploaded themes and backups still need a volume shared by the replicas. Sessions are always stored in PostgreSQL. Enable the bundled Redis:
+Redis is optional. It shares the cache, the revoked-token list, the rate-limit counters and the global request throttle across replicas. PostgreSQL stores sessions and uploaded theme assets. Deploy the same theme directories on every replica and use a shared volume for backups.
+
+To enable the bundled Redis, set the following values.
 
 ```yaml
 redis:
