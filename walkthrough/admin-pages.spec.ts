@@ -469,7 +469,7 @@ test('Risk policies / Edit', async ({ page, realm }) => {
     name: 'Travel policy', description: 'Original', conditions: { signal: 'impossible_travel' }, action: 'NO_ACTION',
   });
   await editAndClear(page, realm.ui + '/risk-policies', realm.api + '/risk-policies/' + id, {
-    reopen: editRow(page, 'Travel policy'), field: page.locator('#edit-description'), initial: 'Original', changed: 'Updated',
+    reopen: editRow(page, 'Travel policy'), field: page.locator('#policy-description'), initial: 'Original', changed: 'Updated',
   });
 });
 
@@ -955,7 +955,7 @@ test('Session risk profile', async ({ page, realm }) => {
   await page.goto(realm.ui + '/risk-sessions/' + sessionId);
   await expect(page.getByRole('heading', { name: 'Risk Profile', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: userId })).toHaveAttribute('href', realm.ui + '/users/' + userId);
-  await expect(page.getByText(sessionId, { exact: true })).toBeVisible();
+  await expect(page.getByText(sessionId, { exact: true }).last()).toBeVisible();
 });
 
 test('Continuous risk dashboard', async ({ page, realm }) => {
