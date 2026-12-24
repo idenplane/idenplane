@@ -52,7 +52,7 @@ It complements the [OWASP ASVS self-assessment](./asvs-assessment.md), which goe
 | TOTP | RFC 6238, HMAC-SHA1 (authenticator-app compatibility), 160-bit secret | `src/mfa/mfa.service.ts` |
 | Recovery codes | 120-bit random (base32), SHA-256 with an `rc2$` prefix; codes from before 0.11.0 rewrapped as Argon2id(old SHA-256) | `src/mfa/recovery-codes.ts`, `src/mfa/recovery-code-rewrap.service.ts` |
 | Webhook signatures | HMAC-SHA256 | `src/webhooks/` |
-| SAML | Assertions and responses signed with XML-DSig RSA-SHA256. AuthnRequests verified with RSA-SHA256 or RSA-SHA512 (SHA-256/512 digests); SHA-1 refused | `src/saml/saml-idp.service.ts`, `src/saml/saml-request-verifier.ts` |
+| SAML | Assertions and responses signed with XML-DSig RSA-SHA256 (default) or RSA-SHA512. AuthnRequests verified with RSA-SHA256 or RSA-SHA512 (SHA-256/512 digests). SHA-1 refused | `src/saml/saml-idp.service.ts`, `src/saml/saml-request-verifier.ts` |
 | mTLS | X.509 path validation per realm, `x5t#S256` thumbprints, TLS 1.2+ on the listener | `src/client-auth/`, `src/mtls/` |
 
 ## Trust boundaries and data flows
@@ -83,7 +83,7 @@ flowchart LR
     XIDP[External IdPs]
     LDAP[LDAP directories]
     HOOK[Webhook, audit-stream and back-channel receivers]
-    GEO[ip-api.com geo-IP]
+    GEO[Optional external geo-IP provider]
   end
   B -- login, consent, account --> PX
   RP -- token, userinfo, introspect, SAML --> PX
@@ -99,7 +99,7 @@ flowchart LR
   IDP <--> XIDP
   IDP --> LDAP
   IDP --> HOOK
-  IDP --> GEO
+  IDP -.-> GEO
   PL --- IDP
 ```
 
@@ -156,7 +156,9 @@ Each table lists the STRIDE category (S spoofing, T tampering, R repudiation, I 
 | E | Token confusion: ID, logout or admin tokens used as access tokens | userinfo, introspection and the WebSocket accept only `typ: Bearer` (`src/tokens/access-token-type.ts`); admin API requires `typ: admin` | No audience or issuer check at verification (ASVS V9.2.3) |
 | S | Client impersonation | Secrets hashed; one auth method per request; `tls_client_auth` / `self_signed_tls_client_auth` with per-realm trust anchors; `private_key_jwt` assertions with single-use `jti` and a 5-minute `exp` cap (`src/client-auth/`) | — |
 | T | SAML request tampering, XML attacks, signature wrapping | When the SP has a certificate, every AuthnRequest must be signed. HTTP-POST: one signature, on the root, referencing the root's `ID`, and every field read from the signed bytes; HTTP-Redirect: signature over the raw query bytes. No DTD, comments, processing instructions or duplicate IDs; SHA-1 refused; size limit before and during inflation (`src/saml/saml-request-verifier.ts`, `src/saml/saml-request-hardening.spec.ts`) | SPs without a certificate send unsigned requests, which anyone can forge (the response still goes only to a registered ACS URL) |
-| S | Replay of a captured AuthnRequest | `IssueInstant` at most 5 minutes old (plus 3 minutes of skew); `Destination` checked; each request `ID` accepted once per SP, by a unique row in PostgreSQL shared by every replica and worker (`saml_request_ids`, `test/saml-request-replay.e2e-spec.ts`) | `ForceAuthn` and `IsPassive` are not acted on; SAML logout is not implemented |
+| S | Replay of a captured AuthnRequest | `IssueInstant` at most 5 minutes old (plus 3 minutes of skew); `Destination` checked; each request `ID` accepted once per SP, by a unique row in PostgreSQL shared by every replica and worker (`saml_request_ids`, `test/saml-request-replay.e2e-spec.ts`) | — |
+| S | An SP relies on a fresh sign-in or a particular authentication method | `ForceAuthn` requires a fresh sign-in. `IsPassive` needs a usable session and returns `NoPassive` without one or when both flags are set (`src/saml/saml-idp.controller.ts`) | Idenplane ignores `RequestedAuthnContext` and applies the realm's sign-in policy |
+| S | A session stays open at another SAML application after logout | [Single Logout](../guides/saml-applications.mdx#single-logout) handles `LogoutRequest` and `LogoutResponse` over HTTP-Redirect and HTTP-POST | Only applications with a logout URL and front-channel logout enabled receive a logout request |
 | R | Denying a sign-in or token issuance | Login events on by default for new realms (`src/events/`) | Older realms may have events off |
 | I | Forced logout via RP-initiated logout | `post_logout_redirect_uri` checked | GET logout without `id_token_hint` needs no confirmation (ASVS V10.6.2) |
 
@@ -230,7 +232,7 @@ Each table lists the STRIDE category (S spoofing, T tampering, R repudiation, I 
 | S | SSRF through admin- or client-configured URLs | Webhooks and the SMS webhook use `safe-http-client` (DNS pinning, private ranges blocked); back-channel logout and audit streams no longer follow redirects. Back-channel logout (0.13.0) refuses link-local and cloud-metadata targets, by literal and by every resolved address (`assertNotLinkLocalTarget`; opt-in `BACKCHANNEL_LOGOUT_ALLOW_LINK_LOCAL`). It deliberately allows private and loopback addresses: an admin-registered RP on the operator's network is legitimate | Back-channel logout deliberately reaches private and loopback hosts. Version 0.13.1 pins its connection to a validated address and never follows redirects, closing the DNS-rebinding gap in 0.13.0. The explicit link-local override permits metadata access. Audit streams and broker calls do not use the SSRF guard |
 | T | Forged webhook deliveries | HMAC-SHA256 signatures; secrets encrypted at rest | — |
 | I | Event data to third parties | Admin-event redaction of sensitive fields | Receivers get PII by design |
-| I | User IPs to a geo-IP service | Off unless adaptive auth (which also turns on continuous verification of new sessions) is on | Sent over plain HTTP to ip-api.com |
+| I | User IPs to a geo-IP service | `GEOIP_PROVIDER` defaults to `none`. `maxmind` looks up addresses locally. `ip-api-pro` uses HTTPS (`src/common/geoip/`) | Both external providers receive the user's IP. Only `ip-api` sends it over plain HTTP |
 
 ### 11. Container and Kubernetes host
 
@@ -238,8 +240,8 @@ Each table lists the STRIDE category (S spoofing, T tampering, R repudiation, I 
 |---|---|---|---|
 | E | Container escape or privilege use | Non-root user, `allowPrivilegeEscalation: false`, all capabilities dropped (Helm) | Root filesystem is writable |
 | I | Secrets in environment variables | Helm `existingSecret` support; placeholders refused in production | Every secret is visible to the whole process and to anyone who can read the pod spec |
-| I | Debug and documentation endpoints | Stack traces hidden in production; `/health/ready` gives no error detail; there is no GraphQL endpoint | Swagger UI (`/api`) is public by design |
-| T | Tampered image | Multi-stage build, `npm ci --omit=dev` | No SBOM or signature published |
+| I | Debug and documentation endpoints | Stack traces hidden in production; `/health/ready` gives no error detail; there is no GraphQL endpoint | Swagger UI (`/api`) and `/api-json` are public when enabled and off by default in production |
+| T | Tampered image | Multi-stage build, `npm ci --omit=dev`. The release workflow signs the image digest and publishes a signed SPDX SBOM and provenance | [Verifying the image](./verify-releases.md) checks its origin and integrity. Signed images can still contain vulnerabilities |
 
 ## Residual risk summary
 
@@ -247,7 +249,7 @@ The highest residual risks, all tracked in the [ASVS assessment](./asvs-assessme
 
 1. Installs upgraded to 0.11.0 that have not turned on the admin MFA requirement. `/admin/upgrade/health` warns and names the admins without a second factor.
 2. Clients still on the legacy wildcard redirect URI opt-in (`allowInsecureWildcardRedirectUris`, set by the 0.11.0 upgrade on clients that had `/*` entries). `/admin/upgrade/health` lists them.
-3. Realms created before 0.10.0 with brute-force protection or events still off. `/admin/upgrade/health` lists them.
+3. Realms created before 0.10.0 may still have brute-force protection or event collection off. `/admin/upgrade/health` lists realms without brute-force protection. Check `eventsEnabled` and `adminEventsEnabled` separately in each realm's event settings.
 4. Identity providers stored before 0.12.0 with a type the broker does not use, and SAML providers stored before 0.13.0 without a SAML configuration. `/admin/upgrade/health` lists them (`identity_provider_types`); an enabled one shows a login button that cannot complete a sign-in.
-5. SSRF guard not applied to every outbound call; geo-IP over plain HTTP.
+5. The SSRF guard does not cover every outbound call. Geo-IP lookups are off by default. Only `GEOIP_PROVIDER=ip-api` sends addresses over plain HTTP.
 6. The SSO idle timeout is off by default (`ssoSessionIdleTimeout`, since 0.12.0), and offline sessions have none: an offline token lives for `offlineTokenLifespan` from sign-in.

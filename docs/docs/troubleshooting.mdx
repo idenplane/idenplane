@@ -22,11 +22,11 @@ Open `/console/` directly to reach the admin console. Since 1.7.0, `GET /` and `
 
 For a health check, use `/health/live` to check the process and `/health/ready` to check whether the server can take traffic.
 
-### “This page has expired” after submitting the sign-in form
+### “This page has expired” after submitting the sign-in form {#local-http-sign-in}
 
 Open a fresh sign-in page from the application and try again. Idenplane checks that the form token matches the cookie it sent to your browser. An old tab can have a stale token.
 
-If this happens on every attempt over HTTP, the browser may have discarded the `Secure` cookie. Safari and other WebKit browsers can do this even on localhost. Use HTTPS, or try another browser for a local trial on localhost. Keep the cookie protections in place.
+If this happens on every attempt over HTTP, the browser may have discarded the `Secure` cookie. Idenplane marks the login cookies `Secure` by design. In a test on `http://localhost`, WebKit, the engine Safari uses, rejected them; the test did not cover Safari itself. Use HTTPS with Safari. For a plain HTTP trial on `localhost`, use Chrome, Edge or Firefox, which accept these cookies there. Since 1.7.0 the sign-in page shows this hint itself. Keep the cookie protections in place.
 
 If the browser already uses HTTPS and you see the HTTP hint, check the [reverse proxy](./deployment/bare-metal.mdx#reverse-proxy-configuration). It should overwrite `X-Forwarded-Proto` with the original scheme. Set `TRUSTED_PROXIES` to the proxy's address or CIDR and `BASE_URL` to the public HTTPS origin.
 
@@ -102,7 +102,7 @@ If a CORS change seems not to apply, check that the processes can receive these 
 
 ## SAML SSO
 
-Idenplane's SAML module (`src/saml/`) implements Idenplane **as an Identity Provider (IdP)** issuing assertions to registered Service Providers — it does not consume assertions from an external IdP. (Delegating login to an external OIDC provider is the separate Identity Providers feature; LDAP is separate again, under User Federation.)
+As an identity provider (IdP), Idenplane issues assertions to registered [SAML applications](./guides/saml-applications.mdx). The checks below apply to that role. As a service provider (SP), Idenplane also accepts assertions from [external SAML identity providers](./guides/saml-identity-providers.mdx) through the broker.
 
 ### What the IdP checks on an AuthnRequest
 
@@ -121,7 +121,9 @@ Idenplane accepts AuthnRequests over the HTTP-Redirect binding (`GET`, raw DEFLA
 
 A refused request gets `400` with a short reason; the server log (`warn`, `SamlIdpService`) says exactly which check failed.
 
-`ForceAuthn`, `IsPassive`, `ProtocolBinding` and `RequestedAuthnContext` are read from the signed request but not acted on: the response always goes back with the HTTP-POST binding, and an existing SSO session answers without a new sign-in. Idenplane does not handle SAML `LogoutRequest`s.
+`ForceAuthn="true"` requires a fresh sign-in. `IsPassive="true"` reuses a valid session without prompting. If there is no usable session or both flags are true, a passive request gets `NoPassive`.
+
+Idenplane always sends the sign-in response by HTTP-POST, regardless of `ProtocolBinding`. It ignores `RequestedAuthnContext` and applies the realm's sign-in policy. For `LogoutRequest` and `LogoutResponse` over HTTP-Redirect or HTTP-POST, see [Single Logout](./guides/saml-applications.mdx#single-logout).
 
 ### `Unknown or disabled SAML service provider`
 

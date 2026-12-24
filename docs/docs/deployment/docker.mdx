@@ -147,7 +147,10 @@ docker compose logs -f app
 | http://localhost:3000/health/live | Liveness check |
 | http://localhost:3000/health/ready | Readiness check |
 | http://localhost:3000/console/ | Admin Console |
-| http://localhost:3000/api | Swagger API Docs |
+
+The quick start runs in production mode, so Swagger UI is off by default. See the [API reference](../api/index.mdx).
+
+For Safari, use HTTPS even on localhost. A [local HTTP trial](../troubleshooting.mdx#local-http-sign-in) with WebKit, the engine Safari uses, ended with “This page has expired”.
 
 ---
 
