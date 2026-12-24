@@ -38,6 +38,22 @@ describe('validateV2Import', () => {
     expect(validateV2Import(base()).problems).toEqual([]);
   });
 
+  it('requires an imported scope and a resource identifier for API enforcement', () => {
+    const payload = base();
+    const api = payload['clients'][0];
+    api.requireApiScope = true;
+    expect(paths(payload)).toEqual(['clients[0].apiScopes']);
+    api.apiScopes = ['openid'];
+    expect(paths(payload)).toEqual(['clients[0].resourceIdentifier']);
+    api.resourceIdentifier = 'https://api.example.com';
+    expect(paths(payload)).toEqual([]);
+    api.apiScopes = ['missing'];
+    expect(paths(payload)).toEqual(['clients[0].apiScopes[0]']);
+    payload['clientScopes'].push({ name: '<script>', protocolMappers: [] });
+    api.apiScopes = ['<script>'];
+    expect(paths(payload)).toEqual(['clients[0].apiScopes[0]']);
+  });
+
   it('checks composite roles: known roles, no cycles', () => {
     const ok = base();
     ok['roles'] = [

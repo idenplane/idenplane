@@ -32,9 +32,11 @@ describe('OAuthService', () => {
     description: null,
     enabled: true,
     redirectUris: ['https://example.com/callback'],
-    webOrigins: [],
+    webOrigins: [] as string[],
     grantTypes: ['authorization_code'],
     requireConsent: false,
+    resourceIdentifier: null,
+    requireApiScope: false,
     backchannelLogoutUri: null,
     backchannelLogoutSessionRequired: true,
     serviceAccountUserId: null,
@@ -69,6 +71,8 @@ describe('OAuthService', () => {
       s ? s.split(' ').filter(Boolean) : [],
     ),
     getClientEffectiveScopes: jest.fn(async () => ['openid']),
+    getScopeMappers: jest.fn(async () => [] as unknown[]),
+    clientScopeNames: jest.fn(async () => ({ defaults: [], optional: [] })),
     toString: jest.fn((scopes: string[]) => scopes.join(' ')),
     resolveClientScopes: jest.fn(async () => [] as string[]),
   };
@@ -518,6 +522,108 @@ describe('OAuthService', () => {
       prisma.client.findMany.mockResolvedValue([{ resourceIdentifier: API }]);
     });
 
+    it('checks granted scopes before login and before issuing a code', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      const params = { ...validParams, scope: 'profile', resource: API };
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'profile',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, params),
+      ).resolves.toMatchObject({
+        error: 'invalid_scope',
+        description: expect.stringContaining('API scope'),
+      });
+      await expect(
+        service.authorizeWithUser(mockRealm, mockUser, params),
+      ).rejects.toMatchObject({ oauthError: 'invalid_scope' });
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+      mockScopesService.resolveClientScopes.mockResolvedValueOnce([
+        'orders:read',
+      ]);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'orders:read',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, params),
+      ).resolves.toEqual({ resources: [API], scope: 'orders:read' });
+    });
+
+    it('checks the actual built-in assignments, including defaults, for a mapped API', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'profile' } }],
+        },
+      ]);
+      const mapper = {
+        mapperType: 'oidc-audience-mapper',
+        config: { 'included.custom.audience': API },
+      };
+      mockScopesService.getScopeMappers
+        .mockResolvedValueOnce([mapper])
+        .mockResolvedValueOnce([mapper]);
+      mockScopesService.resolveClientScopes.mockResolvedValueOnce(['profile']);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, { scope: 'profile' }),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'openid',
+        'profile',
+      ]);
+      await service.authorizeWithUser(mockRealm, mockUser, validParams);
+      expect(prisma.authorizationCode.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ scope: 'openid profile' }),
+      });
+    });
+
+    it('does not count unassigned offline access for a legacy client', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'offline_access' } }],
+        },
+      ]);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'offline_access',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, {
+          resource: API,
+          scope: 'offline_access',
+        }),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+    });
+
+    it('still checks a URI client ID when audience mappers cannot be loaded', async () => {
+      mockScopesService.getScopeMappers.mockRejectedValueOnce(
+        new Error('unavailable'),
+      );
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      await expect(
+        service.checkTargets(
+          mockRealm,
+          { ...mockClient, clientId: API },
+          validParams,
+        ),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+    });
+
     it('stores the requested resources on the code', async () => {
       await service.authorizeWithUser(mockRealm, mockUser, {
         ...validParams,
@@ -623,7 +729,7 @@ describe('OAuthService', () => {
         validParams,
       );
 
-      const url = new URL(redirectUrl);
+      const url = new URL(redirectUrl!);
       expect(url.origin + url.pathname).toBe('https://example.com/callback');
       expect(url.searchParams.get('error')).toBe('access_denied');
       expect(url.searchParams.get('state')).toBe('abc123');
@@ -650,7 +756,7 @@ describe('OAuthService', () => {
         validParams,
       );
 
-      expect(new URL(redirectUrl).searchParams.get('code')).toHaveLength(64);
+      expect(new URL(redirectUrl!).searchParams.get('code')).toHaveLength(64);
       expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
     });
   });

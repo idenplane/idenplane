@@ -1,7 +1,10 @@
 jest.mock('../crypto/jwk.service.js', () => ({ JwkService: jest.fn() }));
+jest.mock('../events/events.service.js', () => ({ EventsService: jest.fn() }));
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import type { WizardState } from '@prisma/client';
+import { Prisma, type WizardState } from '@prisma/client';
+import { SECRET_PLACEHOLDER } from '../realms/secret-placeholder.js';
+import { SetupWizardController } from './setup-wizard.controller.js';
 import {
   SETUP_COMPLETE_MESSAGE,
   SetupWizardService,
@@ -54,7 +57,9 @@ function createPrisma(initial: WizardState) {
         id: 'realm-1',
         name: data.name,
       })),
-      count: jest.fn(async () => 1),
+      count: jest.fn(async (args?: { where: { name: { not: string } } }) =>
+        args?.where.name.not === 'master' ? 0 : 1,
+      ),
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -98,13 +103,17 @@ describe('SetupWizardService', () => {
 
   const build = (state: WizardState) => {
     const { prisma, db } = createPrisma(state);
+    const events = { recordAdminEvent: jest.fn(async () => undefined) };
+    const cors = { preloadCache: jest.fn(async () => undefined) };
     const service = new SetupWizardService(
       prisma as never,
       crypto as never,
       jwk as never,
       email as never,
+      events as never,
+      cors as never,
     );
-    return { service, prisma, db };
+    return { service, prisma, db, events, cors };
   };
 
   beforeEach(() => {
@@ -112,7 +121,9 @@ describe('SetupWizardService', () => {
       hashPassword: jest.fn(async () => 'argon-hash'),
       hashSecret: jest.fn(async () => 'secret-hash'),
       generateSecret: jest.fn(() => 'plain-secret'),
-      encryptSecret: jest.fn((v?: string) => (v ? `enc:${v}` : v)),
+      encryptSecret: jest.fn((v?: string) =>
+        v && !v.startsWith('enc:') ? `enc:${v}` : v,
+      ),
       encrypt: jest.fn((v: string) => `enc:${v}`),
       decryptSecret: jest.fn((v?: string) =>
         v?.startsWith('enc:') ? v.slice(4) : v,
@@ -132,6 +143,7 @@ describe('SetupWizardService', () => {
     ['saveAdminAccount', (s) => s.saveAdminAccount(ADMIN)],
     ['saveRealmSettings', (s) => s.saveRealmSettings(REALM)],
     ['saveSmtpConfig', (s) => s.saveSmtpConfig(SMTP)],
+    ['skipSmtp', (s) => s.skipSmtp()],
     ['testSmtp', (s) => s.testSmtp('admin@example.com')],
     ['saveClient', (s) => s.saveClient(CLIENT)],
     ['markSdkGenerated', (s) => s.markSdkGenerated()],
@@ -146,13 +158,96 @@ describe('SetupWizardService', () => {
     adminPasswordHash: 'argon-hash',
     realmName: 'acme',
     smtpConfig: { host: 'h', port: 25, password: 'enc:pw' },
-    currentStep: 2,
+    ...CLIENT,
+    currentStep: 4,
+  });
+
+  describe('first run', () => {
+    it('ignores the master realm seeded at startup in both checks', async () => {
+      const { service } = build(row());
+      expect(await service.isFirstRun()).toBe(true);
+      expect((await service.getWizardStatus()).isFirstRun).toBe(true);
+    });
+
+    it('counts any other realm', async () => {
+      const { service, prisma } = build(row());
+      prisma.realm.count.mockResolvedValue(1);
+      expect(await service.isFirstRun()).toBe(false);
+      expect((await service.getWizardStatus()).isFirstRun).toBe(false);
+    });
+  });
+
+  it('saves the whole draft before provisioning, then permanently closes every write', async () => {
+    const { service, prisma, db, events, cors } = build(row());
+    const wizard = new SetupWizardController(service);
+    await wizard.saveAdminAccount(ADMIN);
+    await wizard.saveRealmSettings(REALM);
+    await wizard.saveSmtpConfig({ ...SMTP, password: 'mail-password' });
+    const saved = await wizard.saveClient(CLIENT);
+    expect(saved).toMatchObject({ ...CLIENT, currentStep: 4 });
+    expect(saved).not.toHaveProperty('clientSecret');
+    expect(saved).not.toHaveProperty('adminPasswordHash');
+    expect(JSON.stringify(saved)).not.toContain('mail-password');
+    await wizard.markSdkGenerated();
+    expect(await wizard.getState()).toMatchObject({
+      ...CLIENT,
+      realmName: REALM.name,
+      adminUsername: ADMIN.username,
+      sdkGenerated: true,
+      currentStep: 5,
+    });
+    expect(prisma.realm.create).not.toHaveBeenCalled();
+    expect(prisma.client.create).not.toHaveBeenCalled();
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(crypto.generateSecret).not.toHaveBeenCalled();
+    expect(cors.preloadCache).not.toHaveBeenCalled();
+
+    const result = await wizard.completeWizard({
+      adminUser: { userId: 'master-user' },
+      ip: '127.0.0.1',
+    } as never);
+    expect(result).toMatchObject({
+      success: true,
+      realmName: REALM.name,
+      adminUsername: ADMIN.username,
+    });
+    expect(events.recordAdminEvent).toHaveBeenCalledWith({
+      realmId: 'realm-1',
+      adminUserId: 'master-user',
+      ipAddress: '127.0.0.1',
+      operationType: 'CREATE',
+      resourceType: 'REALM',
+      resourcePath: '/setup-wizard/complete',
+    });
+    expect(db.locked).toMatchObject({
+      completed: true,
+      adminPasswordHash: null,
+      smtpConfig: Prisma.DbNull,
+    });
+    expect(cors.preloadCache).toHaveBeenCalledTimes(1);
+    expect(prisma.userRole.create).toHaveBeenCalledWith({
+      data: { userId: 'user-1', roleId: 'role-1' },
+    });
+    expect(await service.isFirstRun()).toBe(false);
+    for (const [, call] of writes) {
+      await expect(call(service)).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect(prisma.realm.create).toHaveBeenCalledTimes(1);
+    expect(prisma.client.create).toHaveBeenCalledTimes(1);
+    expect(prisma.user.create).toHaveBeenCalledTimes(1);
+    expect(email.sendSmtpTestMessage).not.toHaveBeenCalled();
   });
 
   describe.each([
     ['completed', row({ ...ready, completed: true })],
     ['skipped', row({ ...ready, skipped: true })],
   ])('once setup is %s', (_label, closed) => {
+    it('is never first run, even with only master left', async () => {
+      const { service } = build(closed);
+      expect(await service.isFirstRun()).toBe(false);
+      expect((await service.getWizardStatus()).isFirstRun).toBe(false);
+    });
+
     it.each(writes)(
       '%s answers 409 and writes nothing',
       async (_name, call) => {
@@ -196,7 +291,90 @@ describe('SetupWizardService', () => {
     );
   });
 
-  describe('testSmtp', () => {
+  it.each(['   ', '<owner>'])(
+    'refuses an invalid username (%s)',
+    async (username) => {
+      const { service, prisma } = build(row());
+      await expect(
+        service.saveAdminAccount({ ...ADMIN, username }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(crypto.hashPassword).not.toHaveBeenCalled();
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['public', 'master', 'my-realm-'])(
+    'refuses a reserved or invalid realm name (%s)',
+    async (name) => {
+      const { service, prisma } = build(row());
+      await expect(service.saveRealmSettings({ name })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('resumes at the next step after editing an earlier answer and keeps later answers', async () => {
+    const { service } = build(
+      row({ ...ready, sdkGenerated: true, currentStep: 5 }),
+    );
+    await service.saveRealmSettings({ name: 'other' });
+    expect(await service.getWizardState()).toMatchObject({
+      ...CLIENT,
+      realmName: 'other',
+      currentStep: 2,
+      sdkGenerated: false,
+    });
+    await service.skipSmtp();
+    expect((await service.getWizardStatus()).currentStep).toBe(3);
+  });
+
+  describe('SMTP', () => {
+    it('preserves a redacted password on the same connection only', async () => {
+      const { service, db } = build(ready);
+      const controller = new SetupWizardController(service);
+      const saved = await controller.saveSmtpConfig({
+        ...SMTP,
+        password: 'mail-password',
+      });
+      expect(saved.smtpConfig?.password).toBe(SECRET_PLACEHOLDER);
+      const edit = {
+        ...SMTP,
+        password: SECRET_PLACEHOLDER,
+        from: 'new@example.com',
+      };
+      await controller.saveSmtpConfig(edit);
+      expect(db.locked.smtpConfig).toMatchObject({
+        password: 'enc:mail-password',
+      });
+      for (const change of [
+        { host: 'other.example.com' },
+        { port: 25 },
+        { secure: true },
+        { user: 'another' },
+      ]) {
+        await expect(
+          controller.saveSmtpConfig({ ...edit, ...change }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(db.locked.smtpConfig).toMatchObject({ ...SMTP, from: edit.from });
+      await service.skipSmtp();
+      await expect(controller.saveSmtpConfig(edit)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('discards saved SMTP settings and persists progress when skipping only email', async () => {
+      const { service, db } = build(row({ ...ready, currentStep: 2 }));
+      await service.skipSmtp();
+      expect(db.locked).toMatchObject({
+        currentStep: 3,
+        smtpConfig: Prisma.DbNull,
+        skipped: false,
+        realmName: REALM.name,
+      });
+    });
+
     it('sends a test email to the given address with the saved settings and the decrypted password', async () => {
       const { service } = build(
         row({
@@ -233,9 +411,9 @@ describe('SetupWizardService', () => {
     it('is a 400 and sends nothing before SMTP settings are saved', async () => {
       const { service } = build(row());
 
-      await expect(service.testSmtp('admin@example.com')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(
+        service.testSmtp('admin@example.com'),
+      ).rejects.toBeInstanceOf(BadRequestException);
       expect(email.sendSmtpTestMessage).not.toHaveBeenCalled();
     });
 
@@ -251,6 +429,54 @@ describe('SetupWizardService', () => {
   });
 
   describe('completeWizard', () => {
+    it('registers a public browser client with the new realm and exact origins', async () => {
+      const redirectUris = [
+        ...CLIENT.redirectUris,
+        'https://app.example/other',
+        'http://localhost:5173/callback',
+      ];
+      const { service, prisma } = build(row({ ...ready, redirectUris }));
+      await service.completeWizard();
+      expect(prisma.client.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: 'realm-1',
+          clientId: CLIENT.clientId,
+          clientType: 'PUBLIC',
+          redirectUris,
+          grantTypes: ['authorization_code', 'refresh_token'],
+          webOrigins: ['https://app.example', 'http://localhost:5173'],
+          defaultScopes: expect.anything(),
+        }),
+      });
+      expect(crypto.generateSecret).not.toHaveBeenCalled();
+      expect(
+        prisma.wizardState.update.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(prisma.client.create.mock.invocationCallOrder[0]);
+    });
+
+    it('requires a valid client even if the draft changes while waiting for the lock', async () => {
+      const { service, db, prisma } = build(ready);
+      db.locked = row({ ...ready, clientId: null });
+      await expect(service.completeWizard()).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      db.locked = row({ ...ready, redirectUris: ['https://app.example/*'] });
+      await expect(service.completeWizard()).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.realm.create).not.toHaveBeenCalled();
+    });
+
+    it('leaves setup open if the client insert fails', async () => {
+      const { service, db, prisma, events, cors } = build(ready);
+      prisma.client.create.mockRejectedValue(new Error('failed insert'));
+      await expect(service.completeWizard()).rejects.toThrow('failed insert');
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
+      expect(events.recordAdminEvent).not.toHaveBeenCalled();
+      expect(cors.preloadCache).not.toHaveBeenCalled();
+      expect(db.locked.completed).toBe(false);
+    });
+
     it('creates the realm and admin and marks the wizard completed in one locked transaction', async () => {
       const { service, prisma, db } = build(ready);
 
@@ -318,6 +544,22 @@ describe('SetupWizardService', () => {
   });
 
   describe('resetWizard', () => {
+    it('permanently closes and discards an abandoned draft on skip', async () => {
+      const { service, db, prisma } = build(ready);
+      await service.skipWizard();
+      expect(db.locked).toMatchObject({
+        skipped: true,
+        currentStep: 0,
+        adminPasswordHash: null,
+        smtpConfig: Prisma.DbNull,
+        clientId: null,
+      });
+      await expect(service.resetWizard()).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(prisma.realm.create).not.toHaveBeenCalled();
+    });
+
     it('clears only the wizard row of an open wizard', async () => {
       const { service, prisma, db } = build(ready);
 
@@ -340,25 +582,48 @@ describe('SetupWizardService', () => {
   });
 
   describe('saveClient', () => {
-    it('returns the plaintext secret once and stores only its hash', async () => {
-      const { service, prisma } = build(row({ ...ready }));
-      prisma.realm.findUnique.mockResolvedValue({
-        id: 'realm-1',
-        name: 'acme',
-      } as never);
-
-      const saved = await service.saveClient(CLIENT);
-
-      expect(saved.clientSecret).toBe('plain-secret');
-      expect(prisma.client.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ clientSecret: 'secret-hash' }),
-        }),
+    it('cannot skip missing answers by marking SDK integration done', async () => {
+      const { service, prisma } = build(row());
+      await expect(service.markSdkGenerated()).rejects.toBeInstanceOf(
+        BadRequestException,
       );
-      const stateWrite = prisma.wizardState.update.mock.calls[0][0] as {
-        data: Record<string, unknown>;
-      };
-      expect(stateWrite.data).not.toHaveProperty('clientSecret');
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
+    });
+
+    it('requires the realm answer and rejects existing realms at the realm step', async () => {
+      const { service, prisma } = build(row());
+      await expect(service.saveClient(CLIENT)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      prisma.realm.findUnique.mockResolvedValue({ id: 'existing' } as never);
+      await expect(service.saveRealmSettings(REALM)).rejects.toThrow(
+        'already exists',
+      );
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
+    });
+
+    it('never issues a secret or writes a client into an existing realm', async () => {
+      const { service, prisma } = build(ready);
+      prisma.realm.findUnique.mockResolvedValue({ id: 'existing' } as never);
+      const saved = await new SetupWizardController(service).saveClient(CLIENT);
+      expect(saved).not.toHaveProperty('clientSecret');
+      expect(prisma.client.create).not.toHaveBeenCalled();
+      expect(crypto.generateSecret).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'https://app.example/*',
+      'https://app.example/a#b',
+      'ftp://app.example',
+      'https://user:pass@app.example/cb',
+      'https:app.example',
+      'https://app.example/call back',
+    ])('refuses unsafe callbacks (%s)', async (uri) => {
+      const { service, prisma } = build(ready);
+      await expect(
+        service.saveClient({ ...CLIENT, redirectUris: [uri] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.wizardState.update).not.toHaveBeenCalled();
     });
   });
 

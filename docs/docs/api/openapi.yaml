@@ -7753,6 +7753,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -7783,6 +7785,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -9102,6 +9108,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -9132,6 +9140,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -10456,6 +10468,8 @@ paths:
                       resourceIdentifier:
                         type: string
                         nullable: true
+                      requireApiScope:
+                        type: boolean
                       baseUrl:
                         type: string
                         nullable: true
@@ -10486,6 +10500,10 @@ paths:
                         items:
                           type: string
                       optionalScopes:
+                        type: array
+                        items:
+                          type: string
+                      apiScopes:
                         type: array
                         items:
                           type: string
@@ -11557,6 +11575,10 @@ paths:
       responses:
         '200':
           description: Wizard status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStatusDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11575,6 +11597,10 @@ paths:
       responses:
         '200':
           description: Wizard state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11598,6 +11624,10 @@ paths:
       responses:
         '200':
           description: Admin account saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid request
         '401':
@@ -11625,6 +11655,10 @@ paths:
       responses:
         '200':
           description: Realm settings saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid request or realm already exists
         '401':
@@ -11641,6 +11675,7 @@ paths:
         - Setup Wizard
   /setup-wizard/smtp-config:
     post:
+      description: The password placeholder keeps the saved password only for the same host, port, user and TLS setting.
       operationId: SetupWizardController_saveSmtpConfig
       parameters: []
       requestBody:
@@ -11652,6 +11687,10 @@ paths:
       responses:
         '200':
           description: SMTP config saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid SMTP configuration
         '401':
@@ -11664,6 +11703,29 @@ paths:
         - bearer: []
         - admin-api-key: []
       summary: Save SMTP configuration (Step 3)
+      tags:
+        - Setup Wizard
+  /setup-wizard/smtp/skip:
+    post:
+      operationId: SetupWizardController_skipSmtp
+      parameters: []
+      responses:
+        '200':
+          description: SMTP skipped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
+        '401':
+          description: Missing or invalid admin credentials
+        '403':
+          description: The super-admin role is required
+        '409':
+          description: Setup is already complete
+      security:
+        - bearer: []
+        - admin-api-key: []
+      summary: Skip SMTP and discard saved mail settings (Step 3)
       tags:
         - Setup Wizard
   /setup-wizard/smtp/test:
@@ -11698,7 +11760,7 @@ paths:
         - Setup Wizard
   /setup-wizard/client:
     post:
-      description: The response carries the generated client secret, once. It is never stored in plaintext or returned again.
+      description: Save the client ID and redirect URIs. Completion registers a public client with PKCE and no secret.
       operationId: SetupWizardController_saveClient
       parameters: []
       requestBody:
@@ -11709,9 +11771,13 @@ paths:
               $ref: '#/components/schemas/SaveClientDto'
       responses:
         '200':
-          description: Client created and saved
+          description: Client settings saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
-          description: Invalid client configuration or realm not found
+          description: Invalid client configuration or missing realm settings
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11731,6 +11797,12 @@ paths:
       responses:
         '200':
           description: SDK step marked as completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
+        '400':
+          description: Required steps incomplete
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11750,6 +11822,10 @@ paths:
       responses:
         '200':
           description: Wizard completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardCompletionDto'
         '400':
           description: Cannot complete wizard - required steps incomplete
         '401':
@@ -11761,7 +11837,7 @@ paths:
       security:
         - bearer: []
         - admin-api-key: []
-      summary: Complete the wizard and finalize setup
+      summary: Create the realm, its admin and public client together and close setup
       tags:
         - Setup Wizard
   /setup-wizard/skip:
@@ -11771,6 +11847,10 @@ paths:
       responses:
         '200':
           description: Wizard skipped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11780,7 +11860,7 @@ paths:
       security:
         - bearer: []
         - admin-api-key: []
-      summary: Skip the wizard (for advanced users)
+      summary: Discard the draft and permanently skip setup
       tags:
         - Setup Wizard
   /setup-wizard/reset:
@@ -11791,6 +11871,10 @@ paths:
       responses:
         '200':
           description: Wizard answers cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -19612,6 +19696,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
@@ -19790,6 +19887,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
@@ -22323,6 +22433,154 @@ components:
             - PS384
             - PS512
           default: RS256
+    WizardStepDto:
+      type: object
+      properties:
+        index:
+          type: number
+          example: 0
+        name:
+          type: string
+          example: Admin Account
+        description:
+          type: string
+          example: Choose the admin account for the new realm
+        completed:
+          type: boolean
+          description: Whether step is completed
+        required:
+          type: boolean
+          description: Whether step is required
+      required:
+        - index
+        - name
+        - description
+        - completed
+        - required
+    WizardStatusDto:
+      type: object
+      properties:
+        isFirstRun:
+          type: boolean
+          description: Setup is open and there are no realms other than master
+        wizardCompleted:
+          type: boolean
+          description: Whether wizard is completed
+        wizardSkipped:
+          type: boolean
+          description: Whether wizard was skipped
+        currentStep:
+          type: number
+          example: 0
+        totalSteps:
+          type: number
+          example: 6
+        steps:
+          description: Step information
+          type: array
+          items:
+            $ref: '#/components/schemas/WizardStepDto'
+      required:
+        - isFirstRun
+        - wizardCompleted
+        - wizardSkipped
+        - currentStep
+        - totalSteps
+        - steps
+    SmtpConfigDto:
+      type: object
+      properties:
+        host:
+          type: string
+          example: smtp.example.com
+        port:
+          type: number
+          example: 587
+        user:
+          type: string
+          example: user@example.com
+        password:
+          type: string
+          description: Placeholder only when a password is saved
+        from:
+          type: string
+          example: noreply@example.com
+        secure:
+          type: boolean
+          default: false
+      required:
+        - host
+        - port
+        - from
+    WizardStateDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Wizard state ID
+        completed:
+          type: boolean
+          description: Whether wizard is completed
+        skipped:
+          type: boolean
+          description: Whether wizard was skipped
+        currentStep:
+          type: number
+          description: Current step (0-based)
+        adminUsername:
+          type: string
+          description: Admin username
+          nullable: true
+        adminEmail:
+          type: string
+          description: Admin email
+          nullable: true
+        realmName:
+          type: string
+          description: Realm name
+          nullable: true
+        realmDisplayName:
+          type: string
+          description: Realm display name
+          nullable: true
+        smtpConfig:
+          nullable: true
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/SmtpConfigDto'
+        clientId:
+          type: string
+          description: Client ID
+          nullable: true
+        redirectUris:
+          description: Redirect URIs
+          type: array
+          items:
+            type: string
+        sdkGenerated:
+          type: boolean
+          description: Whether SDK was generated
+        createdAt:
+          type: string
+          description: Creation timestamp
+        updatedAt:
+          type: string
+          description: Last update timestamp
+      required:
+        - id
+        - completed
+        - skipped
+        - currentStep
+        - adminUsername
+        - adminEmail
+        - realmName
+        - realmDisplayName
+        - smtpConfig
+        - clientId
+        - redirectUris
+        - sdkGenerated
+        - createdAt
+        - updatedAt
     SaveAdminAccountDto:
       type: object
       properties:
@@ -22397,6 +22655,22 @@ components:
       required:
         - clientId
         - redirectUris
+    WizardCompletionDto:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        realmName:
+          type: string
+        adminUsername:
+          type: string
+      required:
+        - success
+        - message
+        - realmName
+        - adminUsername
     CreateUserDto:
       type: object
       properties:

@@ -256,6 +256,8 @@ curl -fsS -X POST "$ADMIN/clients/approvals-bot/optional-client-scopes" \
   -d "{\"clientScopeId\":\"$APPROVE_ID\"}"
 ```
 
+On Idenplane 1.7 or later, you can also require a permission for this API before Idenplane issues a token. On `leave-api`, select `leave.read` and `leave.approve` under **API scopes** and turn on **Require an API scope**. A token with only `profile` will then be refused. Keep the ORDS privilege on each handler so a reader cannot approve requests.
+
 ### Create the ORDS JWT profile
 
 :::tip Signing algorithm for ORDS

@@ -627,6 +627,9 @@ model Client {
   /// the realm; null for an ordinary client.
   resourceIdentifier String? @map("resource_identifier")
 
+  /// Require at least one of this resource server's API scopes on each token for it.
+  requireApiScope Boolean @default(false) @map("require_api_scope")
+
   /// The application's home page (Keycloak's "Home URL", `baseUrl`): an
   /// absolute http(s) URL. The account console's "My applications" page
   /// links to it; a client without one is not listed there.
@@ -666,6 +669,7 @@ model Client {
   consentHistory UserConsentHistory[]
   defaultScopes  ClientDefaultScope[]
   optionalScopes ClientOptionalScope[]
+  apiScopes      ClientApiScope[]
 
   proxyApplications ProxyApplication[]
   tlsCertificates   ClientTlsCertificate[]
@@ -1614,6 +1618,7 @@ model ClientScope {
   protocolMappers ProtocolMapper[]
   defaultClients  ClientDefaultScope[]
   optionalClients ClientOptionalScope[]
+  apiClients      ClientApiScope[]
 
   @@unique([realmId, name])
   @@map("client_scopes")
@@ -1658,6 +1663,20 @@ model ClientOptionalScope {
 
   @@unique([clientId, clientScopeId])
   @@map("client_optional_scopes")
+}
+
+/// Scopes accepted by a resource server. This does not grant them to callers.
+model ClientApiScope {
+  id            String @id @default(uuid())
+  clientId      String @map("client_id")
+  clientScopeId String @map("client_scope_id")
+
+  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientScope ClientScope @relation(fields: [clientScopeId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, clientScopeId])
+  @@index([clientScopeId])
+  @@map("client_api_scopes")
 }
 
 // ─── DEVICE AUTHORIZATION GRANT ─────────────────────────
