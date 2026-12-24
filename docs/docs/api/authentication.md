@@ -30,7 +30,7 @@ The following parameters are supported based on the grant type:
 | `code_verifier` | Conditional | Required for PKCE authorization_code |
 | `refresh_token` | Conditional | Required for refresh_token grant |
 | `scope` | No | Space-separated list of requested scopes: the built-in OIDC scopes and the client's own client scopes. See [Scopes](#scopes) |
-| `resource` | No | RFC 8707 resource indicator: the URI of the API the access token is for (repeat it for several). Must be a resource server of the realm. See [Protecting an API](../guides/protecting-an-api.mdx) |
+| `resource` | No | URI of a resource server in the realm (RFC 8707). Repeat for several APIs. A token for a resource requires at least one granted scope, including when the code or refresh token already names the resource. See [Protecting an API](../guides/protecting-an-api.mdx) |
 | `device_code` | Conditional | Required for device_code grant |
 | `api_key` | Conditional | Required for the API key grant: a service account's API key |
 | `acr_values` | No | Requested Authentication Context Class Reference |
@@ -64,7 +64,11 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 
 #### Client Credentials Grant
 
-The client gets only an access token. The response and the token report the same `scope`, excluding `openid` even when requested. For an ordinary OAuth client with no granted scopes, both carry `"scope": ""`. A service account's `realm_access` and `resource_access` appear only when the corresponding roles are granted and nonempty.
+The client gets only an access token. The response and the token report the same granted scopes, excluding `openid` even when requested. A service account's `realm_access` and `resource_access` appear only when the corresponding roles are granted and nonempty.
+
+With one or more `resource` values, the client must receive at least one scope. A default API scope counts. If none remains, the endpoint returns HTTP 400 `invalid_scope`. Assign a client scope to the client or request one it holds. This applies with or without a service account. For an [NHI OAuth client](../guides/nhi-credentials.mdx), assign a permission scope to the identity.
+
+Without `resource`, a client with no granted scopes still receives a token for its own client ID unless that ID is itself a registered resource URI. Both the token and the response omit `scope`.
 
 ```bash
 curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token" \
@@ -128,7 +132,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 | `invalid_request` | Missing or invalid parameter |
 | `invalid_client` | Client authentication failed |
 | `invalid_grant` | Invalid authorization code or refresh token |
-| `invalid_scope` | A requested scope is not allowed: a client scope of the realm not assigned to the client, or beyond an API key's scopes |
+| `invalid_scope` | HTTP 400. The caller requested a scope it does not hold, or the grant has no scopes for a token targeting a resource server. This includes [token exchange](../guides/token-exchange.mdx). |
 | `invalid_target` | A `resource` is not an absolute URI, names no resource server of the realm, or is not covered by the grant (RFC 8707) |
 | `unauthorized_client` | Client not authorized for this grant type |
 | `unsupported_grant_type` | Grant type not supported, including `password` and `mfa_otp`, removed in 1.0 (see [Password grant (removed in 1.0)](../guides/authentication.mdx#password-grant-deprecated)) |
@@ -168,7 +172,7 @@ Up to 0.32.0, answers to the password grant also carried `Deprecation` and `Link
 | `expires_in` | Token lifetime in seconds |
 | `refresh_token` | Token for obtaining new access tokens |
 | `id_token` | OpenID Connect ID token (when openid scope requested) |
-| `scope` | Granted scopes (may differ from requested) |
+| `scope` | Granted scopes, separated by spaces. Omitted when none were granted, including for user tokens. |
 
 ## Token Introspection
 
@@ -179,6 +183,8 @@ POST /realms/:realmName/protocol/openid-connect/token/introspect
 Validate and introspect tokens. The caller must authenticate as a client: a confidential client with its secret (or HTTP Basic or a client certificate), a public client with its `client_id`. Without it the response is `401`.
 
 An active token is described to the client it was issued to (its `azp`), and to a resource server it is meant for: a client whose `client_id` or resource identifier is in the token's `aud`, authenticated with a secret or a certificate (RFC 7662 §4). Any other client gets `{"active": false}`.
+
+For every grant, a missing `scope` means no scopes were granted. Introspection omits `scope` for these access and refresh tokens, including older tokens with an empty scope string.
 
 ```bash
 curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token/introspect" \

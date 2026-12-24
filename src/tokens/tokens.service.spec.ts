@@ -328,7 +328,6 @@ describe('TokensService', () => {
         sub: 'client-db-id',
         azp: 'backend',
         aud: 'backend',
-        scope: '',
         exp: Math.floor(Date.now() / 1000) + 300,
         iat: Math.floor(Date.now() / 1000),
       });
@@ -339,21 +338,25 @@ describe('TokensService', () => {
         jwkService.verifyJwt.mockResolvedValue(clientToken());
       });
 
-      it('is active while the client is enabled', async () => {
-        prisma.client.findUnique.mockResolvedValue({
-          id: 'client-db-id',
-          clientId: 'backend',
-          enabled: true,
-        });
+      it.each([undefined, ''])(
+        'is active without returning an empty scope (scope: %s)',
+        async (scope) => {
+          jwkService.verifyJwt.mockResolvedValue({ ...clientToken(), scope });
+          prisma.client.findUnique.mockResolvedValue({
+            id: 'client-db-id',
+            clientId: 'backend',
+            enabled: true,
+          });
 
-        const result = await service.introspect(mockRealm, 'client-token');
+          const result = await service.introspect(mockRealm, 'client-token');
 
-        expect(result).toMatchObject({
-          active: true,
-          client_id: 'backend',
-          scope: '',
-        });
-      });
+          expect(result).toMatchObject({
+            active: true,
+            client_id: 'backend',
+          });
+          expect(result).not.toHaveProperty('scope');
+        },
+      );
 
       it('is inactive once the client is disabled', async () => {
         prisma.client.findUnique.mockResolvedValue({
@@ -759,6 +762,29 @@ describe('TokensService', () => {
         where: { tokenHash: 'rt-hash' },
         include: { session: { include: { user: true } } },
       });
+    });
+
+    it('omits the empty scope of an active refresh token', async () => {
+      jwkService.verifyJwt.mockRejectedValue(new Error('not a JWT'));
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        expiresAt: new Date(Date.now() + 1_800_000),
+        createdAt: new Date(),
+        scope: '',
+        clientId: 'my-app',
+        session: {
+          user: { id: 'user-1', enabled: true, realmId: mockRealm.id },
+        },
+      });
+
+      const result = await service.introspect(
+        mockRealm,
+        'opaque-refresh-token',
+      );
+      expect(result).toMatchObject({
+        active: true,
+        token_type: 'refresh_token',
+      });
+      expect(result).not.toHaveProperty('scope');
     });
 
     it('should return active=false for a revoked refresh token', async () => {
@@ -1218,7 +1244,7 @@ describe('TokensService', () => {
       );
     });
 
-    it.each(['', 'leave.read'])(
+    it.each([undefined, '', 'leave.read'])(
       'returns the service account subject without adding openid (scope: %s)',
       async (scope) => {
         prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
@@ -1236,21 +1262,31 @@ describe('TokensService', () => {
       },
     );
 
-    it('should default to openid scope when no scopes are in the token', async () => {
-      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
-      jwkService.verifyJwt.mockResolvedValue({
-        sub: 'user-1',
-      });
-      prisma.user.findUnique.mockResolvedValue(mockUser);
-      scopesService.parseAndValidate.mockReturnValue([]);
-      scopesService.getClaimsForScopes.mockReturnValue(
-        new Set(['sub', 'preferred_username']),
-      );
+    it.each([undefined, ''])(
+      'keeps the openid fallback for a user session (scope: %s)',
+      async (scope) => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        prisma.session.findUnique = jest
+          .fn()
+          .mockResolvedValue({ id: 'session-1' });
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          sid: 'session-1',
+          scope,
+        });
+        prisma.user.findUnique.mockResolvedValue(mockUser);
+        scopesService.parseAndValidate.mockReturnValue([]);
+        scopesService.getClaimsForScopes.mockReturnValue(
+          new Set(['sub', 'preferred_username']),
+        );
 
-      await service.userinfo(mockRealm, 'token-no-scopes');
+        await service.userinfo(mockRealm, 'token-no-scopes');
 
-      expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith(['openid']);
-    });
+        expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith([
+          'openid',
+        ]);
+      },
+    );
 
     it('should throw OAuthTokenError when no signing key exists', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(null);

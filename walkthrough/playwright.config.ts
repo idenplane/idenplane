@@ -14,6 +14,10 @@ export default defineConfig({
     baseURL: process.env.WALKTHROUGH_URL ?? 'http://localhost:3000',
     browserName: 'chromium',
     locale: 'en-US',
+    // The midnight theme turns its animations off for this setting. Its
+    // blurred, always-moving background stalled rendering on
+    // CI runners, and a click then waited for a card that never settled.
+    reducedMotion: 'reduce',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

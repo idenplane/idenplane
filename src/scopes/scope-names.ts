@@ -49,6 +49,11 @@ export function clientCredentialsScopes(granted: string[]): string[] {
   return splitScopes(granted.join(' ')).filter((name) => name !== 'openid');
 }
 
+/** RFC 6749 §3.3 has no empty scope. Omit it on the wire, including for older tokens. */
+export function scopeClaim(scope: unknown): { scope?: string } {
+  return typeof scope === 'string' && scope.trim() ? { scope } : {};
+}
+
 /**
  * Whether a client scope of the realm can be granted in a token's `scope`:
  * every scope an admin created, the built-in OIDC scopes and the two

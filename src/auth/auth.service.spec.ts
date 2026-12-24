@@ -900,6 +900,7 @@ describe('AuthService', () => {
 
     beforeEach(() => {
       setupSigningKey();
+      prisma.client.findMany.mockResolvedValue([]);
       serviceAccounts.authorizeApiKey.mockResolvedValue(apiKey);
     });
 
@@ -971,9 +972,55 @@ describe('AuthService', () => {
 
       const result = await exchange();
 
-      expect(result.scope).toBeUndefined();
+      expect(result).not.toHaveProperty('scope');
       expect(claims()).not.toHaveProperty('scope');
     });
+
+    it('refuses an unscoped key when the service account ID is a resource URI', async () => {
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        scopes: [],
+      });
+      prisma.client.findMany.mockResolvedValue([
+        { resourceIdentifier: 'service-account:sa-1' },
+      ]);
+
+      await expectOAuthError(exchange(), 'invalid_scope', 400);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { scopes: [], scope: undefined },
+      { scopes: ['read:orders'], scope: ' ' },
+      { scopes: [' ', ''], scope: undefined },
+    ])(
+      'refuses a resource when the key grants no scope ($scopes)',
+      async ({ scopes, scope }) => {
+        const resource = 'https://api.example.com';
+        prisma.client.findMany.mockResolvedValue([
+          { resourceIdentifier: resource },
+        ]);
+        serviceAccounts.authorizeApiKey.mockResolvedValue({
+          ...apiKey,
+          scopes,
+        });
+
+        await expectOAuthError(
+          exchange(scope === undefined ? { resource } : { resource, scope }),
+          'invalid_scope',
+          400,
+        );
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+        expect(events.recordLoginEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'CLIENT_LOGIN_ERROR',
+            clientId: 'service-account:sa-1',
+            error: 'invalid_scope',
+            details: { grant_type: GRANT },
+          }),
+        );
+      },
+    );
 
     it('never outlives the key', async () => {
       serviceAccounts.authorizeApiKey.mockResolvedValue({
@@ -1283,18 +1330,40 @@ describe('AuthService', () => {
         expect(events.recordLoginEvent).not.toHaveBeenCalled();
       });
 
-      it('puts the resources the checks resolved in aud', async () => {
+      it.each([undefined, 'orders:read'])(
+        'signs the granted scope for the resource (requested: %s)',
+        async (scope) => {
+          (nhiTokens as any).certificateGrant.mockResolvedValue({
+            scopes: ['orders:read'],
+            resources: ['https://api.example.com'],
+            granted,
+          });
+
+          const result = await request({
+            resource: 'https://api.example.com',
+            ...(scope ? { scope } : {}),
+          });
+
+          expect(claims()).toMatchObject({
+            aud: 'https://api.example.com',
+            scope: 'orders:read',
+          });
+          expect(result.scope).toBe('orders:read');
+        },
+      );
+
+      it('omits scope when no scope or resource is granted', async () => {
         (nhiTokens as any).certificateGrant.mockResolvedValue({
           scopes: [],
-          resources: ['https://api.example.com'],
+          resources: [],
           granted,
         });
 
-        const result = await request({ resource: 'https://api.example.com' });
+        const result = await request();
 
-        expect(claims()).toMatchObject({ aud: 'https://api.example.com' });
+        expect(claims().aud).toBe(deviceClient.clientId);
         expect(claims()).not.toHaveProperty('scope');
-        expect(result.scope).toBeUndefined();
+        expect(result).not.toHaveProperty('scope');
       });
 
       it('signs nothing when the checks refuse', async () => {
@@ -1362,9 +1431,8 @@ describe('AuthService', () => {
         access_token: FAKE_ACCESS_TOKEN,
         token_type: 'Bearer',
         expires_in: realm.accessTokenLifespan,
-        scope: '',
       });
-      expect(accessPayload().scope).toBe(result.scope);
+      expect(accessPayload()).not.toHaveProperty('scope');
 
       // Should NOT create a session or refresh token
       expect(prisma.session.create).not.toHaveBeenCalled();
@@ -1384,11 +1452,9 @@ describe('AuthService', () => {
           ...(scope === undefined ? {} : { scope }),
         });
 
-        expect(result.scope).toBe(scope ?? '');
-        expect(accessPayload()).toMatchObject({
-          sub: dbClient.id,
-          scope: result.scope,
-        });
+        expect(result.scope).toBe(scope);
+        expect(accessPayload().sub).toBe(dbClient.id);
+        expect(accessPayload().scope).toBe(scope);
         expect(accessPayload()).not.toHaveProperty('realm_access');
         expect(accessPayload()).not.toHaveProperty('resource_access');
       },
@@ -1579,13 +1645,12 @@ describe('AuthService', () => {
           access_token: FAKE_ACCESS_TOKEN,
           token_type: 'Bearer',
           expires_in: realm.accessTokenLifespan,
-          scope: '',
         });
+        expect(accessPayload()).not.toHaveProperty('scope');
         expect(jwkService.signJwt).toHaveBeenCalledWith(
           expect.objectContaining({
             sub: dbUser.id,
             azp: 'my-client',
-            scope: result.scope,
           }),
           signingKey.privateKey,
           signingKey.kid,
@@ -1599,7 +1664,7 @@ describe('AuthService', () => {
         it('omits both claims when the account has no roles', async () => {
           const result = await request(scope);
 
-          expect(result.scope).toBe(scope ?? '');
+          expect(result.scope).toBe(scope);
           expect(accessPayload().scope).toBe(result.scope);
           expect(accessPayload()).not.toHaveProperty('realm_access');
           expect(accessPayload()).not.toHaveProperty('resource_access');
@@ -1610,9 +1675,9 @@ describe('AuthService', () => {
 
           const result = await request(scope);
 
-          expect(result.scope).toBe(scope ?? '');
+          expect(result.scope).toBe(scope);
+          expect(accessPayload().scope).toBe(scope);
           expect(accessPayload()).toMatchObject({
-            scope: result.scope,
             realm_access: { roles: ['reader'] },
             resource_access: { 'my-client': { roles: ['view'] } },
           });
@@ -3236,6 +3301,33 @@ describe('AuthService', () => {
       });
     });
 
+    it('refuses a resource for an approved device with an explicitly empty scope', async () => {
+      setupForTokenIssuance(deviceClient);
+      const resource = 'https://api.example.com';
+      prisma.client.findMany.mockResolvedValue([
+        { resourceIdentifier: resource },
+      ]);
+      prisma.deviceCode.findUnique.mockResolvedValue(
+        makeDeviceCode({ scope: '' }),
+      );
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+
+      await expectOAuthError(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: 'test-device-code',
+          client_id: deviceClientId,
+          client_secret: deviceClientSecret,
+          resource,
+        }),
+        'invalid_scope',
+        400,
+      );
+      expect(prisma.deviceCode.deleteMany).not.toHaveBeenCalled();
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+      expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+    });
+
     it('carries the acr, amr and auth_time of the approving sign-in into the session and tokens', async () => {
       setupForTokenIssuance(deviceClient);
       const authTime = new Date(Date.now() - 60_000);
@@ -3895,7 +3987,24 @@ describe('AuthService', () => {
       );
     });
 
-    describe('client_credentials', () => {
+    describe.each([
+      { kind: 'plain client', sub: dbClient.id, serviceAccountUserId: null },
+      {
+        kind: 'service account',
+        sub: dbUser.id,
+        serviceAccountUserId: dbUser.id,
+      },
+    ])('client_credentials ($kind)', ({ sub, serviceAccountUserId }) => {
+      const read = { clientScope: { name: 'orders:read', builtIn: false } };
+      beforeEach(() => {
+        const client = { ...dbClient, serviceAccountUserId };
+        setupValidClient(client);
+        (service as any).scopesService = new ScopesService(prisma as any);
+        prisma.clientDefaultScope.findMany.mockResolvedValue([]);
+        prisma.clientOptionalScope.findMany.mockResolvedValue([read]);
+        prisma.clientScope.findMany.mockResolvedValue([]);
+      });
+
       const ccRequest = (extra: Record<string, unknown> = {}) =>
         service.handleTokenRequest(realm, {
           grant_type: 'client_credentials',
@@ -3904,34 +4013,112 @@ describe('AuthService', () => {
           ...extra,
         } as Record<string, string>);
 
-      it('gives a client without a service account the resource as aud', async () => {
-        await ccRequest({ resource: API });
+      it.each([undefined, '', ' ', 'openid offline_access', 'unknown'])(
+        'refuses a resource when no scope survives (requested: %s)',
+        async (scope) => {
+          const request = ccRequest({
+            resource: API,
+            ...(scope === undefined ? {} : { scope }),
+          });
+          await expectOAuthError(request, 'invalid_scope', 400);
+          await expect(request).rejects.toMatchObject({
+            description: expect.stringContaining('Assign a client scope'),
+          });
+          expect(events.recordLoginEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+              type: 'CLIENT_LOGIN_ERROR',
+              clientId: dbClient.clientId,
+              error: 'invalid_scope',
+              details: { grant_type: 'client_credentials' },
+            }),
+          );
+          expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+          expect(jwkService.signJwt).not.toHaveBeenCalled();
+        },
+      );
 
+      it('issues a token for the resource with the requested permission', async () => {
+        const result = await ccRequest({ resource: API, scope: 'orders:read' });
+
+        expect(result.scope).toBe('orders:read');
         expect(accessPayload()).toMatchObject({
           aud: API,
           azp: 'my-client',
-          sub: dbClient.id,
+          sub,
+          scope: 'orders:read',
         });
       });
 
-      it('keeps the client as aud without a resource', async () => {
-        await ccRequest();
+      it('keeps the client as aud and omits scope without a resource', async () => {
+        const result = await ccRequest();
 
         expect(accessPayload()['aud']).toBe('my-client');
-        expect(accessPayload()['scope']).toBe('');
+        expect(accessPayload()).not.toHaveProperty('scope');
+        expect(result).not.toHaveProperty('scope');
       });
 
-      it('gives a service account token the resource as aud', async () => {
-        setupValidClient({
-          ...dbClient,
-          serviceAccountUserId: dbUser.id,
-        } as typeof dbClient);
-
-        await ccRequest({ resource: API, scope: 'openid' });
-
-        expect(accessPayload()['aud']).toBe(API);
-        expect(accessPayload()['sub']).toBe(dbUser.id);
+      it('refuses an unscoped token if the client ID is a registered resource URI', async () => {
+        const client = { ...dbClient, clientId: API, serviceAccountUserId };
+        setupValidClient(client);
+        await expectOAuthError(
+          ccRequest({ client_id: API }),
+          'invalid_scope',
+          400,
+        );
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
       });
+
+      it('grants a default scope for the resource when scope is omitted', async () => {
+        prisma.clientDefaultScope.findMany.mockResolvedValue([read]);
+        prisma.clientOptionalScope.findMany.mockResolvedValue([]);
+
+        const result = await ccRequest({ resource: API });
+
+        expect(result.scope).toBe('orders:read');
+        expect(accessPayload()).toMatchObject({
+          sub,
+          aud: API,
+          scope: 'orders:read',
+        });
+      });
+    });
+
+    it.each([
+      { resource: [API, 'https://billing.example.com'], body: undefined },
+      { resource: [], body: { resource: API } },
+    ])(
+      'refuses an empty grant when the code or token request names a resource ($resource)',
+      async ({ resource, body }) => {
+        await expectOAuthError(
+          codeGrant({ scope: '', resource, body }),
+          'invalid_scope',
+          400,
+        );
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+        expect(prisma.session.create).not.toHaveBeenCalled();
+        expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses an empty grant when the client ID is a registered resource URI', async () => {
+      setupValidClient({ ...dbClient, clientId: API });
+      await expectOAuthError(
+        codeGrant({ scope: '', body: { client_id: API } }),
+        'invalid_scope',
+        400,
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('omits scope for a code granted no scopes without a resource', async () => {
+      scopesService.hasOpenidScope.mockReturnValue(false);
+      const result = await codeGrant({ scope: '' });
+
+      expect(result).not.toHaveProperty('scope');
+      expect(result).not.toHaveProperty('id_token');
+      expect(accessPayload()).not.toHaveProperty('scope');
+      expect(accessPayload().aud).toBe(dbClient.clientId);
+      expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith([]);
     });
 
     describe('refresh', () => {
@@ -3971,6 +4158,54 @@ describe('AuthService', () => {
         expect(accessPayload()['aud']).toBe(API);
         expect(prisma.refreshToken.create).toHaveBeenCalledWith({
           data: expect.objectContaining({ resource: [API] }),
+        });
+      });
+
+      it.each([
+        { resource: [API], request: {} },
+        { resource: [], request: { resource: API } },
+        { resource: [API], request: { scope: ' ' } },
+      ])(
+        'refuses an empty grant before rotation (stored $resource, request $request)',
+        async ({ resource, request }) => {
+          prisma.refreshToken.findUnique.mockResolvedValue({
+            ...stored,
+            scope: '',
+            resource,
+          });
+          await expectOAuthError(refresh(request), 'invalid_scope', 400);
+          expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+          expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+          expect(jwkService.signJwt).not.toHaveBeenCalled();
+          expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+        },
+      );
+
+      it('keeps the existing user defaults for a legacy untracked scope', async () => {
+        prisma.refreshToken.findUnique.mockResolvedValue({
+          ...stored,
+          scope: null,
+        });
+        scopesService.parseAndValidate.mockReturnValue([]);
+        await refresh();
+
+        expect(accessPayload()).toMatchObject({ aud: API, scope: 'openid' });
+      });
+
+      it('preserves an empty grant on rotation without a resource', async () => {
+        prisma.refreshToken.findUnique.mockResolvedValue({
+          ...stored,
+          scope: '',
+          resource: [],
+        });
+        scopesService.hasOpenidScope.mockReturnValue(false);
+        const result = await refresh();
+
+        expect(result).not.toHaveProperty('scope');
+        expect(accessPayload()).not.toHaveProperty('scope');
+        expect(accessPayload().aud).toBe(dbClient.clientId);
+        expect(prisma.refreshToken.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ scope: '' }),
         });
       });
 

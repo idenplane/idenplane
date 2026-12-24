@@ -59,7 +59,7 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
   };
 
   /** One poll of the token endpoint, never too early (no slow_down). */
-  const poll = async (deviceCode: string) => {
+  const poll = async (deviceCode: string, resource?: string) => {
     await ctx.prisma.deviceCode.updateMany({
       where: { deviceCode },
       data: { lastPolledAt: null },
@@ -72,6 +72,7 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
         device_code: deviceCode,
         client_id: CLIENT,
         client_secret: SECRET,
+        resource,
       });
   };
 
@@ -216,6 +217,29 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
     const tokens = await poll(device_code);
     expect(tokens.status).toBe(200);
     expect(claimsOf(tokens.body.access_token as string)['sub']).toBe(user.id);
+  });
+
+  it('refuses a resource on an empty device grant and still allows redemption for the device', async () => {
+    const resource = 'https://api.example.com';
+    await createClient(ctx.prisma, seeded.realm.id, 'device-api', {
+      resourceIdentifier: resource,
+    });
+    const user = await newUser();
+    const browser = new Browser(app);
+    await signInWithPassword(browser, user.username);
+    const { device_code, user_code } = await startDevice('');
+    await enterCode(browser, user_code);
+    expect((await decide(browser, 'approve')).status).toBe(200);
+
+    const refused = await poll(device_code, resource);
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe('invalid_scope');
+    expect(refused.body).not.toHaveProperty('access_token');
+    const retry = await poll(device_code);
+    expect(retry.status).toBe(200);
+    const token = claimsOf(retry.body.access_token);
+    expect(token.aud).toBe(CLIENT);
+    expect(token).not.toHaveProperty('scope');
   });
 
   it('takes a user with TOTP through the second factor, and the tokens say so', async () => {

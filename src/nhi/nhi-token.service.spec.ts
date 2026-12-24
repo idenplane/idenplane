@@ -149,6 +149,23 @@ describe('NhiTokenService', () => {
     return err as OAuthTokenError;
   };
 
+  const expectScopeDenial = async (request: Promise<unknown>) => {
+    const error = await rejects(request);
+    expect(error).toMatchObject({ code: 'invalid_scope', httpStatus: 400 });
+    expect(denied()).toMatchObject({
+      action: 'ACCESS_DENIED',
+      errorCode: 'invalid_scope',
+    });
+    expect(events.recordLoginEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'CLIENT_LOGIN_ERROR',
+        error: 'invalid_scope',
+      }),
+    );
+    expect(jwk.signJwt).not.toHaveBeenCalled();
+    expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+  };
+
   describe('API_KEY', () => {
     const exchange = (body: Record<string, string> = {}, ip?: string) =>
       service.apiKeyGrant(REALM, { api_key: KEY, ...body }, ip);
@@ -320,6 +337,22 @@ describe('NhiTokenService', () => {
       const res = await exchange();
       expect(res).not.toHaveProperty('scope');
       expect(signed()).not.toHaveProperty('scope');
+    });
+
+    it('refuses a resource for a key whose identity has no permissions', async () => {
+      prisma.nhiCredential.findMany.mockResolvedValue([
+        credential({ nhiIdentity: identity({ permissionScopes: [] }) }),
+      ]);
+      await expectScopeDenial(
+        exchange({ resource: 'https://api.example.com' }),
+      );
+    });
+
+    it('refuses an unscoped token when the identity subject is a resource URI', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        { resourceIdentifier: 'nhi:nhi-1' },
+      ]);
+      await expectScopeDenial(exchange({ scope: '' }));
     });
 
     it('never outlives the credential', async () => {
@@ -536,6 +569,30 @@ describe('NhiTokenService', () => {
 
     it('accepts the realm issuer as the audience too', async () => {
       await expect(exchange({ aud: ISSUER })).resolves.toBeTruthy();
+    });
+
+    it('requires a scope only for a named resource, before spending the assertion', async () => {
+      prisma.nhiCredential.findMany.mockResolvedValue([
+        jwtCredential({ nhiIdentity: identity({ permissionScopes: [] }) }),
+      ]);
+      await expectScopeDenial(
+        exchange({}, undefined, { resource: 'https://api.example.com' }),
+      );
+      expect(replay.claimForNhiIdentity).not.toHaveBeenCalled();
+
+      const result = await exchange();
+      expect(result).not.toHaveProperty('scope');
+      expect(signed()).not.toHaveProperty('scope');
+    });
+
+    it('grants a resource with a held scope', async () => {
+      const resource = 'https://api.example.com';
+      const result = await exchange({}, undefined, {
+        resource,
+        scope: 'orders:read',
+      });
+      expect(result.scope).toBe('orders:read');
+      expect(signed()).toMatchObject({ aud: resource, scope: 'orders:read' });
     });
 
     it('requires the assertion', async () => {
@@ -896,13 +953,38 @@ describe('NhiTokenService', () => {
       expect(denied().errorCode).toBe('certificate_required');
     });
 
-    it('puts a requested resource server in aud; azp stays the client', async () => {
-      await grant({ resource: 'https://api.example.com' });
-      expect(signed()).toMatchObject({
-        aud: 'https://api.example.com',
-        azp: 'nhi-worker',
-      });
-    });
+    it.each([{ permissionScopes: [] }, { permissionScopes: ['openid'] }])(
+      'requires a permission for a named resource ($permissionScopes)',
+      async ({ permissionScopes }) => {
+        prisma.nhiCredential.findMany.mockResolvedValue([
+          credential({
+            credentialType: 'OAUTH',
+            keyHash: sha(SECRET),
+            nhiIdentity: identity({ permissionScopes }),
+          }),
+        ]);
+        await expectScopeDenial(grant({ resource: 'https://api.example.com' }));
+
+        const result = await grant();
+        expect(result).not.toHaveProperty('scope');
+        expect(signed()).not.toHaveProperty('scope');
+        expect(signed().aud).toBe('nhi-worker');
+      },
+    );
+
+    it.each([undefined, 'orders:read'])(
+      'issues the granted permissions for the resource (requested: %s)',
+      async (scope) => {
+        const resource = 'https://api.example.com';
+        const result = await grant({ resource, ...(scope ? { scope } : {}) });
+        expect(result?.scope).toBe(scope ?? 'orders:read orders:write');
+        expect(signed()).toMatchObject({
+          aud: resource,
+          azp: 'nhi-worker',
+          scope: result?.scope,
+        });
+      },
+    );
   });
 
   describe('certificate credentials (certificateGrant)', () => {
@@ -1004,9 +1086,29 @@ describe('NhiTokenService', () => {
       expect((await grant()).scopes).toEqual(['orders:read']);
     });
 
+    it.each([{ permissionScopes: [] }, { permissionScopes: ['openid'] }])(
+      'requires a permission for a named resource ($permissionScopes)',
+      async ({ permissionScopes }) => {
+        prisma.nhiCredential.findFirst.mockResolvedValue(
+          certCredential({ nhiIdentity: identity({ permissionScopes }) }),
+        );
+        await expectScopeDenial(grant({ resource: 'https://api.example.com' }));
+        expect(denied().credentialId).toBe('cert-1');
+
+        await expect(grant()).resolves.toMatchObject({
+          scopes: [],
+          resources: [],
+        });
+      },
+    );
+
     it('narrows the scope on request, refuses to widen it, and resolves resources', async () => {
-      await expect(grant({ scope: 'orders:read' })).resolves.toMatchObject({
+      const resource = 'https://api.example.com';
+      await expect(
+        grant({ resource, scope: 'orders:read' }),
+      ).resolves.toMatchObject({
         scopes: ['orders:read'],
+        resources: [resource],
       });
       const err = await rejects(grant({ scope: 'openid' }));
       expect(err.code).toBe('invalid_scope');
@@ -1015,9 +1117,10 @@ describe('NhiTokenService', () => {
         errorCode: 'invalid_scope',
         credentialId: 'cert-1',
       });
-      await expect(
-        grant({ resource: 'https://api.example.com' }),
-      ).resolves.toMatchObject({ resources: ['https://api.example.com'] });
+      await expect(grant({ resource })).resolves.toMatchObject({
+        scopes: ['orders:read', 'orders:write'],
+        resources: [resource],
+      });
     });
 
     it("enforces the credential's allowedIpRanges", async () => {

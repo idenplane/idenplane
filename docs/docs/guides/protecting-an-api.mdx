@@ -60,7 +60,7 @@ Discovery (`/.well-known/openid-configuration`) lists the realm's client scopes 
 | A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | For the authorization code flow, default assignments are included and optional assignments are included when requested. Clients without any built-in OIDC scope assignments can request built-in scopes, including after an import. |
 | A client scope assigned to the application (default or optional) | Granted. Its protocol mappers run. |
 | A client scope of the realm **not** assigned to the application | Refused with `invalid_scope`, as in Keycloak. |
-| A name that is no client scope of the realm | Ignored (RFC 6749 §3.3 allows it), as before. The token response's `scope` tells the application what it got. |
+| A name that is no client scope of the realm | Ignored (RFC 6749 §3.3). Only granted scopes count toward the scope required for a resource. |
 
 A refresh may narrow the scope, never widen it. If a custom scope assignment is removed later, new tokens issued from older codes and refresh tokens drop that scope.
 
@@ -88,7 +88,13 @@ curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/t
   -d resource=https://api.example.com -d "scope=orders:read roles"
 ```
 
-`resource` works with every token grant (authorization code, refresh token, client credentials, device code). It may be repeated: the token's `aud` is then the list.
+You can repeat `resource` to get an array of audiences in `aud`. The authorization code, refresh token, device code, client credentials, API key and JWT bearer grants support it. [Token exchange](token-exchange.mdx) takes a client ID in `audience` instead.
+
+**An access token for a resource server requires at least one granted scope.** If none remains, the token endpoint returns HTTP 400 `invalid_scope`. This also applies when the authorization code or refresh token already names the resource, when an exchange targets a client registered as a resource server, or when the token's usual audience matches a registered resource URI.
+
+Request an assigned API scope during authorization or device setup. A refresh cannot add a missing permission. If an older refresh token already names a resource and has an empty grant, sign in again with the required scope. For client credentials, assign a default API scope or request an assigned optional scope. With `client_credentials`, `openid` never counts.
+
+Always check the specific scopes your endpoint needs. A granted scope can belong to a different API. Treat both an empty and a missing `scope` as no permissions, including on older tokens and in introspection responses.
 
 The `reporting` service receives an access token like this. Its API should check for `orders:read`. Client credentials never grant `openid`, and the token omits empty role claims.
 
@@ -142,7 +148,7 @@ curl -s -X POST "http://localhost:3000/admin/realms/my-realm/client-scopes/$SCOP
 
 ## Notes
 
-- **Nothing changes for existing applications.** A client without a resource and without an audience mapper gets the same access token as before: `aud` is its `client_id`.
+- Without a resource or an audience mapper, `aud` is the client's `client_id`. An ordinary client can still get a token for itself with no granted scopes. The access token and response then omit `scope`.
 - The authorization request's `resource` is carried through the built-in sign-in pages. A [custom theme](custom-themes.mdx) that renders its own login form must add `{{#if resource}}<input type="hidden" name="resource" value="{{resource}}">{{/if}}`, as the built-in themes do; a sign-in through an external identity provider does not carry it. In both cases the application can send `resource` on the token request instead.
 - Disabling the API's client makes its resource identifier unknown (`invalid_target`) until it is enabled again.
-- The [API key grant](service-account-api-keys.mdx) has its own scope rules and does not take `resource`.
+- For [service account API keys](service-account-api-keys.mdx), assign scopes on the key. For [NHI credentials](nhi-credentials.mdx), assign them on the identity.
