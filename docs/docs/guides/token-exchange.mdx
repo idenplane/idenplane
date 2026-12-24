@@ -22,7 +22,7 @@ Idenplane implements [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) for this
 - The **subject token** must be an access token of the same realm, still valid: signed with a key the realm publishes, not expired, not revoked, and its session (if it has one) not ended. It must have been issued **to** the exchanging client (`azp`) or **for** it (`aud`): a client cannot exchange a token it merely intercepted.
 - The subject must be an enabled user of the realm (a client's service account is one). Tokens from service account API keys are not exchanged.
 - **Downscoping only.** The new token has the subject token's scopes, or the ones the request names in `scope`, each of which the subject token must have. Its roles are those the subject token carried that the user still has, and only when the scopes allow roles. Never more than the subject token.
-- If the target has a `resourceIdentifier` or its client ID matches a registered resource URI, the subject token must carry at least one scope. Obtain a subject token with the required permission before exchanging it. The exchanged token's `aud` remains the target's client ID.
+- If the target has a `resourceIdentifier` or its client ID matches a registered resource URI, the subject token must carry at least one scope. When the target requires an API scope, the scopes remaining after the exchange narrows them must include one of its listed permissions. Obtain a subject token with the required permission before exchanging it. The exchanged token's `aud` remains the target's client ID.
 - The new token never **outlives** the subject token: its lifetime is the realm's access token lifespan, cut at the subject token's expiry.
 - **No refresh token.** When the new token expires, the client exchanges a fresh subject token again.
 
@@ -117,7 +117,7 @@ If the subject token already had an `act` claim (it was itself the result of a d
 | `unauthorized_client` | The client does not have the grant, is public, or has no audiences. |
 | `invalid_request` | A parameter is missing or has an unsupported value; the subject or actor token is invalid, expired, revoked, of another realm, not issued to or for the client, or not for an active user. |
 | `invalid_target` | The audience is not in the client's `tokenExchangeAudiences`, is not an enabled client of the realm, or `resource` was sent. |
-| `invalid_scope` | The subject token lacks a requested scope, or the exchange targets a resource server with no granted scopes. |
+| `invalid_scope` | The subject token lacks a requested scope, or the exchanged scopes do not meet a target resource server's scope requirement. |
 
 ## Audit
 

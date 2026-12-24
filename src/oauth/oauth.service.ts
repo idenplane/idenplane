@@ -20,9 +20,16 @@ import { randomBytes } from 'crypto';
 import type { Realm, User, Client } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { InvalidScopeError, splitScopes } from '../scopes/scope-names.js';
 import {
+  InvalidScopeError,
+  isBuiltInScope,
+  splitScopes,
+} from '../scopes/scope-names.js';
+import { accessTokenAudiences } from '../scopes/protocol-mapper.executor.js';
+import {
+  API_SCOPE_REQUIRED,
   INVALID_TARGET,
+  missingResourceScope,
   InvalidTargetError,
   resolveResources,
   resourceValues,
@@ -262,27 +269,81 @@ export class OAuthService {
    * redirect_uri are known good: `scope` may name only the client's own
    * client scopes besides the built-in ones (`invalid_scope`), and each
    * `resource` must be a resource server of the realm (`invalid_target`,
-   * RFC 8707 §2). Returns the error to redirect with, or the resources.
+   * RFC 8707 §2). Check API permissions against the grant that will be
+   * stored on the code, including defaults and any consent ceiling.
    */
   async checkTargets(
     realm: Realm,
-    client: Pick<Client, 'id' | 'realmId'>,
+    client: Client,
     params: Pick<AuthorizeParams, 'scope' | 'resource'>,
   ): Promise<
-    | { resources: string[]; error?: undefined }
+    | { resources: string[]; scope?: string; error?: undefined }
     | { error: string; description: string; resources?: undefined }
   > {
     try {
-      await this.scopesService.resolveClientScopes(client, params.scope, {
-        strict: true,
-      });
-      return {
-        resources: await resolveResources(
-          this.prisma,
-          realm.id,
-          params.resource,
-        ),
-      };
+      const resolved = await this.scopesService.resolveClientScopes(
+        client,
+        params.scope,
+        { strict: true },
+      );
+      const resources = await resolveResources(
+        this.prisma,
+        realm.id,
+        params.resource,
+      );
+      const requested = splitScopes(params.scope);
+      const effective = await this.scopesService.getClientEffectiveScopes(
+        client.id,
+        realm.id,
+        requested,
+      );
+      // A later default-scope assignment must never widen MCP consent.
+      const connector = mcpKind(client) === 'connector';
+      const grant = connector
+        ? effective.filter((s) => requested.includes(s))
+        : effective;
+      const scope =
+        connector || grant.length || params.scope !== undefined
+          ? this.scopesService.toString(grant)
+          : undefined;
+
+      // Match redemption: non-token assignments (e.g. web-origins) don't
+      // count. Only an explicitly empty grant suppresses implicit openid.
+      let scopes = grant.filter(
+        (s) => isBuiltInScope(s) || resolved.includes(s),
+      );
+      // Legacy clients without built-in assignments may request any OIDC
+      // scope, but redemption still requires assignment for offline access.
+      if (scopes.includes('offline_access')) {
+        const { defaults, optional } =
+          await this.scopesService.clientScopeNames(client.id);
+        if (![...defaults, ...optional].includes('offline_access')) {
+          scopes = scopes.filter((s) => s !== 'offline_access');
+        }
+      }
+      if (!connector && scope !== '' && !scopes.some(isBuiltInScope)) {
+        scopes.push('openid');
+      }
+      const mappedAudiences = resources.length
+        ? []
+        : accessTokenAudiences(
+            // Issuance also omits unavailable mappers. If they become
+            // available again, their audiences are checked at redemption.
+            await this.scopesService
+              .getScopeMappers(scopes, realm.id)
+              .catch(() => []),
+          );
+      if (
+        await missingResourceScope(this.prisma, realm.id, scopes, {
+          clientId: client.clientId,
+          resources,
+          mappedAudiences,
+          authorization: true,
+        })
+      ) {
+        return { error: 'invalid_scope', description: API_SCOPE_REQUIRED };
+      }
+      return { resources, scope };
     } catch (err) {
       if (err instanceof InvalidScopeError) {
         return { error: 'invalid_scope', description: err.message };
@@ -309,9 +370,9 @@ export class OAuthService {
     // the parameters came back through the browser.
     const targets = await this.checkTargets(realm, client, params);
     if (targets.error !== undefined) {
-      throw new BadRequestException(targets.description);
+      throw new AuthorizationRequestError(targets.error, targets.description);
     }
-    const { resources } = targets;
+    const { resources, scope } = targets;
     if (mcpKind(client) === 'connector') {
       const consent = await this.prisma.userConsent.findUnique({
         where: { userId_clientId: { userId: user.id, clientId: client.id } },
@@ -366,25 +427,6 @@ export class OAuthService {
       );
     }
 
-    // Resolve effective scopes: merge client default scopes with requested
-    // scopes. Names that are neither the client's nor built-in are dropped
-    // when the tokens are issued (ScopesService.resolveClientScopes).
-    const requestedScopes = splitScopes(params.scope);
-    const effectiveScopes = await this.scopesService.getClientEffectiveScopes(
-      client.id,
-      realm.id,
-      requestedScopes,
-    );
-    // A later default-scope assignment must never widen MCP consent.
-    const effectiveScope =
-      mcpKind(client) === 'connector'
-        ? this.scopesService.toString(
-            effectiveScopes.filter((s) => requestedScopes.includes(s)),
-          )
-        : effectiveScopes.length > 0 || params.scope !== undefined
-          ? this.scopesService.toString(effectiveScopes)
-          : undefined;
-
     const code = randomBytes(32).toString('hex');
 
     await this.prisma.authorizationCode.create({
@@ -393,7 +435,7 @@ export class OAuthService {
         clientId: client.id,
         userId: user.id,
         redirectUri: params.redirect_uri,
-        scope: effectiveScope,
+        scope,
         codeChallenge: params.code_challenge,
         codeChallengeMethod: params.code_challenge_method,
         nonce: params.nonce,
