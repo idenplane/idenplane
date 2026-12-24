@@ -808,3 +808,22 @@ a:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* ─── Reduced motion ─── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* The card starts hidden and is revealed by its entry animation. */
+  .auth-card {
+    opacity: 1;
+  }
+
+  .btn-primary:hover {
+    transform: none;
+  }
+}
