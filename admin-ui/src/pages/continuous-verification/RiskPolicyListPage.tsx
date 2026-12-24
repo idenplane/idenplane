@@ -1,7 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams, Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../api/client';
+import {
+  createRiskPolicy, deleteRiskPolicy, getRiskPolicies, toggleRiskPolicy, updateRiskPolicy,
+  type RiskCondition, type RiskPolicy, type RiskPolicyInput,
+} from '../../api/continuousVerification';
+import PolicyConditions, { type ConditionDraft } from './PolicyConditions';
+import PolicyTest from './PolicyTest';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
@@ -9,217 +14,98 @@ import { useT, useFormat } from '../../i18n';
 import { Ltr } from '../../components/ui';
 import { ActionBadge } from './RiskBadges';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+type PolicyDraft = Omit<RiskPolicyInput, 'conditions'> & { conditions: ConditionDraft };
 
-interface RiskPolicy {
-  id: string;
-  realmId: string;
-  clientId: string | null;
-  name: string;
-  description: string | null;
-  enabled: boolean;
-  priority: number;
-  conditions: Record<string, unknown>;
-  action: 'NO_ACTION' | 'STEP_UP' | 'TERMINATE' | 'NOTIFY';
-  actionData: Record<string, unknown> | null;
-  riskScoreContribution: number;
-  cooldownSeconds: number;
-  createdAt: string;
-  updatedAt: string;
+function isComplete(node: ConditionDraft): node is RiskCondition {
+  if ('signal' in node) return node.signal !== '';
+  const children = 'all' in node ? node.all : node.any;
+  return children.length > 0 && children.every(isComplete);
 }
 
-interface CreatePolicyDto {
-  name: string;
-  description?: string;
-  clientId?: string;
-  enabled?: boolean;
-  priority?: number;
-  conditions: Record<string, unknown>;
-  action?: 'NO_ACTION' | 'STEP_UP' | 'TERMINATE' | 'NOTIFY';
-  actionData?: Record<string, unknown>;
-  riskScoreContribution?: number;
-  cooldownSeconds?: number;
+function draftFor(policy?: RiskPolicy): PolicyDraft {
+  return {
+    name: policy?.name ?? '',
+    description: policy?.description ?? '',
+    clientId: policy?.clientId ?? null,
+    priority: policy?.priority ?? 0,
+    conditions: policy && !policy.neverMatches ? policy.conditions : { all: [] },
+    action: policy?.action ?? 'NO_ACTION',
+    riskScoreContribution: policy?.riskScoreContribution ?? 0,
+    cooldownSeconds: policy?.cooldownSeconds ?? 300,
+  };
 }
-
-interface UpdatePolicyDto {
-  name?: string;
-  description?: string;
-  clientId?: string | null;
-  enabled?: boolean;
-  priority?: number;
-  conditions?: Record<string, unknown>;
-  action?: 'NO_ACTION' | 'STEP_UP' | 'TERMINATE' | 'NOTIFY';
-  actionData?: Record<string, unknown> | null;
-  riskScoreContribution?: number;
-  cooldownSeconds?: number;
-}
-
-// ─── API functions ────────────────────────────────────────────────────────────
-
-async function getRiskPolicies(realmName: string): Promise<RiskPolicy[]> {
-  const { data } = await apiClient.get<RiskPolicy[]>(
-    `/realms/${realmName}/risk-policies`,
-  );
-  return data;
-}
-
-async function createRiskPolicy(
-  realmName: string,
-  dto: CreatePolicyDto,
-): Promise<RiskPolicy> {
-  const { data } = await apiClient.post<RiskPolicy>(
-    `/realms/${realmName}/risk-policies`,
-    dto,
-  );
-  return data;
-}
-
-async function updateRiskPolicy(
-  realmName: string,
-  id: string,
-  dto: UpdatePolicyDto,
-): Promise<RiskPolicy> {
-  const { data } = await apiClient.put<RiskPolicy>(
-    `/realms/${realmName}/risk-policies/${id}`,
-    dto,
-  );
-  return data;
-}
-
-async function deleteRiskPolicy(
-  realmName: string,
-  id: string,
-): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/risk-policies/${id}`);
-}
-
-async function toggleRiskPolicy(
-  realmName: string,
-  id: string,
-  enabled: boolean,
-): Promise<RiskPolicy> {
-  const { data } = await apiClient.patch<RiskPolicy>(
-    `/realms/${realmName}/risk-policies/${id}/toggle`,
-    { enabled },
-  );
-  return data;
-}
-
-// ─── Main Component ──────────────────────────────────────────────────────────
 
 export default function RiskPolicyListPage() {
+  const { name } = useParams<{ name: string }>();
+  return name ? <RealmRiskPolicies key={name} realmName={name} /> : null;
+}
+
+function RealmRiskPolicies({ realmName }: { realmName: string }) {
   const { t, rich } = useT('continuous-verification');
   const format = useFormat();
   const canWrite = useCanWriteRealm();
-  const { name: realmName } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
 
-  const [showCreate, setShowCreate] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<PolicyDraft | null>(null);
+  const [editing, setEditing] = useState<RiskPolicy | null>(null);
+  const [testing, setTesting] = useState<RiskPolicy | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RiskPolicy | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  // Create form state
-  const [newPolicy, setNewPolicy] = useState<CreatePolicyDto>({
-    name: '',
-    description: '',
-    conditions: {},
-    action: 'NO_ACTION',
-    riskScoreContribution: 0,
-    cooldownSeconds: 300,
-    enabled: true,
-  });
-
-  // Edit form state
-  const [editPolicy, setEditPolicy] = useState<UpdatePolicyDto>({});
+  const opener = useRef<HTMLButtonElement | null>(null);
 
   const { data: policies, isLoading, error } = useQuery<RiskPolicy[]>({
     queryKey: ['riskPolicies', realmName],
-    queryFn: () => getRiskPolicies(realmName!),
-    enabled: !!realmName,
+    queryFn: () => getRiskPolicies(realmName),
   });
 
-  const createMutation = useMutation({
-    mutationFn: () => createRiskPolicy(realmName!, newPolicy),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['riskPolicies', realmName] });
-      setNewPolicy({
-        name: '',
-        description: '',
-        conditions: {},
-        action: 'NO_ACTION',
-        riskScoreContribution: 0,
-        cooldownSeconds: 300,
-        enabled: true,
-      });
-      setShowCreate(false);
-      setFormError(null);
-    },
-    onError: (err) => {
-      setFormError(getErrorMessage(err, t('policies.createFailed')));
-    },
-  });
+  function closePanel() {
+    setDraft(null);
+    setEditing(null);
+    setTesting(null);
+  }
 
-  const updateMutation = useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: UpdatePolicyDto }) =>
-      updateRiskPolicy(realmName!, id, dto),
+  useEffect(() => {
+    if (!draft && !testing) opener.current?.focus();
+  }, [draft, testing]);
+
+  const save = useMutation({
+    mutationFn: (input: RiskPolicyInput) => editing
+      ? updateRiskPolicy(realmName, editing.id, input)
+      : createRiskPolicy(realmName, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['riskPolicies', realmName] });
-      setEditingId(null);
-      setEditPolicy({});
-      setFormError(null);
-    },
-    onError: (err) => {
-      setFormError(getErrorMessage(err, t('policies.updateFailed')));
+      closePanel();
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteRiskPolicy(realmName!, id),
+    mutationFn: (id: string) => deleteRiskPolicy(realmName, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['riskPolicies', realmName] });
-      setDeleteTarget(null);
+      if (deleteTarget?.id === testing?.id) closePanel();
     },
+    onSettled: () => setDeleteTarget(null),
   });
 
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      toggleRiskPolicy(realmName!, id, enabled),
+      toggleRiskPolicy(realmName, id, enabled),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['riskPolicies', realmName] });
     },
   });
 
-  function handleCreateSubmit(e: FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-    createMutation.mutate();
+  function openEditor(button: HTMLButtonElement, policy?: RiskPolicy) {
+    opener.current = button;
+    save.reset();
+    setTesting(null);
+    setEditing(policy ?? null);
+    setDraft(draftFor(policy));
   }
 
-  function handleEditSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!editingId) return;
-    setFormError(null);
-    updateMutation.mutate({ id: editingId, dto: editPolicy });
-  }
-
-  function startEditing(policy: RiskPolicy) {
-    setEditingId(policy.id);
-    setEditPolicy({
-      name: policy.name,
-      description: policy.description ?? '',
-      enabled: policy.enabled,
-      priority: policy.priority,
-      action: policy.action as 'NO_ACTION' | 'STEP_UP' | 'TERMINATE' | 'NOTIFY',
-      riskScoreContribution: policy.riskScoreContribution,
-      cooldownSeconds: policy.cooldownSeconds,
-    });
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setEditPolicy({});
-    setFormError(null);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!canWrite || !draft?.name.trim() || !isComplete(draft.conditions) || save.isPending) return;
+    save.mutate({ ...draft, conditions: draft.conditions });
   }
 
   if (isLoading) {
@@ -240,7 +126,7 @@ export default function RiskPolicyListPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('policies.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
@@ -256,7 +142,8 @@ export default function RiskPolicyListPage() {
           </Link>
           {canWrite && (
             <button
-              onClick={() => setShowCreate(true)}
+              onClick={(event) => openEditor(event.currentTarget)}
+              disabled={!!draft}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
             >
               {t('policies.create')}
@@ -265,27 +152,38 @@ export default function RiskPolicyListPage() {
         </div>
       </div>
 
-      {/* Create policy inline form */}
-      {showCreate && (
-        <form
-          onSubmit={handleCreateSubmit}
-          className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
-        >
-          <h2 className="text-lg font-semibold text-fg">{t('policies.newTitle')}</h2>
+      {canWrite && testing && (
+        <div key={testing.id} className="mb-6 space-y-3 rounded-lg border border-line bg-surface p-5">
+          <h2 className="font-semibold text-fg">{testing.name}</h2>
+          <button type="button" autoFocus onClick={closePanel} className="text-sm text-accent">
+            {t('common:actions.close')}
+          </button>
+          <PolicyTest realm={realmName} target={{ policyId: testing.id }} />
+        </div>
+      )}
 
-          <div className="grid grid-cols-2 gap-4">
+      {canWrite && draft && (
+        <form
+          key={editing?.id ?? 'new'}
+          onSubmit={submit}
+          className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-3 shadow-sm sm:p-6"
+        >
+          <h2 className="text-lg font-semibold text-fg">{editing ? t('policies.editTitle') : t('policies.newTitle')}</h2>
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="policy-name" className="mb-1.5 block text-sm font-medium text-muted">
                 {t('policies.form.name')} <span className="text-danger">*</span>
               </label>
               <input
                 id="policy-name"
+                autoFocus
                 type="text"
                 required
-                value={newPolicy.name}
-                onChange={(e) => setNewPolicy({ ...newPolicy, name: e.target.value })}
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 placeholder={t('policies.form.namePlaceholder')}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
@@ -294,9 +192,10 @@ export default function RiskPolicyListPage() {
               </label>
               <select
                 id="policy-action"
-                value={newPolicy.action}
-                onChange={(e) => setNewPolicy({ ...newPolicy, action: e.target.value as CreatePolicyDto['action'] })}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                aria-describedby="policy-actions-hint"
+                value={draft.action}
+                onChange={(e) => setDraft({ ...draft, action: e.target.value as RiskPolicyInput['action'] })}
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
                 <option value="NO_ACTION">{t('action.noAction')}</option>
                 <option value="NOTIFY">{t('action.notify')}</option>
@@ -305,8 +204,9 @@ export default function RiskPolicyListPage() {
               </select>
             </div>
           </div>
+          <p id="policy-actions-hint" className="text-sm text-subtle">{t('policies.form.actionsHint')}</p>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="policy-description" className="mb-1.5 block text-sm font-medium text-muted">
                 {t('policies.form.description')}
@@ -314,10 +214,10 @@ export default function RiskPolicyListPage() {
               <input
                 id="policy-description"
                 type="text"
-                value={newPolicy.description ?? ''}
-                onChange={(e) => setNewPolicy({ ...newPolicy, description: e.target.value })}
+                value={draft.description ?? ''}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                 placeholder={t('policies.form.descriptionPlaceholder')}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
@@ -327,16 +227,16 @@ export default function RiskPolicyListPage() {
               <input
                 id="policy-client"
                 type="text"
-                value={newPolicy.clientId ?? ''}
-                onChange={(e) => setNewPolicy({ ...newPolicy, clientId: e.target.value || undefined })}
+                value={draft.clientId ?? ''}
+                onChange={(e) => setDraft({ ...draft, clientId: e.target.value || null })}
                 placeholder={t('policies.form.clientIdPlaceholder')}
                 dir="ltr"
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="policy-priority" className="mb-1.5 block text-sm font-medium text-muted">
                 {t('policies.form.priority')}
@@ -344,9 +244,11 @@ export default function RiskPolicyListPage() {
               <input
                 id="policy-priority"
                 type="number"
-                value={newPolicy.priority ?? 0}
-                onChange={(e) => setNewPolicy({ ...newPolicy, priority: parseInt(e.target.value, 10) || 0 })}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                min="-2147483648"
+                max="2147483647"
+                value={draft.priority ?? 0}
+                onChange={(e) => setDraft({ ...draft, priority: Number(e.target.value) })}
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
@@ -356,12 +258,12 @@ export default function RiskPolicyListPage() {
               <input
                 id="policy-risk-contribution"
                 type="number"
-                value={newPolicy.riskScoreContribution ?? 0}
-                onChange={(e) => setNewPolicy({ ...newPolicy, riskScoreContribution: parseFloat(e.target.value) || 0 })}
+                value={draft.riskScoreContribution ?? 0}
+                onChange={(e) => setDraft({ ...draft, riskScoreContribution: Number(e.target.value) })}
                 min="0"
                 max="100"
-                step="0.1"
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                step="1"
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
@@ -371,44 +273,51 @@ export default function RiskPolicyListPage() {
               <input
                 id="policy-cooldown"
                 type="number"
-                value={newPolicy.cooldownSeconds ?? 300}
-                onChange={(e) => setNewPolicy({ ...newPolicy, cooldownSeconds: parseInt(e.target.value, 10) || 300 })}
+                max="2147483647"
+                value={draft.cooldownSeconds ?? 300}
+                onChange={(e) => setDraft({ ...draft, cooldownSeconds: Number(e.target.value) })}
                 min="0"
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                className="w-full rounded-md border border-line-strong bg-surface text-fg px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
           </div>
 
-          {formError && showCreate && (
-            <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {formError}
+          <p className="text-sm text-subtle">{t('policies.form.scoreHint')}</p>
+          {editing?.neverMatches && (
+            <p className="rounded-md bg-warning-soft p-3 text-sm text-warning-fg">
+              {t('conditions.neverMatches')}
+            </p>
+          )}
+          <PolicyConditions value={draft.conditions}
+            onChange={(conditions) => setDraft({ ...draft, conditions })} />
+          <PolicyTest realm={realmName} target={isComplete(draft.conditions)
+            ? { conditions: draft.conditions, clientId: draft.clientId } : null} />
+
+          {save.isError && (
+            <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+              {getErrorMessage(save.error, editing ? t('policies.updateFailed') : t('policies.createFailed'))}
             </div>
           )}
 
           <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setShowCreate(false);
-                setFormError(null);
-              }}
-              className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
-            >
+            <button type="button" disabled={save.isPending} onClick={closePanel}
+              className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover">
               {t('common:actions.cancel')}
             </button>
-            <button
-              type="submit"
-              disabled={!canWrite || createMutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-            >
-              {createMutation.isPending ? t('policies.creating') : t('common:actions.create')}
+            <button type="submit" disabled={!draft.name.trim() || !isComplete(draft.conditions) || save.isPending}
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50">
+              {save.isPending ? t('common:status.saving')
+                : editing ? t('common:actions.saveChanges') : t('common:actions.create')}
             </button>
           </div>
         </form>
       )}
 
+      {(toggleMutation.isError || deleteMutation.isError) && (
+        <p role="alert" className="mb-3 text-sm text-danger-fg">{t('policies.updateFailed')}</p>
+      )}
       {/* Policy table */}
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
@@ -444,6 +353,9 @@ export default function RiskPolicyListPage() {
                 <tr key={policy.id} className="hover:bg-hover">
                   <td className="px-4 py-4">
                     <div className="text-sm font-medium text-fg">{policy.name}</div>
+                    {policy.neverMatches && (
+                      <p className="mt-1 rounded bg-warning-soft p-2 text-xs text-warning-fg">{t('conditions.neverMatches')}</p>
+                    )}
                     {policy.description && (
                       <div className="text-xs text-subtle">{policy.description}</div>
                     )}
@@ -463,7 +375,7 @@ export default function RiskPolicyListPage() {
                   <td className="whitespace-nowrap px-4 py-4">
                     <button
                       onClick={() => toggleMutation.mutate({ id: policy.id, enabled: !policy.enabled })}
-                      disabled={!canWrite || toggleMutation.isPending}
+                      disabled={!canWrite || !!draft || toggleMutation.isPending || (policy.neverMatches && !policy.enabled)}
                       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                         policy.enabled
                           ? 'bg-success-soft text-success-fg'
@@ -480,7 +392,20 @@ export default function RiskPolicyListPage() {
                     <div className="flex justify-end gap-3">
                       {canWrite && (
                         <button
-                          onClick={() => startEditing(policy)}
+                          disabled={!!draft}
+                          onClick={(event) => {
+                            opener.current = event.currentTarget;
+                            setTesting(policy);
+                          }}
+                          className="text-sm font-medium text-accent disabled:opacity-50"
+                        >
+                          {t('test.title')}
+                        </button>
+                      )}
+                      {canWrite && (
+                        <button
+                          disabled={!!draft}
+                          onClick={(event) => openEditor(event.currentTarget, policy)}
                           className="text-sm font-medium text-accent hover:text-accent"
                         >
                           {t('common:actions.edit')}
@@ -488,6 +413,7 @@ export default function RiskPolicyListPage() {
                       )}
                       {canWrite && (
                         <button
+                          disabled={!!draft}
                           onClick={() => setDeleteTarget(policy)}
                           className="text-sm font-medium text-danger hover:text-danger-fg"
                         >
@@ -509,127 +435,6 @@ export default function RiskPolicyListPage() {
         </table>
       </div>
 
-      {/* Edit policy modal */}
-      {editingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-          <div className="w-full max-w-lg rounded-lg bg-surface p-6 shadow-xl">
-            <h2 className="mb-4 text-lg font-semibold text-fg">{t('policies.editTitle')}</h2>
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="edit-name" className="mb-1.5 block text-sm font-medium text-muted">
-                    {t('policies.form.name')} <span className="text-danger">*</span>
-                  </label>
-                  <input
-                    id="edit-name"
-                    type="text"
-                    required
-                    value={editPolicy.name ?? ''}
-                    onChange={(e) => setEditPolicy({ ...editPolicy, name: e.target.value })}
-                    className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-action" className="mb-1.5 block text-sm font-medium text-muted">
-                    {t('policies.form.action')}
-                  </label>
-                  <select
-                    id="edit-action"
-                    value={editPolicy.action ?? 'NO_ACTION'}
-                    onChange={(e) => setEditPolicy({ ...editPolicy, action: e.target.value as UpdatePolicyDto['action'] })}
-                    className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                  >
-                    <option value="NO_ACTION">{t('action.noAction')}</option>
-                    <option value="NOTIFY">{t('action.notify')}</option>
-                    <option value="STEP_UP">{t('action.stepUp')}</option>
-                    <option value="TERMINATE">{t('action.terminate')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="edit-description" className="mb-1.5 block text-sm font-medium text-muted">
-                  {t('policies.form.description')}
-                </label>
-                <input
-                  id="edit-description"
-                  type="text"
-                  value={editPolicy.description ?? ''}
-                  onChange={(e) => setEditPolicy({ ...editPolicy, description: e.target.value })}
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label htmlFor="edit-priority" className="mb-1.5 block text-sm font-medium text-muted">
-                    {t('policies.form.priority')}
-                  </label>
-                  <input
-                    id="edit-priority"
-                    type="number"
-                    value={editPolicy.priority ?? 0}
-                    onChange={(e) => setEditPolicy({ ...editPolicy, priority: parseInt(e.target.value, 10) || 0 })}
-                    className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-risk" className="mb-1.5 block text-sm font-medium text-muted">
-                    {t('col.riskScore')}
-                  </label>
-                  <input
-                    id="edit-risk"
-                    type="number"
-                    value={editPolicy.riskScoreContribution ?? 0}
-                    onChange={(e) => setEditPolicy({ ...editPolicy, riskScoreContribution: parseFloat(e.target.value) || 0 })}
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="edit-cooldown" className="mb-1.5 block text-sm font-medium text-muted">
-                    {t('policies.form.cooldownShort')}
-                  </label>
-                  <input
-                    id="edit-cooldown"
-                    type="number"
-                    value={editPolicy.cooldownSeconds ?? 300}
-                    onChange={(e) => setEditPolicy({ ...editPolicy, cooldownSeconds: parseInt(e.target.value, 10) || 300 })}
-                    min="0"
-                    className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {formError && editingId && (
-                <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-                  {formError}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={cancelEdit}
-                  className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
-                >
-                  {t('common:actions.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!canWrite || updateMutation.isPending}
-                  className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-                >
-                  {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title={t('policies.deleteTitle')}
@@ -639,6 +444,7 @@ export default function RiskPolicyListPage() {
             : ''
         }
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+        confirmDisabled={deleteMutation.isPending}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

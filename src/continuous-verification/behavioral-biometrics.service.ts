@@ -359,9 +359,7 @@ export class BehavioralBiometricsService {
     return result.count;
   }
 
-  // ── Private helpers ────────────────────────────────────────────────────────
-
-  private computeCurrentProfile(
+  computeCurrentProfile(
     samples: {
       interactionType: string;
       duration?: number | null;
@@ -446,7 +444,16 @@ export class BehavioralBiometricsService {
     // Compute scroll metrics
     let scrollSpeed: number | null = null;
 
-    if (scrollSamples.length > 0) {
+    const velocities = scrollSamples
+      .map((sample) => sample.velocity)
+      .filter((value): value is number => value != null);
+    if (velocities.length > 0) {
+      // SDK velocities are px/s. Keep the existing summary unit of px/ms.
+      scrollSpeed =
+        velocities.reduce((sum, value) => sum + value, 0) /
+        velocities.length /
+        1000;
+    } else if (scrollSamples.length > 0) {
       const scrollAmounts = scrollSamples
         .map((s) => s.burstLength)
         .filter((v): v is number => v !== null && v !== undefined);

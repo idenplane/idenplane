@@ -1,5 +1,6 @@
+import { BehavioralBiometricsService } from './behavioral-biometrics.service.js';
+import { DevicePostureService } from './device-posture.service.js';
 import { Prisma } from '@prisma/client';
-import { aggregateContinuousSignals } from './continuous-risk-signals.js';
 import {
   ContinuousRiskAssessmentService,
   ContinuousSessionContext,
@@ -42,6 +43,7 @@ const networkRecord = (
 describe('ContinuousRiskAssessmentService', () => {
   let service: ContinuousRiskAssessmentService;
   let prisma: any;
+  const travel = { lookupCoords: jest.fn() };
   let networkContext: {
     getLastNetworkContext: jest.Mock;
     captureNetworkContext: jest.Mock;
@@ -87,7 +89,7 @@ describe('ContinuousRiskAssessmentService', () => {
     id: 'pol-1',
     name: 'device-policy',
     conditions: { signal: 'device_posture' },
-    action: 'STEP_UP',
+    action: 'NO_ACTION',
     riskScoreContribution: 25,
     cooldownSeconds: 0,
     ...overrides,
@@ -104,7 +106,10 @@ describe('ContinuousRiskAssessmentService', () => {
       doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
     });
 
+    travel.lookupCoords.mockReset();
     prisma = {
+      loginRiskAssessment: { findFirst: jest.fn().mockResolvedValue(null) },
+      networkContextRecord: { findFirst: jest.fn().mockResolvedValue(null) },
       sessionRiskProfile: {
         findUnique: jest.fn().mockResolvedValue(existingProfile),
         create: jest.fn(),
@@ -118,7 +123,10 @@ describe('ContinuousRiskAssessmentService', () => {
       behavioralBiometricProfile: {
         findUnique: jest.fn().mockResolvedValue(null),
       },
-      behavioralSample: { findMany: jest.fn().mockResolvedValue([]) },
+      behavioralSample: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn(),
+      },
       continuousRiskPolicy: { findMany: jest.fn().mockResolvedValue([]) },
       continuousRiskEvent: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -134,11 +142,17 @@ describe('ContinuousRiskAssessmentService', () => {
         ),
     };
 
-    service = new ContinuousRiskAssessmentService(prisma, {
-      ...networkContext,
-      toNetworkContextData: (record: NetworkContextRecord) =>
-        realNetworkContext.toNetworkContextData(record),
-    } as any);
+    service = new ContinuousRiskAssessmentService(
+      prisma,
+      {
+        ...networkContext,
+        toNetworkContextData: (record: NetworkContextRecord) =>
+          realNetworkContext.toNetworkContextData(record),
+      } as any,
+      new BehavioralBiometricsService(prisma),
+      travel as any,
+      new DevicePostureService(prisma),
+    );
   });
 
   afterEach(() => {
@@ -286,6 +300,7 @@ describe('ContinuousRiskAssessmentService', () => {
           sessionId: 'sess-1',
           realmId: 'realm-1',
           userId: 'user-1',
+          clientId: null,
           riskScore: 0,
           riskLevel: 'LOW',
           trustScore: 100,
@@ -343,14 +358,9 @@ describe('ContinuousRiskAssessmentService', () => {
         ctx({ ipAddress: '203.0.113.5' }),
       );
 
-      // Same score as the network and behavioral signals alone.
-      expect(result.riskScore).toBe(
-        aggregateContinuousSignals([
-          result.networkContextSignal,
-          result.behavioralSignal,
-        ]),
-      );
-      expect(result.riskScore).toBeGreaterThan(0);
+      expect(result.devicePostureSignal.weight).toBe(0);
+      expect(result.riskScore).toBe(30);
+      expect(result.action).toBe('ALERT');
     });
 
     it('does not fire a device_posture policy when no posture was reported', async () => {
@@ -388,6 +398,31 @@ describe('ContinuousRiskAssessmentService', () => {
         encryptedDisk: false,
       });
     });
+
+    it.each([true, false])(
+      'checks device trust (%s) without firing a policy for a compliant posture',
+      async (trusted) => {
+        prisma.userLoginProfile = {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({
+              knownDevices: [{ fingerprint: 'fp', trusted }],
+            }),
+        };
+        prisma.devicePostureRecord.findFirst.mockResolvedValue({
+          ...compliantPosture,
+          deviceFingerprint: 'fp',
+        });
+        prisma.continuousRiskPolicy.findMany.mockResolvedValue([
+          policy({ action: 'TERMINATE' }),
+        ]);
+        const result = await service.assessContinuousRisk(ctx());
+        expect(result.riskScore).toBe(trusted ? 0 : 5);
+        expect(result.action).toBe('MONITOR');
+        expect(result.devicePostureSignal.triggered).toBe(false);
+        expect(eventData().policyEvaluations[0].fired).toBe(false);
+      },
+    );
 
     it('a jailbroken device alone is diluted to 28 (MONITOR)', async () => {
       prisma.devicePostureRecord.findFirst.mockResolvedValue({
@@ -455,6 +490,21 @@ describe('ContinuousRiskAssessmentService', () => {
   });
 
   describe('network context', () => {
+    it.each([
+      { isVpn: true },
+      { isProxy: true },
+      { isTor: true },
+      { ipReputation: 'BAD' },
+      { ipReputation: 'SUSPICIOUS' },
+    ])('retains the manual network alert for %j', async (flags) => {
+      networkContext.getLastNetworkContext.mockResolvedValue(
+        networkRecord(flags),
+      );
+      const result = await service.assessContinuousRisk(ctx());
+      expect(result.networkContextSignal.triggered).toBe(true);
+      expect(result.action).toBe('ALERT');
+    });
+
     it('captures nothing when there is no IP and nothing was captured', async () => {
       await service.assessContinuousRisk(ctx());
       expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
@@ -577,36 +627,70 @@ describe('ContinuousRiskAssessmentService', () => {
       );
     });
 
-    it('averages pointer velocity and flags deviation from the baseline pointer speed', async () => {
+    it('uses the first sample of the whole session when the latest window is full', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
+      prisma.behavioralSample.findMany.mockResolvedValue(
+        Array(10).fill({
+          interactionType: 'pointer',
+          collectedAt: NOW,
+          velocity: 100,
+        }),
+      );
+      prisma.behavioralSample.findFirst.mockResolvedValue({
+        collectedAt: new Date(NOW.getTime() - 30 * MIN_MS),
+      });
+      await service.assessContinuousRisk(ctx());
+      expect(updateData().behavioralSignals.sessionDuration).toBe(30);
+    });
+
+    it('averages pointer velocity and flags deviation from the baseline pointer speed', async () => {
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue({
+        ...profile,
+        avgSessionDuration: 0,
+      });
       prisma.behavioralSample.findMany.mockResolvedValue([
-        { interactionType: 'pointer', velocity: 250 },
-        { interactionType: 'pointer', velocity: 350 },
-        { interactionType: 'pointer', velocity: null },
-        { interactionType: 'scroll', velocity: 9999 },
+        { interactionType: 'pointer', collectedAt: NOW, velocity: 250 },
+        { interactionType: 'pointer', collectedAt: NOW, velocity: 350 },
+        { interactionType: 'pointer', collectedAt: NOW, velocity: null },
+        { interactionType: 'scroll', collectedAt: NOW, velocity: 9999 },
       ]);
 
       const result = await service.assessContinuousRisk(ctx());
 
-      // (250 + 350 + 0) / 3 = 200 → deviation 1.0 vs baseline 100 → 15
-      expect(updateData().behavioralSignals.mouseMovementAvgSpeed).toBe(200);
+      // Missing velocity is unknown. Speed and variance both deviate.
+      expect(updateData().behavioralSignals.mouseMovementAvgSpeed).toBe(300);
       expect(updateData().behavioralSignals.typingSpeed).toBeNull();
       expect(result.behavioralSignal).toMatchObject({
-        score: 15,
+        score: 35,
         weight: 1.25,
         triggered: true,
       });
-      // (0 + 0 + 15*1.25) / 3.25 = 5.77 → 6
-      expect(result.riskScore).toBe(6);
+      expect(updateData().behavioralSignals.scrollSpeedAvg).toBeCloseTo(9.999);
+      expect(result.riskScore).toBe(20);
     });
 
     it('derives typing speed in chars/minute from characters over time', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
-        { interactionType: 'typing', burstLength: 200, duration: 40_000 },
-        { interactionType: 'typing', burstLength: 100, duration: 20_000 },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: 200,
+          duration: 40_000,
+        },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: 100,
+          duration: 20_000,
+        },
         // no character count: its time is not counted either
-        { interactionType: 'typing', burstLength: null, duration: 20_000 },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: null,
+          duration: 20_000,
+        },
       ]);
       await service.assessContinuousRisk(ctx());
       // 300 chars over 60 s = 300 chars/min
@@ -616,8 +700,18 @@ describe('ContinuousRiskAssessmentService', () => {
     it('ignores the characters of samples recorded without a duration', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
-        { interactionType: 'typing', burstLength: 300, duration: 60_000 },
-        { interactionType: 'typing', burstLength: 900, duration: null },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: 300,
+          duration: 60_000,
+        },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: 900,
+          duration: null,
+        },
       ]);
       await service.assessContinuousRisk(ctx());
       expect(updateData().behavioralSignals.typingSpeed).toBe(300);
@@ -626,7 +720,7 @@ describe('ContinuousRiskAssessmentService', () => {
     it('has no typing speed when the samples carry no duration', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
-        { interactionType: 'typing', burstLength: 300 },
+        { interactionType: 'typing', collectedAt: NOW, burstLength: 300 },
       ]);
       await service.assessContinuousRisk(ctx());
       expect(updateData().behavioralSignals.typingSpeed).toBeNull();
@@ -636,7 +730,12 @@ describe('ContinuousRiskAssessmentService', () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
         // 300 chars typed over 60 s = 300 chars/min = the baseline
-        { interactionType: 'typing', burstLength: 300, duration: 60_000 },
+        {
+          interactionType: 'typing',
+          collectedAt: NOW,
+          burstLength: 300,
+          duration: 60_000,
+        },
       ]);
       const result = await service.assessContinuousRisk(ctx());
       expect(result.behavioralSignal.triggered).toBe(false);
@@ -677,7 +776,7 @@ describe('ContinuousRiskAssessmentService', () => {
             policyId: 'pol-1',
             policyName: 'device-policy',
             fired: true,
-            action: 'STEP_UP',
+            action: 'NO_ACTION',
             riskScoreContribution: 5,
             reason: 'Policy device-policy triggered',
           },
@@ -869,6 +968,146 @@ describe('ContinuousRiskAssessmentService', () => {
       });
     });
 
+    it.each([
+      ['NO_ACTION', 'MONITOR', 'NO_ACTION'],
+      ['NOTIFY', 'ALERT', 'NOTIFY'],
+      ['STEP_UP', 'STEP_UP', 'STEP_UP_REQUIRED'],
+      ['TERMINATE', 'TERMINATE', 'TERMINATE_SESSION'],
+    ])(
+      'applies %s even with zero contribution below all thresholds',
+      async (action, result, stored) => {
+        prisma.continuousRiskPolicy.findMany.mockResolvedValue([
+          policy({ action, riskScoreContribution: 0 }),
+        ]);
+        const assessment = await service.assessContinuousRisk(ctx());
+        expect(assessment.action).toBe(result);
+        expect(eventData()).toMatchObject({
+          action: stored,
+          riskScoreAfter: 28,
+        });
+        expect(updateData()).toMatchObject({
+          stepUpRequired: action === 'STEP_UP',
+          terminateSession: action === 'TERMINATE',
+        });
+      },
+    );
+
+    it('combines the contributions of all matches and keeps the stronger threshold', async () => {
+      prisma.continuousRiskPolicy.findMany.mockResolvedValue([
+        policy({ action: 'STEP_UP', riskScoreContribution: 25 }),
+        policy({ id: 'other', action: 'NOTIFY', riskScoreContribution: 27 }),
+      ]);
+      expect(await service.assessContinuousRisk(ctx())).toMatchObject({
+        riskScore: 80,
+        action: 'TERMINATE',
+      });
+    });
+
+    it.each(['STEP_UP', 'TERMINATE'])(
+      'preserves pending %s during cooldown',
+      async (action) => {
+        const expiry = new Date(NOW.getTime() + MIN_MS);
+        prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+          ...existingProfile,
+          lastEvaluatedAt: NOW,
+          stepUpRequired: action === 'STEP_UP',
+          stepUpExpiresAt: expiry,
+          terminateSession: action === 'TERMINATE',
+        });
+        prisma.continuousRiskPolicy.findMany.mockResolvedValue([
+          policy({ cooldownSeconds: 60 }),
+        ]);
+        expect((await service.assessContinuousRisk(ctx())).action).toBe(action);
+        expect(updateData().stepUpExpiresAt).toEqual(
+          action === 'STEP_UP' ? expiry : null,
+        );
+      },
+    );
+
+    it('preserves the active WebAuthn requirement without extending it on a cooldown check', async () => {
+      const expiry = new Date(NOW.getTime() + MIN_MS);
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+        ...existingProfile,
+        lastEvaluatedAt: NOW,
+        riskScore: 85,
+        stepUpRequired: true,
+        stepUpExpiresAt: expiry,
+        stepUpReason: 'Risk threshold exceeded',
+      });
+      prisma.realm.findUnique.mockResolvedValue({ riskThresholdBlock: 90 });
+      const result = await service.assessContinuousRisk(ctx());
+      expect(result).toMatchObject({
+        action: 'STEP_UP',
+        riskScore: 85,
+        nextEvaluationAt: expiry,
+      });
+      expect(updateData()).toMatchObject({
+        riskScore: 85,
+        stepUpRequired: true,
+        stepUpExpiresAt: expiry,
+      });
+      expect(eventData().riskScoreAfter).toBe(85);
+    });
+
+    it('renews a step-up on a fresh match and releases it after expiry without another match', async () => {
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+        ...existingProfile,
+        stepUpRequired: true,
+        stepUpExpiresAt: new Date(NOW.getTime() + MIN_MS),
+      });
+      prisma.continuousRiskPolicy.findMany.mockResolvedValueOnce([
+        policy({ action: 'STEP_UP', riskScoreContribution: 0 }),
+      ]);
+      await service.assessContinuousRisk(ctx());
+      expect(updateData().stepUpExpiresAt).toEqual(
+        new Date(NOW.getTime() + 15 * MIN_MS),
+      );
+      expect(updateData()).not.toHaveProperty('stepUpNotifiedAt');
+      const later = ctx({ timestamp: new Date(NOW.getTime() + HOUR_MS) });
+      expect((await service.assessContinuousRisk(later)).action).toBe(
+        'MONITOR',
+      );
+      expect(
+        prisma.sessionRiskProfile.update.mock.calls[1][0].data,
+      ).toMatchObject({
+        stepUpRequired: false,
+        stepUpNotifiedAt: null,
+        stepUpExpiresAt: null,
+      });
+    });
+
+    it('reads current telemetry in a preview without capturing, looking up IPs or persisting', async () => {
+      const context = ctx({ ipAddress: '203.0.113.5' });
+      prisma.loginRiskAssessment.findFirst.mockResolvedValue({
+        ipAddress: '192.0.2.1',
+        createdAt: NOW,
+      });
+      expect((await service.previewSignals(context))[0].triggered).toBe(true);
+      networkContext.getLastNetworkContext.mockResolvedValue(
+        networkRecord({
+          isProxy: true,
+          geoLatitude: 10,
+          geoLongitude: 0,
+        }),
+      );
+      prisma.networkContextRecord.findFirst.mockResolvedValue({
+        geoLatitude: 0,
+        geoLongitude: 0,
+      });
+      const signals = await service.previewSignals(context);
+      expect(signals.filter((s) => s.triggered).map((s) => s.name)).toEqual([
+        'device_posture',
+        'network_context',
+        'impossible_travel',
+      ]);
+      expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
+      expect(travel.lookupCoords).not.toHaveBeenCalled();
+      expect(prisma.sessionRiskProfile.findUnique).not.toHaveBeenCalled();
+      expect(prisma.sessionRiskProfile.create).not.toHaveBeenCalled();
+      expect(prisma.sessionRiskProfile.update).not.toHaveBeenCalled();
+      expect(prisma.continuousRiskEvent.create).not.toHaveBeenCalled();
+    });
+
     it('skips a policy still in cooldown and records it as not fired', async () => {
       // last evaluation 2h ago, cooldown 3h
       prisma.continuousRiskPolicy.findMany.mockResolvedValue([
@@ -883,7 +1122,7 @@ describe('ContinuousRiskAssessmentService', () => {
           policyId: 'pol-1',
           policyName: 'device-policy',
           fired: false,
-          action: 'STEP_UP',
+          action: 'NO_ACTION',
           riskScoreContribution: 0,
         },
       ]);
@@ -915,7 +1154,7 @@ describe('ContinuousRiskAssessmentService', () => {
       ['an untriggered signal', { signal: 'behavioral_biometrics' }, false],
       [
         'an "any" with one triggered signal',
-        { any: [{ signal: 'nope' }, { signal: 'device_posture' }] },
+        { any: [{ signal: 'network_context' }, { signal: 'device_posture' }] },
         true,
       ],
       [
@@ -946,10 +1185,25 @@ describe('ContinuousRiskAssessmentService', () => {
       ],
       [
         'nested any-in-all',
-        { all: [{ any: [{ signal: 'x' }, { signal: 'device_posture' }] }] },
+        {
+          all: [
+            {
+              any: [
+                { signal: 'network_context' },
+                { signal: 'device_posture' },
+              ],
+            },
+          ],
+        },
         true,
       ],
-      ['an unknown signal', { signal: 'impossible_travel' }, false],
+      ['a missing signal', { signal: 'impossible_travel' }, false],
+      ['a legacy empty group', { all: [] }, false],
+      [
+        'an invalid branch beside a match',
+        { any: [{ signal: 'device_posture' }, {}] },
+        false,
+      ],
       ['a non-string signal', { signal: 42 }, false],
       ['null conditions', null, false],
       ['string conditions', 'device_posture', false],
