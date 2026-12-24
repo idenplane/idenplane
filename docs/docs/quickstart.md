@@ -28,6 +28,12 @@ Once the services are healthy, open:
 | http://localhost:3000/console | Admin Console |
 | http://localhost:3000/health/live | Health Check |
 
+Docker Compose runs Idenplane in production mode, so Swagger UI is off by default. See the [API reference](./api/index.mdx).
+
+:::note Local sign-in
+Use HTTPS with Safari, even on localhost. Chrome, Edge and Firefox accept Idenplane's `Secure` login cookies on `http://localhost`. In a test with WebKit, the engine Safari uses, the browser rejected the cookies. Sign-in ended with [“This page has expired”](./troubleshooting.mdx#local-http-sign-in).
+:::
+
 Prometheus metrics are served at `/admin/metrics` and need admin credentials, so a browser visit gets `401`:
 
 ```bash
@@ -159,7 +165,9 @@ curl http://localhost:3000/health/ready
 
 ## Horizontal Scaling
 
-Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. Uploaded themes and backups are on the local disk: give the instances a shared volume for them. The global request throttle is shared through Redis when `REDIS_URL` is set; without it, each instance counts separately. Scale horizontally:
+Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. Uploaded theme assets are in PostgreSQL. Deploy the same theme directories on every instance and use a shared volume for backups.
+
+The global request throttle is shared through Redis when `REDIS_URL` is set. Without it, each instance counts separately.
 
 ```bash
 # Two instances + Nginx LB + Redis, built from your checkout.
@@ -167,7 +175,9 @@ Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance 
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, add Redis so the instances share the cache, the revoked-token list, the rate-limit counters and the global request throttle (sessions stay in PostgreSQL). The per-minute limit and daily quota of service-account API keys are enforced only with Redis:
+For production clusters, use Redis to share the cache, revoked-token list and rate-limit counters across instances. Sessions stay in PostgreSQL.
+
+Service-account API keys can have a per-minute limit and daily and monthly quotas. With Redis, all instances share the counters. Without Redis, or while it is unavailable, each process enforces the limits separately.
 
 ```bash
 REDIS_URL=redis://your-redis:6379

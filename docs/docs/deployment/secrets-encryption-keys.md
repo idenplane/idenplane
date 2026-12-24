@@ -71,6 +71,8 @@ One-time codes (email and SMS) and custom-flow sign-in links are hashed with `WE
 
 ## The re-encryption job
 
+Remote key inventory, re-encryption and status checks are API-only by design, with no admin console screen for this rare, high-impact work during planned key rotation or incident response.
+
 The job moves every stored secret that is not under the active key (under a decrypt-only key, the previous key, or still in plaintext) to the active key. It runs in the background on the instance that receives the request:
 
 ```bash
