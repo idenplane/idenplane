@@ -154,6 +154,10 @@ Button("Sign in") {
 
 `login()` opens an `ASWebAuthenticationSession` (Safari-based in-app browser) that navigates to the Idenplane authorization endpoint. When the user completes authentication, the browser redirects back to your app, and the SDK automatically exchanges the authorization code for tokens.
 
+:::note Local sign-in
+Use HTTPS for your local Idenplane server and its `serverUrl`. In a test with WebKit, the engine Safari uses, the browser rejected Idenplane's `Secure` login cookies on `http://localhost`. Sign-in ended with “This page has expired”.
+:::
+
 ### Open the login page in the app's language
 
 `login(options:)` takes optional authorization request parameters as `LoginOptions` (from the v0.21.0 tag):
