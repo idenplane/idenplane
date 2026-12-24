@@ -4,7 +4,7 @@ import { LdapOperationError } from './ldap.client.js';
 
 describe('LdapSyncScheduler', () => {
   const now = new Date('2026-12-20T12:00:00Z');
-  let prisma: { userFederation: { findMany: jest.Mock } };
+  let prisma: { $queryRaw: jest.Mock; userFederation: { findMany: jest.Mock } };
   let leader: { isLeader: jest.Mock };
   let ldapSync: { sync: jest.Mock };
   let scheduler: LdapSyncScheduler;
@@ -19,7 +19,10 @@ describe('LdapSyncScheduler', () => {
   });
 
   beforeEach(() => {
-    prisma = { userFederation: { findMany: jest.fn().mockResolvedValue([]) } };
+    prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ now }]),
+      userFederation: { findMany: jest.fn().mockResolvedValue([]) },
+    };
     leader = { isLeader: jest.fn().mockReturnValue(true) };
     ldapSync = { sync: jest.fn().mockResolvedValue({}) };
     scheduler = new LdapSyncScheduler(
@@ -32,6 +35,7 @@ describe('LdapSyncScheduler', () => {
   it('runs nothing on a process that is not the leader', async () => {
     leader.isLeader.mockReturnValue(false);
     await scheduler.tick();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(prisma.userFederation.findMany).not.toHaveBeenCalled();
   });
 
@@ -60,11 +64,11 @@ describe('LdapSyncScheduler', () => {
     });
     prisma.userFederation.findMany.mockResolvedValue([never, due, notDue]);
 
-    await scheduler.runDue(now);
+    await scheduler.tick();
 
     expect(ldapSync.sync.mock.calls).toEqual([
-      [never, 'full', 'scheduled'],
-      [due, 'changed', 'scheduled'],
+      [never, 'full', 'scheduled', { scheduledAt: now }],
+      [due, 'changed', 'scheduled', { scheduledAt: now }],
     ]);
   });
 
@@ -86,16 +90,8 @@ describe('LdapSyncScheduler', () => {
   });
 
   it('does not start a tick while the previous one runs', async () => {
-    let release!: () => void;
-    prisma.userFederation.findMany.mockReturnValue(
-      new Promise((resolve) => {
-        release = () => resolve([]);
-      }),
-    );
-    const first = scheduler.tick();
-    await scheduler.tick();
+    await Promise.all([scheduler.tick(), scheduler.tick()]);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.userFederation.findMany).toHaveBeenCalledTimes(1);
-    release();
-    await first;
   });
 });
