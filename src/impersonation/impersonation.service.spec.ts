@@ -103,6 +103,22 @@ describe('ImpersonationService', () => {
 
   // ─── startImpersonation ──────────────────────────────────
 
+  it('requires a signed-in admin for every impersonation operation', async () => {
+    const key = 'api-key:admin';
+    await expect(
+      service.startImpersonation(realm, key, 'target-1'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(service.listActive(realm, key, 'target-1')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      service.endImpersonation(realm, 'imp-session-1', key),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.impersonationSession.findMany).not.toHaveBeenCalled();
+    expect(prisma.impersonationSession.findUnique).not.toHaveBeenCalled();
+    expect(prisma.session.create).not.toHaveBeenCalled();
+  });
+
   describe('startImpersonation', () => {
     beforeEach(() => {
       prisma.user.findUnique
@@ -256,19 +272,67 @@ describe('ImpersonationService', () => {
     });
   });
 
+  describe('listActive', () => {
+    it('scopes live sessions to the realm, admin and target and returns only impersonation metadata', async () => {
+      prisma.impersonationSession.findMany.mockResolvedValue([
+        impersonationSession,
+        { ...impersonationSession, id: 'revoked', sessionId: 'gone' },
+      ]);
+      prisma.session.findMany.mockResolvedValue([session]);
+
+      await expect(
+        service.listActive(realm, 'admin-1', 'target-1'),
+      ).resolves.toEqual([
+        {
+          impersonationSessionId: 'imp-session-1',
+          createdAt: impersonationSession.createdAt,
+          expiresAt: impersonationSession.expiresAt,
+        },
+      ]);
+      expect(prisma.impersonationSession.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          adminUserId: 'admin-1',
+          targetUserId: 'target-1',
+          active: true,
+          endedAt: null,
+          expiresAt: { gt: expect.any(Date) },
+        },
+        select: { id: true, sessionId: true, createdAt: true, expiresAt: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(prisma.session.findMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['session-1', 'gone'] },
+          realmId: 'realm-1',
+          userId: 'target-1',
+          expiresAt: { gt: expect.any(Date) },
+        },
+        select: { id: true },
+      });
+    });
+
+    it('does not look up OAuth sessions when the caller owns none', async () => {
+      prisma.impersonationSession.findMany.mockResolvedValue([]);
+      await expect(
+        service.listActive(realm, 'admin-2', 'target-1'),
+      ).resolves.toEqual([]);
+      expect(prisma.session.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   // ─── endImpersonation ────────────────────────────────────
 
   describe('endImpersonation', () => {
     beforeEach(() => {
-      (prisma as any).impersonationSession = {
-        findUnique: jest.fn().mockResolvedValue(impersonationSession),
-        update: jest
-          .fn()
-          .mockResolvedValue({ ...impersonationSession, active: false }),
-        create: jest.fn(),
-      };
+      prisma.$transaction.mockImplementation(
+        async (fn: (tx: MockPrismaService) => Promise<unknown>) => fn(prisma),
+      );
+      prisma.impersonationSession.findUnique.mockResolvedValue(
+        impersonationSession,
+      );
       prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
-      prisma.session.delete.mockResolvedValue(session);
+      prisma.session.deleteMany.mockResolvedValue({ count: 1 });
     });
 
     it('ends an active impersonation session successfully', async () => {
@@ -286,16 +350,38 @@ describe('ImpersonationService', () => {
         }),
       );
 
-      expect((prisma as any).impersonationSession.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'imp-session-1' },
-          data: expect.objectContaining({ active: false }),
-        }),
-      );
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.session.deleteMany).toHaveBeenCalledWith({
+        where: { id: session.id, realmId: realm.id, userId: targetUser.id },
+      });
+      expect(prisma.impersonationSession.update).toHaveBeenCalledWith({
+        where: {
+          id: 'imp-session-1',
+          realmId: realm.id,
+          adminUserId: 'admin-1',
+        },
+        data: { active: false, endedAt: expect.any(Date) },
+      });
+    });
+
+    it('can end a session after OAuth cleanup or disabling new impersonations', async () => {
+      prisma.session.deleteMany.mockResolvedValue({ count: 0 });
+      await service.endImpersonation(realmDisabled, 'imp-session-1', 'admin-1');
+      expect(prisma.impersonationSession.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not report or audit success when deleting the OAuth session fails', async () => {
+      prisma.session.deleteMany.mockRejectedValue(new Error('database error'));
+      await expect(
+        service.endImpersonation(realm, 'imp-session-1', 'admin-1'),
+      ).rejects.toThrow('database error');
+      expect(prisma.impersonationSession.update).not.toHaveBeenCalled();
+      expect(eventsService.recordLoginEvent).not.toHaveBeenCalled();
+      expect(eventsService.recordAdminEvent).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundException when impersonation session does not exist', async () => {
-      (prisma as any).impersonationSession.findUnique.mockResolvedValue(null);
+      prisma.impersonationSession.findUnique.mockResolvedValue(null);
 
       await expect(
         service.endImpersonation(realm, 'imp-session-1', 'admin-1'),
@@ -303,7 +389,7 @@ describe('ImpersonationService', () => {
     });
 
     it('throws NotFoundException when session belongs to a different realm', async () => {
-      (prisma as any).impersonationSession.findUnique.mockResolvedValue({
+      prisma.impersonationSession.findUnique.mockResolvedValue({
         ...impersonationSession,
         realmId: 'other-realm',
       });
@@ -320,7 +406,7 @@ describe('ImpersonationService', () => {
     });
 
     it('returns successfully and does nothing when session is already ended', async () => {
-      (prisma as any).impersonationSession.findUnique.mockResolvedValue({
+      prisma.impersonationSession.findUnique.mockResolvedValue({
         ...impersonationSession,
         active: false,
       });
