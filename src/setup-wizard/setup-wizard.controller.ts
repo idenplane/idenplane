@@ -2,11 +2,14 @@ import {
   Controller,
   Get,
   Post,
+  Req,
   Body,
   HttpCode,
   HttpStatus,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
+import type { AuthenticatedAdmin } from '../admin-rbac/admin-principal.service.js';
 import {
   ApiTags,
   ApiOperation,
@@ -16,98 +19,21 @@ import {
 } from '@nestjs/swagger';
 import { SetupWizardService } from './setup-wizard.service.js';
 import {
-  IsString,
-  IsEmail,
-  IsArray,
-  IsOptional,
-  IsBoolean,
-  IsInt,
-  MinLength,
-  Min,
-} from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+  SaveAdminAccountDto,
+  SaveRealmSettingsDto,
+  SaveSmtpConfigDto,
+  SaveClientDto,
+  SmtpTestDto,
+  WizardStatusDto,
+  WizardStateDto,
+  WizardCompletionDto,
+} from './dto/wizard-state.dto.js';
 import { wizardSecrets } from './wizard-secrets.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminAuth } from '../common/decorators/require-admin-auth.decorator.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
 import { AdminScope } from '../common/decorators/admin-access.decorator.js';
-
-class SaveAdminAccountDto {
-  @ApiProperty({ example: 'admin' })
-  @IsString()
-  @MinLength(3)
-  username!: string;
-
-  @ApiProperty({ example: 'admin@example.com' })
-  @IsEmail()
-  email!: string;
-
-  @ApiProperty({ example: 'Password123!' })
-  @IsString()
-  @MinLength(8)
-  password!: string;
-}
-
-class SaveRealmSettingsDto {
-  @ApiProperty({ example: 'my-company' })
-  @IsString()
-  @MinLength(2)
-  name!: string;
-
-  @ApiPropertyOptional({ example: 'My Company' })
-  @IsOptional()
-  @IsString()
-  displayName?: string;
-}
-
-class SaveSmtpConfigDto {
-  @ApiProperty({ example: 'smtp.example.com' })
-  @IsString()
-  host!: string;
-
-  @ApiProperty({ example: 587 })
-  @IsInt()
-  @Min(1)
-  port!: number;
-
-  @ApiPropertyOptional({ example: 'user@example.com' })
-  @IsOptional()
-  @IsString()
-  user?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  password?: string;
-
-  @ApiProperty({ example: 'noreply@example.com' })
-  @IsString()
-  from!: string;
-
-  @ApiPropertyOptional({ default: false })
-  @IsOptional()
-  @IsBoolean()
-  secure?: boolean;
-}
-
-class SaveClientDto {
-  @ApiProperty({ example: 'my-app' })
-  @IsString()
-  @MinLength(3)
-  clientId!: string;
-
-  @ApiProperty({ example: ['http://localhost:3000/callback'] })
-  @IsArray()
-  @IsString({ each: true })
-  redirectUris!: string[];
-}
-
-class SmtpTestDto {
-  @ApiProperty({ example: 'test@example.com' })
-  @IsEmail()
-  to!: string;
-}
 
 /** Every wizard endpoint, without exception, is for a super-admin only. */
 const SUPER_ADMIN = ['super-admin'];
@@ -140,7 +66,11 @@ export class SetupWizardController {
   @Get('status')
   @RequireAdminRoles(SUPER_ADMIN)
   @ApiOperation({ summary: 'Get wizard status and step information' })
-  @ApiResponse({ status: 200, description: 'Wizard status' })
+  @ApiResponse({
+    status: 200,
+    description: 'Wizard status',
+    type: WizardStatusDto,
+  })
   getStatus() {
     return this.wizardService.getWizardStatus();
   }
@@ -151,7 +81,11 @@ export class SetupWizardController {
     summary: 'Get current wizard state',
     description: 'Never includes a password hash or a client secret.',
   })
-  @ApiResponse({ status: 200, description: 'Wizard state' })
+  @ApiResponse({
+    status: 200,
+    description: 'Wizard state',
+    type: WizardStateDto,
+  })
   async getState() {
     return wizardSecrets.publicState(await this.wizardService.getWizardState());
   }
@@ -160,7 +94,11 @@ export class SetupWizardController {
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Save admin account (Step 1)' })
-  @ApiResponse({ status: 200, description: 'Admin account saved' })
+  @ApiResponse({
+    status: 200,
+    description: 'Admin account saved',
+    type: WizardStateDto,
+  })
   @ApiResponse({ status: 400, description: 'Invalid request' })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async saveAdminAccount(@Body() dto: SaveAdminAccountDto) {
@@ -173,7 +111,11 @@ export class SetupWizardController {
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Save realm settings (Step 2)' })
-  @ApiResponse({ status: 200, description: 'Realm settings saved' })
+  @ApiResponse({
+    status: 200,
+    description: 'Realm settings saved',
+    type: WizardStateDto,
+  })
   @ApiResponse({
     status: 400,
     description: 'Invalid request or realm already exists',
@@ -188,14 +130,38 @@ export class SetupWizardController {
   @Post('smtp-config')
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Save SMTP configuration (Step 3)' })
-  @ApiResponse({ status: 200, description: 'SMTP config saved' })
+  @ApiOperation({
+    summary: 'Save SMTP configuration (Step 3)',
+    description:
+      'The password placeholder keeps the saved password only for the same host, port, user and TLS setting.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'SMTP config saved',
+    type: WizardStateDto,
+  })
   @ApiResponse({ status: 400, description: 'Invalid SMTP configuration' })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async saveSmtpConfig(@Body() dto: SaveSmtpConfigDto) {
     return wizardSecrets.publicState(
       await this.wizardService.saveSmtpConfig(dto),
     );
+  }
+
+  @Post('smtp/skip')
+  @RequireAdminRoles(SUPER_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Skip SMTP and discard saved mail settings (Step 3)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'SMTP skipped',
+    type: WizardStateDto,
+  })
+  @ApiResponse({ status: 409, description: 'Setup is already complete' })
+  async skipSmtp() {
+    return wizardSecrets.publicState(await this.wizardService.skipSmtp());
   }
 
   @Post('smtp/test')
@@ -231,28 +197,32 @@ export class SetupWizardController {
   @ApiOperation({
     summary: 'Save client application (Step 4)',
     description:
-      'The response carries the generated client secret, once. It is never ' +
-      'stored in plaintext or returned again.',
+      'Save the client ID and redirect URIs. Completion registers a public client with PKCE and no secret.',
   })
-  @ApiResponse({ status: 200, description: 'Client created and saved' })
+  @ApiResponse({
+    status: 200,
+    description: 'Client settings saved',
+    type: WizardStateDto,
+  })
   @ApiResponse({
     status: 400,
-    description: 'Invalid client configuration or realm not found',
+    description: 'Invalid client configuration or missing realm settings',
   })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async saveClient(@Body() dto: SaveClientDto) {
-    const saved = await this.wizardService.saveClient(dto);
-    return {
-      ...wizardSecrets.publicState(saved),
-      clientSecret: saved.clientSecret,
-    };
+    return wizardSecrets.publicState(await this.wizardService.saveClient(dto));
   }
 
   @Post('sdk-generated')
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Mark SDK step as completed (Step 5)' })
-  @ApiResponse({ status: 200, description: 'SDK step marked as completed' })
+  @ApiResponse({
+    status: 200,
+    description: 'SDK step marked as completed',
+    type: WizardStateDto,
+  })
+  @ApiResponse({ status: 400, description: 'Required steps incomplete' })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async markSdkGenerated() {
     return wizardSecrets.publicState(
@@ -263,8 +233,15 @@ export class SetupWizardController {
   @Post('complete')
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Complete the wizard and finalize setup' })
-  @ApiResponse({ status: 200, description: 'Wizard completed successfully' })
+  @ApiOperation({
+    summary:
+      'Create the realm, its admin and public client together and close setup',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Wizard completed successfully',
+    type: WizardCompletionDto,
+  })
   @ApiResponse({
     status: 400,
     description: 'Cannot complete wizard - required steps incomplete',
@@ -273,15 +250,22 @@ export class SetupWizardController {
     status: 409,
     description: 'Setup is already complete, or the realm already exists',
   })
-  completeWizard() {
-    return this.wizardService.completeWizard();
+  completeWizard(@Req() req: Request & { adminUser?: AuthenticatedAdmin }) {
+    return this.wizardService.completeWizard(
+      req.adminUser?.userId ?? 'api-key',
+      req.ip,
+    );
   }
 
   @Post('skip')
   @RequireAdminRoles(SUPER_ADMIN)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Skip the wizard (for advanced users)' })
-  @ApiResponse({ status: 200, description: 'Wizard skipped' })
+  @ApiOperation({ summary: 'Discard the draft and permanently skip setup' })
+  @ApiResponse({
+    status: 200,
+    description: 'Wizard skipped',
+    type: WizardStateDto,
+  })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async skipWizard() {
     return wizardSecrets.publicState(await this.wizardService.skipWizard());
@@ -296,7 +280,11 @@ export class SetupWizardController {
       'Only clears the wizard state; never touches realms, users or ' +
       'clients. Refused once setup is completed or skipped.',
   })
-  @ApiResponse({ status: 200, description: 'Wizard answers cleared' })
+  @ApiResponse({
+    status: 200,
+    description: 'Wizard answers cleared',
+    type: WizardStateDto,
+  })
   @ApiResponse({ status: 409, description: 'Setup is already complete' })
   async resetWizard() {
     return wizardSecrets.publicState(await this.wizardService.resetWizard());

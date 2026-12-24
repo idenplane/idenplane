@@ -30,7 +30,7 @@ The following parameters are supported based on the grant type:
 | `code_verifier` | Conditional | Required for PKCE authorization_code |
 | `refresh_token` | Conditional | Required for refresh_token grant |
 | `scope` | No | Space-separated list of requested scopes: the built-in OIDC scopes and the client's own client scopes. See [Scopes](#scopes) |
-| `resource` | No | URI of a resource server in the realm (RFC 8707). Repeat for several APIs. A token for a resource requires at least one granted scope, including when the code or refresh token already names the resource. See [Protecting an API](../guides/protecting-an-api.mdx) |
+| `resource` | No | URI of a resource server in the realm (RFC 8707). Repeat for several APIs. A token for a resource requires at least one granted scope, including when the code or refresh token already names the resource. Each API with `requireApiScope` enabled must have at least one of its `apiScopes` granted. See [Protecting an API](../guides/protecting-an-api.mdx) |
 | `device_code` | Conditional | Required for device_code grant |
 | `api_key` | Conditional | Required for the API key grant: a service account's API key |
 | `acr_values` | No | Requested Authentication Context Class Reference |
@@ -132,7 +132,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 | `invalid_request` | Missing or invalid parameter |
 | `invalid_client` | Client authentication failed |
 | `invalid_grant` | Invalid authorization code or refresh token |
-| `invalid_scope` | HTTP 400. The caller requested a scope it does not hold, or the grant has no scopes for a token targeting a resource server. This includes [token exchange](../guides/token-exchange.mdx). |
+| `invalid_scope` | HTTP 400. The caller requested a scope it does not hold, or the granted scopes do not meet a target resource server's scope requirement. This includes [token exchange](../guides/token-exchange.mdx). |
 | `invalid_target` | A `resource` is not an absolute URI, names no resource server of the realm, or is not covered by the grant (RFC 8707) |
 | `unauthorized_client` | Client not authorized for this grant type |
 | `unsupported_grant_type` | Grant type not supported, including `password` and `mfa_otp`, removed in 1.0 (see [Password grant (removed in 1.0)](../guides/authentication.mdx#password-grant-deprecated)) |

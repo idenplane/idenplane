@@ -52,6 +52,36 @@ func TestMapClientSettingsSince019_SendsOnlyWhatIsConfigured(t *testing.T) {
 	}
 }
 
+func TestMapClientSettingsSince019_APIScopes(t *testing.T) {
+	ctx := context.Background()
+	for _, required := range []bool{true, false} {
+		names := []string{}
+		if required {
+			names = []string{"orders:read"}
+		}
+		scopes, _ := types.SetValueFrom(ctx, types.StringType, names)
+		plan := ClientResourceModel{APIScopes: scopes, RequireAPIScope: types.BoolValue(required)}
+		var out client.ClientSettingsSince019
+		if diags := mapClientSettingsSince019(ctx, plan, &out); diags.HasError() {
+			t.Fatal(diags)
+		}
+		body := mustJSON(out)
+		want := mustJSON(map[string]interface{}{"apiScopes": names, "requireApiScope": required})
+		if !sameJSON(body, want) {
+			t.Errorf("got %s, want %s", body, want)
+		}
+		var data client.Client
+		if err := json.Unmarshal([]byte(body), &data); err != nil {
+			t.Fatal(err)
+		}
+		var state ClientResourceModel
+		mapClientToState(ctx, &data, &state)
+		if !state.APIScopes.Equal(scopes) || !state.RequireAPIScope.Equal(plan.RequireAPIScope) {
+			t.Errorf("unexpected API settings for %s", body)
+		}
+	}
+}
+
 func TestMapClientSettingsSince019_EmptyValuesRemove(t *testing.T) {
 	ctx := context.Background()
 	empty, _ := types.ListValueFrom(ctx, types.StringType, []string{})

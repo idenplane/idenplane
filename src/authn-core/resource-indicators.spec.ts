@@ -46,6 +46,87 @@ describe('resource indicators (RFC 8707)', () => {
   });
 
   describe('missingResourceScope', () => {
+    const server = (uri: string, names: string[], requireApiScope = true) => ({
+      resourceIdentifier: uri,
+      requireApiScope,
+      apiScopes: names.map((name) => ({ clientScope: { name } })),
+    });
+
+    it.each<[string[], boolean]>([
+      [['profile'], true],
+      [['orders:read'], true],
+      [['orders:read', 'billing:read'], false],
+      [['profile', 'billing:read', 'orders:write'], false],
+      [['orders:write billing:read'], false],
+    ])('checks every enforcing API against %j', async (scopes, missing) => {
+      const prisma = db([]);
+      prisma.client.findMany.mockResolvedValue([
+        server(API, ['orders:read', 'orders:write']),
+        server(BILLING, ['billing:read']),
+        server('urn:other', ['unrelated'], false),
+      ]);
+      await expect(
+        missingResourceScope(prisma as never, 'realm-1', [...scopes], {
+          clientId: 'app',
+          resources: [API, BILLING, 'urn:other'],
+        }),
+      ).resolves.toBe(missing);
+    });
+
+    it('fails closed after the last API scope is deleted', async () => {
+      const prisma = db([]);
+      prisma.client.findMany.mockResolvedValue([server(API, [])]);
+      await expect(
+        missingResourceScope(prisma as never, 'realm-1', ['orders:read'], {
+          clientId: API,
+        }),
+      ).resolves.toBe(true);
+    });
+
+    it.each([
+      { clientId: API },
+      { clientId: 'app', mappedAudiences: [API] },
+      { clientId: 'exchange-target', resourceIdentifier: API },
+      { clientId: 'app', resources: [API] },
+    ])('requires a listed permission only on opt-in for %j', async (target) => {
+      const prisma = db([]);
+      for (const required of [false, true]) {
+        prisma.client.findMany.mockResolvedValue([
+          server(API, ['orders:read'], required),
+        ]);
+        await expect(
+          missingResourceScope(prisma as never, 'realm-1', ['profile'], target),
+        ).resolves.toBe(required);
+        expect(prisma.client.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              realmId: 'realm-1',
+              resourceIdentifier: { in: [API] },
+            },
+          }),
+        );
+      }
+    });
+
+    it('checks only explicit resources when they replace the usual audiences', async () => {
+      const prisma = db([BILLING]);
+      await expect(
+        missingResourceScope(prisma as never, 'realm-1', ['profile'], {
+          clientId: API,
+          resources: [BILLING],
+          mappedAudiences: [API],
+        }),
+      ).resolves.toBe(false);
+      expect(prisma.client.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId: 'realm-1',
+            resourceIdentifier: { in: [BILLING] },
+          },
+        }),
+      );
+    });
+
     it('checks a URI used as the client ID against resource servers of this realm', async () => {
       const prisma = db([API]);
       await expect(
@@ -65,7 +146,7 @@ describe('resource indicators (RFC 8707)', () => {
       ).resolves.toBe(false);
     });
 
-    it('needs no lookup for resolved resources, ordinary IDs or scoped grants', async () => {
+    it('needs no lookup for an empty grant to an explicit resource or an ordinary ID', async () => {
       const prisma = db([]);
       const check = (
         clientId: string,
@@ -78,7 +159,7 @@ describe('resource indicators (RFC 8707)', () => {
         });
       await expect(check('app', [' ', ''], [API])).resolves.toBe(true);
       await expect(check('app', [])).resolves.toBe(false);
-      await expect(check(API, ['orders:read'])).resolves.toBe(false);
+      await expect(check('app', ['profile'])).resolves.toBe(false);
       expect(prisma.client.findMany).not.toHaveBeenCalled();
     });
   });
