@@ -408,7 +408,7 @@ export class AdminAuthController {
     // enrolled, needs the same recent proof as a required one.
     if (req.adminPrincipal.mfaEnrolled) assertRecentAdminMfa(admin);
     const { rateLimitHeaders, ...token } =
-      await this.adminAuthService.changePassword(
+      await this.adminAuthService.renewSignIn(
         admin,
         body.currentPassword,
         body.newPassword,

@@ -373,7 +373,12 @@ export class AdminAuthService implements OnModuleDestroy {
     return this.issueAdminToken(user, roles, proof, sessionStartedAt);
   }
 
-  async changePassword(
+  /**
+   * Changes the admin's own password and returns a new token for the current
+   * session. Named for what it returns: the result is a session token, never
+   * a password.
+   */
+  async renewSignIn(
     admin: AuthenticatedAdmin,
     currentPassword: string,
     newPassword: string,

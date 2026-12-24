@@ -479,7 +479,7 @@ describe('AdminAuthService', () => {
     };
     const ip = '192.0.2.11';
     const change = () =>
-      service.changePassword(admin, 'old-sample', 'next-sample-value', ip);
+      service.renewSignIn(admin, 'old-sample', 'next-sample-value', ip);
     const cutoff = new Date();
     const tx = createMockPrismaService();
 
@@ -577,7 +577,7 @@ describe('AdminAuthService', () => {
         passwordHistoryCount: 0,
       });
       await expect(
-        service.changePassword(admin, 'same', 'same', ip),
+        service.renewSignIn(admin, 'same', 'same', ip),
       ).rejects.toMatchObject({ response: { code: 'password_reused' } });
       expect(policy.validate).not.toHaveBeenCalled();
       expect(tx.user.updateMany).not.toHaveBeenCalled();
