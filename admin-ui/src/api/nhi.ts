@@ -247,6 +247,16 @@ export async function deleteNhiIdentity(
 
 // ── Lifecycle API functions ───────────────────────────────────────────────────
 
+export async function activateNhiIdentity(
+  realmName: string,
+  id: string,
+): Promise<NhiIdentity> {
+  const { data } = await apiClient.post<NhiIdentity>(
+    `/realms/${encodeURIComponent(realmName)}/nhi/${encodeURIComponent(id)}/activate`,
+  );
+  return data;
+}
+
 export async function suspendNhiIdentity(
   realmName: string,
   id: string,

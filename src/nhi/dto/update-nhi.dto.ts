@@ -30,7 +30,13 @@ export class UpdateNhiIdentityDto {
   @IsBoolean()
   enabled?: boolean;
 
-  @ApiPropertyOptional({ enum: NhiLifecycleStatus })
+  @ApiPropertyOptional({
+    enum: NhiLifecycleStatus,
+    description:
+      'Uses the same transitions and audit trail as the lifecycle actions. ' +
+      'Activate from PROVISIONING, suspend from ACTIVE, reactivate from SUSPENDED. ' +
+      'Decommissioning is final and revokes all credentials.',
+  })
   @IsOptional()
   @IsEnum(NhiLifecycleStatus)
   lifecycleStatus?: NhiLifecycleStatus;

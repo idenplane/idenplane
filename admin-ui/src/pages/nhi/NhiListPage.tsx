@@ -67,6 +67,7 @@ export default function NhiListPage() {
         </CanWrite>
       </div>
 
+      <p className="mb-3 text-sm text-muted">{t('activationHint')}</p>
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
         <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
           <thead className="bg-sunken">

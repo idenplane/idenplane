@@ -102,6 +102,9 @@ describe('NhiService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: MockPrismaService) => Promise<unknown>) => fn(prisma),
+    );
     cryptoService = {
       generateSecret: jest.fn(),
       hashSecret: jest.fn(),
@@ -200,9 +203,14 @@ describe('NhiService', () => {
       const updated = { ...mockIdentity, description: 'Updated description' };
       prisma.nhiIdentity.update.mockResolvedValue(updated);
 
-      const result = await service.update(mockRealm, 'nhi-uuid-1', {
-        description: 'Updated description',
-      });
+      const result = await service.update(
+        mockRealm,
+        'nhi-uuid-1',
+        {
+          description: 'Updated description',
+        },
+        'admin-1',
+      );
 
       expect(result).toEqual(updated);
     });
@@ -215,7 +223,12 @@ describe('NhiService', () => {
       });
 
       await expect(
-        service.update(mockRealm, 'nhi-uuid-1', { name: 'taken-name' }),
+        service.update(
+          mockRealm,
+          'nhi-uuid-1',
+          { name: 'taken-name' },
+          'admin-1',
+        ),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -223,7 +236,7 @@ describe('NhiService', () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.update(mockRealm, 'nonexistent', { name: 'x' }),
+        service.update(mockRealm, 'nonexistent', { name: 'x' }, 'admin-1'),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -251,9 +264,191 @@ describe('NhiService', () => {
 
   // ── Lifecycle operations ─────────────────────────────────────────────────
 
+  describe('lifecycle transitions', () => {
+    it('activates only the scoped provisioning identity and audits the admin in the transaction', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue({
+        ...mockIdentity,
+        enabled: false,
+      });
+      const activated = {
+        ...mockIdentity,
+        enabled: false,
+        lifecycleStatus: 'ACTIVE',
+      };
+      prisma.nhiIdentity.update.mockResolvedValue(activated);
+
+      await expect(
+        service.activate(mockRealm, mockIdentity.id, 'admin-1'),
+      ).resolves.toEqual(activated);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.nhiIdentity.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: mockIdentity.id,
+            realmId: mockRealm.id,
+            lifecycleStatus: 'PROVISIONING',
+          },
+          data: expect.objectContaining({
+            lifecycleStatus: 'ACTIVE',
+            suspendedAt: null,
+            enabled: undefined,
+          }),
+        }),
+      );
+      expect(prisma.nhiAuditLog.create).toHaveBeenCalledWith({
+        data: {
+          realmId: mockRealm.id,
+          nhiIdentityId: mockIdentity.id,
+          action: 'ACTIVATED',
+          details: {
+            adminUserId: 'admin-1',
+            from: 'PROVISIONING',
+            to: 'ACTIVE',
+          },
+        },
+      });
+    });
+
+    it.each([
+      ['activate', 'ACTIVE'],
+      ['activate', 'SUSPENDED'],
+      ['activate', 'DECOMMISSIONED'],
+      ['suspend', 'PROVISIONING'],
+      ['suspend', 'SUSPENDED'],
+      ['suspend', 'DECOMMISSIONED'],
+      ['reactivate', 'ACTIVE'],
+      ['reactivate', 'DECOMMISSIONED'],
+      ['decommission', 'DECOMMISSIONED'],
+    ] as const)(
+      'refuses %s from %s before writing anything',
+      async (action, lifecycleStatus) => {
+        prisma.nhiIdentity.findFirst.mockResolvedValue({
+          ...mockIdentity,
+          lifecycleStatus,
+        });
+        await expect(
+          service[action](mockRealm, mockIdentity.id, 'admin-1'),
+        ).rejects.toThrow(ConflictException);
+        expect(prisma.nhiIdentity.update).not.toHaveBeenCalled();
+        expect(prisma.nhiCredential.updateMany).not.toHaveBeenCalled();
+        expect(prisma.nhiAuditLog.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not activate an identity from another realm', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(null);
+      await expect(
+        service.activate(mockRealm, mockIdentity.id, 'admin-1'),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.nhiIdentity.update).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict without recording a successful transition after a concurrent change', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiIdentity.update.mockRejectedValue({ code: 'P2025' });
+      await expect(
+        service.activate(mockRealm, mockIdentity.id, 'admin-1'),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.nhiAuditLog.create).not.toHaveBeenCalled();
+    });
+
+    it('fails the transaction if the audit cannot be written', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiAuditLog.create.mockRejectedValue(
+        new Error('audit unavailable'),
+      );
+      await expect(
+        service.activate(mockRealm, mockIdentity.id, 'admin-1'),
+      ).rejects.toThrow('audit unavailable');
+    });
+
+    it.each([
+      ['PROVISIONING', 'ACTIVE', 'ACTIVATED'],
+      ['ACTIVE', 'SUSPENDED', 'SUSPENDED'],
+      ['SUSPENDED', 'ACTIVE', 'REACTIVATED'],
+      ['ACTIVE', 'DECOMMISSIONED', 'DECOMMISSIONED'],
+      ['SUSPENDED', 'DECOMMISSIONED', 'DECOMMISSIONED'],
+    ] as const)(
+      'uses the same rules and audit for PUT from %s to %s',
+      async (from, to, action) => {
+        prisma.nhiIdentity.findFirst.mockResolvedValue({
+          ...mockIdentity,
+          lifecycleStatus: from,
+        });
+        await service.update(
+          mockRealm,
+          mockIdentity.id,
+          { lifecycleStatus: to, description: 'new' },
+          'admin-1',
+        );
+        expect(prisma.nhiIdentity.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              description: 'new',
+              lifecycleStatus: to,
+              suspendedAt: to === 'SUSPENDED' ? expect.any(Date) : null,
+              ...(to === 'DECOMMISSIONED' && {
+                enabled: false,
+                decommissionedAt: expect.any(Date),
+              }),
+            }),
+          }),
+        );
+        expect(prisma.nhiCredential.updateMany).toHaveBeenCalledTimes(
+          to === 'DECOMMISSIONED' ? 1 : 0,
+        );
+        expect(prisma.nhiAuditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            action,
+            details: { adminUserId: 'admin-1', from, to },
+          }),
+        });
+      },
+    );
+
+    it.each([
+      ['DECOMMISSIONED', { lifecycleStatus: 'ACTIVE' }],
+      ['DECOMMISSIONED', { enabled: true }],
+      ['PROVISIONING', { lifecycleStatus: 'SUSPENDED' }],
+      ['ACTIVE', { lifecycleStatus: 'PROVISIONING' }],
+    ] as const)(
+      'prevents PUT from bypassing lifecycle rules for %s',
+      async (from, dto) => {
+        prisma.nhiIdentity.findFirst.mockResolvedValue({
+          ...mockIdentity,
+          lifecycleStatus: from,
+        });
+        await expect(
+          service.update(mockRealm, mockIdentity.id, dto, 'admin-1'),
+        ).rejects.toThrow(ConflictException);
+        expect(prisma.nhiIdentity.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does not repeat a transition when PUT echoes the current status', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue({
+        ...mockIdentity,
+        lifecycleStatus: 'SUSPENDED',
+      });
+      await service.update(
+        mockRealm,
+        mockIdentity.id,
+        { lifecycleStatus: 'SUSPENDED' },
+        'admin-1',
+      );
+      expect(
+        prisma.nhiIdentity.update.mock.calls[0][0].data,
+      ).not.toHaveProperty('suspendedAt');
+      expect(prisma.nhiAuditLog.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('suspend', () => {
     it('should suspend an NHI identity', async () => {
-      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiIdentity.findFirst.mockResolvedValue({
+        ...mockIdentity,
+        lifecycleStatus: 'ACTIVE',
+      });
       const suspended = {
         ...mockIdentity,
         lifecycleStatus: 'SUSPENDED',
@@ -261,12 +456,16 @@ describe('NhiService', () => {
       };
       prisma.nhiIdentity.update.mockResolvedValue(suspended);
 
-      const result = await service.suspend(mockRealm, 'nhi-uuid-1');
+      const result = await service.suspend(mockRealm, 'nhi-uuid-1', 'admin-1');
 
       expect(result.lifecycleStatus).toBe('SUSPENDED');
       expect(prisma.nhiIdentity.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'nhi-uuid-1', realmId: 'realm-1' },
+          where: {
+            id: 'nhi-uuid-1',
+            realmId: 'realm-1',
+            lifecycleStatus: 'ACTIVE',
+          },
           data: expect.objectContaining({
             lifecycleStatus: 'SUSPENDED',
             suspendedAt: expect.any(Date),
@@ -278,9 +477,9 @@ describe('NhiService', () => {
     it('should throw NotFoundException when identity does not exist', async () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(null);
 
-      await expect(service.suspend(mockRealm, 'nonexistent')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.suspend(mockRealm, 'nonexistent', 'admin-1'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -299,7 +498,11 @@ describe('NhiService', () => {
       };
       prisma.nhiIdentity.update.mockResolvedValue(reactivated);
 
-      const result = await service.reactivate(mockRealm, 'nhi-uuid-1');
+      const result = await service.reactivate(
+        mockRealm,
+        'nhi-uuid-1',
+        'admin-1',
+      );
 
       expect(result.lifecycleStatus).toBe('ACTIVE');
     });
@@ -307,16 +510,16 @@ describe('NhiService', () => {
     it('should throw ConflictException when identity is not suspended', async () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
 
-      await expect(service.reactivate(mockRealm, 'nhi-uuid-1')).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.reactivate(mockRealm, 'nhi-uuid-1', 'admin-1'),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('should throw NotFoundException when identity does not exist', async () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.reactivate(mockRealm, 'nonexistent'),
+        service.reactivate(mockRealm, 'nonexistent', 'admin-1'),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -333,7 +536,11 @@ describe('NhiService', () => {
       };
       prisma.nhiIdentity.update.mockResolvedValue(decommissioned);
 
-      const result = await service.decommission(mockRealm, 'nhi-uuid-1');
+      const result = await service.decommission(
+        mockRealm,
+        'nhi-uuid-1',
+        'admin-1',
+      );
 
       expect(result.lifecycleStatus).toBe('DECOMMISSIONED');
       expect(result.enabled).toBe(false);
@@ -347,7 +554,7 @@ describe('NhiService', () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.decommission(mockRealm, 'nonexistent'),
+        service.decommission(mockRealm, 'nonexistent', 'admin-1'),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -372,10 +579,12 @@ describe('NhiService', () => {
         name: 'test-credential',
       });
 
-      expect(result.plainKey).toBe(
-        'abcd1234ef567890abcd1234ef567890abcd1234ef567890abcd1234ef567890',
-      );
-      expect(result.keyWarning).toBeDefined();
+      expect(result).toMatchObject({
+        plainKey:
+          'abcd1234ef567890abcd1234ef567890abcd1234ef567890abcd1234ef567890',
+        keyWarning: expect.any(String),
+        status: 'identity_inactive',
+      });
       expect(cryptoService.generateSecret).toHaveBeenCalledWith(32);
       expect(cryptoService.hashSecret).toHaveBeenCalled();
       expect(prisma.nhiCredential.create).toHaveBeenCalledWith(
@@ -403,7 +612,10 @@ describe('NhiService', () => {
         name: 'client-secret',
       });
 
-      expect(result.plainKey).toBe('f'.repeat(64));
+      expect(result).toMatchObject({
+        plainKey: 'f'.repeat(64),
+        status: 'identity_inactive',
+      });
       expect(cryptoService.hashSecret).toHaveBeenCalledWith('f'.repeat(64));
       expect(prisma.nhiCredential.create.mock.calls[0][0].data).toMatchObject({
         credentialType: 'OAUTH',
@@ -590,7 +802,9 @@ describe('NhiService', () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.createCredential(mockRealm, 'nonexistent', {}),
+        service.createCredential(mockRealm, 'nonexistent', {
+          name: 'test-cred',
+        }),
       ).rejects.toThrow(NotFoundException);
     });
   });
