@@ -1,21 +1,11 @@
-import { useState, type FormEvent, useCallback } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { saveRealmSettings, type RealmSettingsData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import { useT, type TranslationKey } from '../../../i18n';
 
-/**
- * Validates realm name according to Keycloak conventions:
- * - Lowercase letters, numbers, and hyphens only
- * - Must start with a letter
- * - Cannot end with a hyphen
- * - Minimum 2 characters
- */
 function validateRealmName(name: string): TranslationKey<'setup-wizard'> | null {
-  if (!name) {
-    return 'realm.error.required';
-  }
   if (name.length < 2) {
     return 'realm.error.tooShort';
   }
@@ -25,48 +15,29 @@ function validateRealmName(name: string): TranslationKey<'setup-wizard'> | null 
   if (!/^[a-z][a-z0-9-]*[a-z0-9]$/.test(name)) {
     return 'realm.error.chars';
   }
+  if (name === 'master' || name === 'public') return 'realm.error.reserved';
   return null;
 }
 
 export default function RealmSettingsStep() {
   const { t } = useT('setup-wizard');
-  const { setRealmSettings } = useWizard();
+  const { draft, formRef, next } = useWizard();
   const [form, setForm] = useState<RealmSettingsData>({
-    name: '',
-    displayName: '',
+    name: draft.realmName ?? '',
+    displayName: draft.realmDisplayName ?? '',
   });
-  const [localError, setLocalError] = useState<string | null>(null);
-
   const realmNameError = form.name ? validateRealmName(form.name) : null;
-  const isFormValid = form.name && !realmNameError;
 
   const mutation = useMutation({
-    mutationFn: (data: RealmSettingsData) => saveRealmSettings(data),
-    onSuccess: (result) => {
-      if (result.realmName) {
-        setRealmSettings({
-          name: result.realmName,
-          displayName: result.realmDisplayName || undefined,
-        });
-      }
-    },
+    mutationKey: ['setup-wizard'],
+    mutationFn: saveRealmSettings,
+    onSuccess: next,
   });
 
-  const handleSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault();
-      setLocalError(null);
-
-      const nameError = validateRealmName(form.name);
-      if (nameError) {
-        setLocalError(t(nameError));
-        return;
-      }
-
-      mutation.mutate(form);
-    },
-    [form, mutation, t],
-  );
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (form.name && !realmNameError) mutation.mutate(form);
+  }
 
   return (
     <div className="max-w-xl">
@@ -77,7 +48,7 @@ export default function RealmSettingsStep() {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="realmName" className="mb-1.5 block text-sm font-medium text-muted">
             {t('realm.name')}
@@ -94,7 +65,7 @@ export default function RealmSettingsStep() {
             className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm focus:ring-1 focus:outline-none ${realmNameError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
           />
           {realmNameError ? (
-            <p className="mt-1 text-xs text-danger">{t(realmNameError)}</p>
+            <p role="alert" className="mt-1 text-xs text-danger">{t(realmNameError)}</p>
           ) : (
             <p className="mt-1 text-xs text-subtle">
               {t('realm.nameHint')}
@@ -120,17 +91,6 @@ export default function RealmSettingsStep() {
           </p>
         </div>
 
-        {localError && (
-          <div
-            role="alert"
-            aria-live="assertive"
-            aria-atomic="true"
-            className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
-          >
-            {localError}
-          </div>
-        )}
-
         {mutation.isError && (
           <div
             role="alert"
@@ -142,25 +102,7 @@ export default function RealmSettingsStep() {
           </div>
         )}
 
-        <div className="flex justify-end border-t border-line pt-4">
-          <button
-            type="submit"
-            disabled={mutation.isPending || !isFormValid}
-            className="flex items-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {mutation.isPending ? (
-              <>
-                <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                <span>{t('form.saving')}</span>
-              </>
-            ) : (
-              <span>{t('form.saveContinue')}</span>
-            )}
-          </button>
-        </div>
+        <button type="submit" hidden />
       </form>
     </div>
   );
