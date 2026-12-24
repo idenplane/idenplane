@@ -179,6 +179,7 @@ const AdminApiKeysPage = lazy(
   () => import('./pages/admin-api-keys/AdminApiKeysPage'),
 );
 const AdminMfaPage = lazy(() => import('./pages/mfa/AdminMfaPage'));
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function ProtectedRoute() {
@@ -252,6 +253,7 @@ export default function App() {
             <Route path="/console/mfa" element={<AdminMfaPage />} />
             <Route element={<Layout />}>
               <Route path="/console" element={<DashboardPage />} />
+              <Route path="/console/change-password" element={<ChangePasswordPage />} />
               <Route path="/console/realms" element={<RealmListPage />} />
               <Route
                 path="/console/realms/create"

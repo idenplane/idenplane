@@ -1,6 +1,7 @@
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   UnauthorizedException,
   Logger,
@@ -21,8 +22,15 @@ import { PasswordVerificationService } from '../crypto/password-verification.ser
 import { JwkService } from '../crypto/jwk.service.js';
 import { RateLimitService } from '../rate-limit/rate-limit.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
+import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
+import { SessionsService } from '../sessions/sessions.service.js';
+import { EventsService } from '../events/events.service.js';
+import { OperationType, ResourceType } from '../events/event-types.js';
+import { serverText } from '../theme/server-messages.js';
 import {
+  ADMIN_MFA_CHALLENGE,
   AdminMfaService,
+  type AdminLoginChallenge,
   type AdminMfaMethod,
   type AdminMfaProof,
 } from '../admin-mfa/admin-mfa.service.js';
@@ -33,6 +41,7 @@ import {
   ADMIN_TOKEN_TTL_SECONDS,
 } from './admin-token-ttl.js';
 import {
+  ADMIN_PASSWORD_PROOF_MS_CLAIM,
   ADMIN_TOKEN_ISSUED_MS_CLAIM,
   adminUserRevocationKey,
   issuedBeforeRevocation,
@@ -42,6 +51,9 @@ import { findUserByLoginName } from '../login/login-identifier.js';
 export { ADMIN_TOKEN_TTL_SECONDS };
 
 const API_KEY_SESSION_PURPOSE = 'admin-console-api-key';
+
+type SessionProof = Pick<AdminMfaProof, 'amr' | 'acr'> &
+  Pick<AuthenticatedAdmin, 'authTime' | 'passwordProofAt'>;
 
 /** A signed admin token, as the sign-in routes return it. */
 export interface AdminTokenResponse {
@@ -67,6 +79,13 @@ const PASSWORD_ONLY: Pick<AdminMfaProof, 'amr' | 'acr'> = {
 const CHALLENGE_GONE =
   'The sign-in has expired or had too many attempts. Sign in again.';
 
+function passwordReused() {
+  return new BadRequestException({
+    code: 'password_reused',
+    message: serverText('msgPasswordUsedRecently'),
+  });
+}
+
 @Injectable()
 export class AdminAuthService implements OnModuleDestroy {
   private readonly logger = new Logger(AdminAuthService.name);
@@ -82,6 +101,9 @@ export class AdminAuthService implements OnModuleDestroy {
     private readonly bruteForceService: BruteForceService,
     private readonly adminMfa: AdminMfaService,
     private readonly crypto: CryptoService,
+    private readonly passwordPolicy: PasswordPolicyService,
+    private readonly sessions: SessionsService,
+    private readonly events: EventsService,
     @Optional() private readonly certificates?: ClientCertificateSource,
   ) {
     this.cleanupInterval = setInterval(() => {
@@ -173,6 +195,9 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    // A sign-in that reads the old hash must not outlive a password
+    // change just because verification or the MFA step finished later.
+    const sessionStartedAt = Date.now();
     const user = await findUserByLoginName(
       this.prisma,
       masterRealm.id,
@@ -238,7 +263,10 @@ export class AdminAuthService implements OnModuleDestroy {
     // (left over from a removed factor) are not a factor.
     const methods = await this.adminMfa.methods(user.id);
     if (methods.some((m) => m !== 'recovery')) {
-      const mfaToken = await this.adminMfa.createChallenge(user.id);
+      const mfaToken = await this.adminMfa.createChallenge(
+        user.id,
+        sessionStartedAt,
+      );
       return {
         mfa_required: true,
         mfa_token: mfaToken,
@@ -250,7 +278,12 @@ export class AdminAuthService implements OnModuleDestroy {
     // ── Reset brute-force counters on successful login ────────────────────────
     await this.bruteForceService.resetFailures(masterRealm.id, user.id);
 
-    const issued = await this.issueAdminToken(user, roles, PASSWORD_ONLY);
+    const issued = await this.issueAdminToken(
+      user,
+      roles,
+      PASSWORD_ONLY,
+      sessionStartedAt,
+    );
     const { required } = await this.adminMfa.policy();
     return {
       ...issued,
@@ -284,7 +317,7 @@ export class AdminAuthService implements OnModuleDestroy {
     );
     if (!proof) throw new UnauthorizedException('Invalid code');
     return {
-      ...(await this.finishMfaLogin(mfaToken, challenge.userId, proof)),
+      ...(await this.finishMfaLogin(mfaToken, challenge, proof)),
       rateLimitHeaders,
     };
   }
@@ -319,25 +352,153 @@ export class AdminAuthService implements OnModuleDestroy {
     );
     if (!proof) throw new UnauthorizedException('Passkey not accepted');
     return {
-      ...(await this.finishMfaLogin(mfaToken, challenge.userId, proof)),
+      ...(await this.finishMfaLogin(mfaToken, challenge, proof)),
       rateLimitHeaders,
     };
   }
 
   private async finishMfaLogin(
     mfaToken: string,
-    userId: string,
+    { userId, sessionStartedAt }: AdminLoginChallenge,
     proof: AdminMfaProof,
   ): Promise<AdminTokenResponse> {
     // Two correct answers sent at once: only one completes the sign-in.
     if (!(await this.adminMfa.consumeChallenge(mfaToken))) {
       throw new UnauthorizedException('This sign-in was already completed');
     }
-    const { user, roles, realmId } = await this.adminAccount(userId);
+    const { user, roles, realm } = await this.adminAccount(userId);
     if (user.passwordChangeRequired)
       throw new UnauthorizedException(CHALLENGE_GONE);
-    await this.bruteForceService.resetFailures(realmId, user.id);
-    return this.issueAdminToken(user, roles, proof);
+    await this.bruteForceService.resetFailures(realm.id, user.id);
+    return this.issueAdminToken(user, roles, proof, sessionStartedAt);
+  }
+
+  async changePassword(
+    admin: AuthenticatedAdmin,
+    currentPassword: string,
+    newPassword: string,
+    ip: string,
+  ): Promise<
+    AdminTokenResponse & { rateLimitHeaders: Record<string, string> }
+  > {
+    const rateLimitHeaders = await this.checkSignInRate(ip);
+    const { user, roles, realm } = await this.adminAccount(admin.userId);
+    if (
+      !user.passwordHash ||
+      user.passwordChangeRequired ||
+      admin.sessionStartedAt === undefined
+    ) {
+      throw new UnauthorizedException('Sign in again to change your password');
+    }
+    if (
+      (await this.bruteForceService.checkIpLocked(realm, ip)).locked ||
+      this.bruteForceService.checkLocked(realm, user).locked
+    ) {
+      throw new HttpException(
+        'Too many failed attempts. Try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    // Do not upgrade a migrated hash here. The write below must replace
+    // exactly the hash that this request verified.
+    if (!(await this.passwords.check(user, currentPassword)).valid) {
+      await this.bruteForceService.recordFailure(realm, user.id, ip);
+      throw new BadRequestException({
+        code: 'incorrect_current_password',
+        message: serverText('msgCurrentPasswordIncorrect'),
+      });
+    }
+    if (newPassword === currentPassword) throw passwordReused();
+    const validation = await this.passwordPolicy.validate(realm, newPassword);
+    if (!validation.valid) {
+      throw new BadRequestException({
+        code: 'password_policy',
+        message: validation.errors,
+        violations: validation.violations,
+        minLength: realm.passwordMinLength,
+      });
+    }
+    if (
+      realm.passwordHistoryCount > 0 &&
+      (await this.passwordPolicy.checkHistory(
+        user.id,
+        realm.id,
+        newPassword,
+        realm.passwordHistoryCount,
+      ))
+    ) {
+      throw passwordReused();
+    }
+
+    const passwordHash = await this.crypto.hashPassword(newPassword);
+    const revokedAt = await this.sessions.changeCredentialsAndRevokeSessions(
+      realm,
+      user.id,
+      async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: {
+            id: user.id,
+            realmId: realm.id,
+            enabled: true,
+            lockedUntil: user.lockedUntil,
+            passwordHash: user.passwordHash,
+            passwordChangeRequired: user.passwordChangeRequired,
+          },
+          data: {
+            passwordHash,
+            passwordAlgorithm: 'argon2',
+            passwordChangedAt: new Date(),
+            passwordChangeRequired: null,
+          },
+        });
+        if (!count) {
+          throw new ConflictException('Credentials changed. Sign in again.');
+        }
+        // Clear earlier failures under the same row lock. A new lockout
+        // after the change must survive.
+        await this.bruteForceService.resetFailures(realm.id, user.id, tx);
+        await this.passwordPolicy.recordHistory(
+          user.id,
+          realm.id,
+          passwordHash,
+          realm.passwordHistoryCount,
+          user,
+          tx,
+        );
+        // A pending second step already passed the old password check.
+        await tx.pendingAction.deleteMany({
+          where: {
+            type: ADMIN_MFA_CHALLENGE,
+            data: { path: ['userId'], equals: user.id },
+          },
+        });
+      },
+    );
+    await this.events.recordAdminEvent({
+      realmId: realm.id,
+      adminUserId: user.id,
+      operationType: OperationType.UPDATE,
+      resourceType: ResourceType.USER,
+      resourcePath: `admin-accounts/${user.id}/password`,
+      representation: { action: 'change-password' },
+      ipAddress: ip,
+      always: true,
+    });
+    // The cutoff is inclusive, even within one millisecond. Only this new
+    // proof survives it. Neither the session age nor MFA recency restarts.
+    const token = await this.issueAdminToken(
+      user,
+      roles,
+      {
+        amr: admin.amr ?? PASSWORD_ONLY.amr,
+        acr: admin.acr ?? PASSWORD_ONLY.acr,
+        authTime: admin.authTime ?? Math.floor(admin.sessionStartedAt / 1000),
+        passwordProofAt: revokedAt.getTime() + 1,
+      },
+      admin.sessionStartedAt,
+    );
+    return { ...token, rateLimitHeaders };
   }
 
   /**
@@ -359,7 +520,7 @@ export class AdminAuthService implements OnModuleDestroy {
     return this.reissue(
       admin.userId,
       currentToken,
-      proof,
+      { ...proof, passwordProofAt: admin.passwordProofAt },
       admin.sessionStartedAt,
     );
   }
@@ -371,7 +532,7 @@ export class AdminAuthService implements OnModuleDestroy {
   async reissue(
     userId: string,
     currentToken: string | undefined,
-    proof: Pick<AdminMfaProof, 'amr' | 'acr'>,
+    proof: SessionProof,
     sessionStartedAt?: number,
   ): Promise<AdminTokenResponse> {
     const { user, roles } = await this.adminAccount(userId);
@@ -409,7 +570,7 @@ export class AdminAuthService implements OnModuleDestroy {
     ) {
       throw new UnauthorizedException('User does not have admin access');
     }
-    return { user, roles, realmId: masterRealm.id };
+    return { user, roles, realm: masterRealm };
   }
 
   /**
@@ -420,7 +581,7 @@ export class AdminAuthService implements OnModuleDestroy {
   async issueAdminToken(
     user: { id: string; username: string },
     roles: string[],
-    proof: Pick<AdminMfaProof, 'amr' | 'acr'>,
+    proof: SessionProof,
     sessionStartedAt = Date.now(),
   ): Promise<AdminTokenResponse> {
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
@@ -433,7 +594,10 @@ export class AdminAuthService implements OnModuleDestroy {
         preferred_username: user.username,
         amr: proof.amr,
         acr: proof.acr,
-        auth_time: Math.floor(Date.now() / 1000),
+        auth_time: proof.authTime ?? Math.floor(Date.now() / 1000),
+        ...(proof.passwordProofAt !== undefined && {
+          [ADMIN_PASSWORD_PROOF_MS_CLAIM]: proof.passwordProofAt,
+        }),
       },
       sessionStartedAt,
     );
@@ -539,9 +703,8 @@ export class AdminAuthService implements OnModuleDestroy {
       };
     }
 
-    // Keep the initial sign-in timestamp for account-wide revocation. Every
-    // renewal shares the JWT ID, so logout and step-up revoke them together.
-    // The MFA claims, including auth_time, carry over untouched.
+    // Preserve the session start, password proof and MFA claims. Renewals
+    // share a JWT ID, so logout and step-up revoke them together.
     return this.signAdminSession(claims, sessionStartedAt, jti);
   }
 
@@ -643,6 +806,7 @@ export class AdminAuthService implements OnModuleDestroy {
       ? payload['amr'].filter((m): m is string => typeof m === 'string')
       : undefined;
     const authTime = payload['auth_time'];
+    const passwordProofAt = payload[ADMIN_PASSWORD_PROOF_MS_CLAIM];
     const issuedMs = payload[ADMIN_TOKEN_ISSUED_MS_CLAIM];
     const sessionStartedAt =
       typeof issuedMs === 'number'
@@ -657,6 +821,7 @@ export class AdminAuthService implements OnModuleDestroy {
       ...(acr ? { acr } : {}),
       ...(amr ? { amr } : {}),
       ...(typeof authTime === 'number' ? { authTime } : {}),
+      ...(typeof passwordProofAt === 'number' ? { passwordProofAt } : {}),
       ...(sessionStartedAt !== undefined ? { sessionStartedAt } : {}),
     };
   }
@@ -740,7 +905,9 @@ export class AdminAuthService implements OnModuleDestroy {
             issuedBeforeRevocation(
               {
                 iat: payload['iat'],
-                iatMs: payload[ADMIN_TOKEN_ISSUED_MS_CLAIM],
+                iatMs:
+                  payload[ADMIN_PASSWORD_PROOF_MS_CLAIM] ??
+                  payload[ADMIN_TOKEN_ISSUED_MS_CLAIM],
               },
               record.revokedAt,
             )

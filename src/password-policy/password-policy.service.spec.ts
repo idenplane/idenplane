@@ -202,6 +202,9 @@ describe('PasswordPolicyService', () => {
 
       expect(result.valid).toBe(false);
       expect(result.errors).toHaveLength(4);
+      expect(result).toMatchObject({
+        violations: ['minLength', 'uppercase', 'digit', 'special'],
+      });
       expect(result.errors).toContain(
         'Password must be at least 20 characters',
       );
@@ -251,6 +254,7 @@ describe('PasswordPolicyService', () => {
       expect(breached.breachCount).toHaveBeenCalledWith('password123');
       expect(result).toEqual({
         valid: false,
+        violations: ['breached'],
         errors: ['Password has appeared in a data breach and cannot be used'],
       });
     });
@@ -587,6 +591,29 @@ describe('PasswordPolicyService', () => {
   // ─── recordHistory ──────────────────────────────────────────
 
   describe('recordHistory', () => {
+    it('records and trims on the supplied transaction', async () => {
+      const tx = createMockPrismaService();
+      tx.passwordHistory.findMany.mockResolvedValue([{ id: 'old' }]);
+      await service.recordHistory(
+        'user-1',
+        'realm-1',
+        'newhash',
+        2,
+        { passwordHash: 'previous' },
+        tx as any,
+      );
+      expect(tx.passwordHistory.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ passwordHash: 'previous' }),
+          expect.objectContaining({ passwordHash: 'newhash' }),
+        ],
+      });
+      expect(tx.passwordHistory.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['old'] } },
+      });
+      expect(prisma.passwordHistory.createMany).not.toHaveBeenCalled();
+    });
+
     it('should return immediately when historyCount <= 0', async () => {
       await service.recordHistory('user-1', 'realm-1', 'hash', 0);
 

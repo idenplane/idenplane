@@ -39,6 +39,7 @@ describe('AdminAuthController', () => {
   let controller: AdminAuthController;
   let adminAuthService: {
     login: jest.Mock;
+    changePassword: jest.Mock;
     revokeToken: jest.Mock;
     refreshAdminSession: jest.Mock;
   };
@@ -52,6 +53,7 @@ describe('AdminAuthController', () => {
     resetTrustedProxyConfig();
     adminAuthService = {
       login: jest.fn(),
+      changePassword: jest.fn(),
       revokeToken: jest.fn(),
       refreshAdminSession: jest.fn(),
     };
@@ -73,6 +75,87 @@ describe('AdminAuthController', () => {
   afterEach(() => {
     delete process.env['TRUSTED_PROXIES'];
     resetTrustedProxyConfig();
+  });
+
+  describe('changePassword', () => {
+    const body = { currentPassword: 'old', newPassword: 'new' };
+
+    it('refuses an API key even when it has a session token', async () => {
+      const { req, res } = makeReqRes();
+      req.adminUser = { userId: 'api-key:admin', roles: ['super-admin'] };
+      req.adminPrincipal = { kind: 'api-key' };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: expect.stringContaining('API key'),
+      });
+      expect(adminAuthService.changePassword).not.toHaveBeenCalled();
+    });
+
+    it('refuses a client acting on behalf of an admin', async () => {
+      const { req, res } = makeReqRes();
+      req.adminUser = {
+        userId: 'u1',
+        roles: ['super-admin'],
+        delegated: { scope: 'write', clientId: 'connector' },
+      };
+      req.adminPrincipal = { kind: 'user' };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(adminAuthService.changePassword).not.toHaveBeenCalled();
+    });
+
+    it('requests step-up for a stale factor and accepts a recent check', async () => {
+      const { req, res } = makeReqRes();
+      const now = Math.floor(Date.now() / 1000);
+      req.adminUser = {
+        userId: 'u1',
+        roles: ['view-only'],
+        acr: 'urn:idenplane:acr:mfa',
+        authTime: now - 901,
+      };
+      req.adminPrincipal = { kind: 'user', mfaEnrolled: true };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'admin_recent_mfa_required' },
+      });
+      expect(adminAuthService.changePassword).not.toHaveBeenCalled();
+      req.adminUser.authTime = now;
+      const token = {
+        access_token: 'rotated',
+        token_type: 'Bearer',
+        expires_in: 120,
+      };
+      adminAuthService.changePassword.mockResolvedValue({
+        ...token,
+        rateLimitHeaders: { 'X-RateLimit-Remaining': '2' },
+      });
+      const cookie = jest.spyOn(res, 'cookie');
+      await expect(controller.changePassword(body, req, res)).resolves.toEqual(
+        token,
+      );
+      expect(adminAuthService.changePassword).toHaveBeenCalledWith(
+        req.adminUser,
+        'old',
+        'new',
+        '127.0.0.1',
+      );
+      expect(res._headers['X-RateLimit-Remaining']).toBe('2');
+      expect(cookie).toHaveBeenCalledWith(
+        'admin_rt',
+        token.access_token,
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'strict',
+          maxAge: 120_000,
+          path: '/admin/auth',
+        }),
+      );
+    });
   });
 
   describe('login', () => {

@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -40,11 +39,8 @@ import {
   setAdminSessionCookie,
 } from '../admin-auth/admin-session-cookie.js';
 import type { AuthenticatedAdmin } from '../admin-rbac/admin-principal.service.js';
-import {
-  ADMIN_MFA_REFUSAL_MESSAGES,
-  decideAdminMfa,
-  MASTER_REALM,
-} from '../admin-rbac/admin-access-policy.js';
+import { MASTER_REALM } from '../admin-rbac/admin-access-policy.js';
+import { assertRecentAdminMfa } from './recent-admin-mfa.js';
 import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
 import {
   AdminMfaService,
@@ -114,7 +110,7 @@ export class AdminMfaController {
     const token = await this.adminAuth.reissue(
       userId,
       bearerTokenOf(req),
-      proofFor(method),
+      { ...proofFor(method), passwordProofAt: req.adminUser?.passwordProofAt },
       req.adminUser?.sessionStartedAt,
     );
     setAdminSessionCookie(
@@ -324,33 +320,5 @@ export class AdminMfaManagementController {
     @Req() req: AdminRequest,
   ) {
     await this.adminMfa.reset(userId, actorOf(req));
-  }
-}
-
-/**
- * The recent-MFA check for a handler that needs it only sometimes. The API
- * key is not a user and passes, as with `@RequireRecentAdminMfa()`.
- */
-export function assertRecentAdminMfa(admin: AuthenticatedAdmin | undefined) {
-  if (!admin) throw new UnauthorizedException('Not authenticated');
-  if (admin.userId.startsWith('api-key:')) return;
-  const refusal = decideAdminMfa(
-    {
-      tokenMfa: satisfiesAcr(admin.acr ?? ACR_PASSWORD, ACR_MFA),
-      authTime: admin.authTime,
-      now: Math.floor(Date.now() / 1000),
-      // Only the recency is asked here; enrolment is the guard's job.
-      enrolled: false,
-      required: false,
-    },
-    { mfaExempt: null, recentMfa: true },
-  );
-  if (refusal) {
-    throw new ForbiddenException({
-      statusCode: 403,
-      error: 'Forbidden',
-      code: refusal,
-      message: ADMIN_MFA_REFUSAL_MESSAGES[refusal],
-    });
   }
 }

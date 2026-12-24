@@ -384,11 +384,15 @@ export class BruteForceService {
     }
   }
 
-  async resetFailures(realmId: string, userId: string): Promise<void> {
-    await this.prisma.loginFailure.deleteMany({
+  async resetFailures(
+    realmId: string,
+    userId: string,
+    db: Pick<Prisma.TransactionClient, 'loginFailure' | 'user'> = this.prisma,
+  ): Promise<void> {
+    await db.loginFailure.deleteMany({
       where: { realmId, userId },
     });
-    await this.prisma.user.update({
+    await db.user.update({
       where: { id: userId },
       data: { lockedUntil: null },
     });
