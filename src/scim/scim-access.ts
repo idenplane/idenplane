@@ -22,7 +22,7 @@ const LEGACY_SCOPES: Record<string, readonly ScimScope[]> = {
 /** The permissions a stored scope list grants. Unknown values grant nothing. */
 export function effectiveScimScopes(stored: unknown): string[] {
   if (!Array.isArray(stored)) return [];
-  return stored.flatMap((scope: unknown) =>
+  return stored.flatMap((scope: unknown): readonly string[] =>
     typeof scope !== 'string'
       ? []
       : Object.hasOwn(LEGACY_SCOPES, scope)
