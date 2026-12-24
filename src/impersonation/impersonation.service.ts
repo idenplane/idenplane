@@ -25,6 +25,15 @@ export interface ImpersonationTokenResponse {
   impersonation_session_id: string;
 }
 
+// API keys have a synthetic subject, not a verifiable admin user.
+function requireAdminUser(adminUserId: string) {
+  if (adminUserId.startsWith('api-key:')) {
+    throw new ForbiddenException(
+      'Impersonation is not permitted using API key authentication. Use an admin JWT token instead.',
+    );
+  }
+}
+
 @Injectable()
 export class ImpersonationService {
   constructor(
@@ -41,6 +50,7 @@ export class ImpersonationService {
     targetUserId: string,
     ip?: string,
   ): Promise<ImpersonationTokenResponse> {
+    requireAdminUser(adminUserId);
     // Check impersonation is enabled for this realm
     if (!realm.impersonationEnabled) {
       throw new ForbiddenException(
@@ -59,16 +69,6 @@ export class ImpersonationService {
 
     if (!targetUser.enabled) {
       throw new BadRequestException('Cannot impersonate a disabled user');
-    }
-
-    // Validate admin user exists.
-    // When authenticated via static API key, adminUserId is 'api-key:...' (with fingerprint).
-    // API key authentication does not provide a verifiable admin user identity,
-    // so we cannot safely perform impersonation - reject API key callers.
-    if (adminUserId.startsWith('api-key:')) {
-      throw new ForbiddenException(
-        'Impersonation is not permitted using API key authentication. Use an admin JWT token instead.',
-      );
     }
 
     const adminUser = await this.prisma.user.findUnique({
@@ -186,12 +186,50 @@ export class ImpersonationService {
     };
   }
 
+  async listActive(realm: Realm, adminUserId: string, targetUserId: string) {
+    requireAdminUser(adminUserId);
+    const now = new Date();
+    const sessions = await this.prisma.impersonationSession.findMany({
+      where: {
+        realmId: realm.id,
+        adminUserId,
+        targetUserId,
+        active: true,
+        endedAt: null,
+        expiresAt: { gt: now },
+      },
+      select: { id: true, sessionId: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!sessions.length) return [];
+
+    // An admin can also revoke the underlying OAuth session independently.
+    const live = await this.prisma.session.findMany({
+      where: {
+        id: { in: sessions.map((s) => s.sessionId) },
+        realmId: realm.id,
+        userId: targetUserId,
+        expiresAt: { gt: now },
+      },
+      select: { id: true },
+    });
+    const liveIds = new Set(live.map((s) => s.id));
+    return sessions
+      .filter((s) => liveIds.has(s.sessionId))
+      .map(({ id, createdAt, expiresAt }) => ({
+        impersonationSessionId: id,
+        createdAt,
+        expiresAt,
+      }));
+  }
+
   async endImpersonation(
     realm: Realm,
     impersonationSessionId: string,
     adminUserId: string,
     ip?: string,
   ): Promise<void> {
+    requireAdminUser(adminUserId);
     const impSession = await this.prisma.impersonationSession.findUnique({
       where: { id: impersonationSessionId },
     });
@@ -208,23 +246,23 @@ export class ImpersonationService {
       return;
     }
 
-    // Revoke all refresh tokens for the underlying OAuth session
-    await this.prisma.refreshToken.updateMany({
-      where: { sessionId: impSession.sessionId },
-      data: { revoked: true },
-    });
-
-    // Delete the OAuth session (invalidates the access token scope)
-    await this.prisma.session
-      .delete({ where: { id: impSession.sessionId } })
-      .catch(() => {
-        // Session may already have been cleaned up — safe to ignore
+    await this.prisma.$transaction(async (tx) => {
+      await tx.refreshToken.updateMany({
+        where: { sessionId: impSession.sessionId },
+        data: { revoked: true },
       });
-
-    // Mark the impersonation session as ended
-    await this.prisma.impersonationSession.update({
-      where: { id: impersonationSessionId },
-      data: { active: false, endedAt: new Date() },
+      // The session may already have been cleaned up. Propagate real database errors.
+      await tx.session.deleteMany({
+        where: {
+          id: impSession.sessionId,
+          realmId: realm.id,
+          userId: impSession.targetUserId,
+        },
+      });
+      await tx.impersonationSession.update({
+        where: { id: impersonationSessionId, realmId: realm.id, adminUserId },
+        data: { active: false, endedAt: new Date() },
+      });
     });
 
     // Audit log

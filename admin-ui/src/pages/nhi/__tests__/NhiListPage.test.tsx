@@ -24,10 +24,9 @@ describe('NhiListPage', () => {
     expect(screen.getByText('ai-assistant-01')).toBeInTheDocument();
   });
 
-  it('renders identity names', async () => {
+  it('explains how to activate a new identity', async () => {
     renderNhiList();
-    await screen.findByText('sensor-gateway-01');
-    expect(screen.getByText('ai-assistant-01')).toBeInTheDocument();
+    expect(await screen.findByText(/select Activate before it can authenticate/)).toBeInTheDocument();
   });
 
   it('shows the page heading', async () => {

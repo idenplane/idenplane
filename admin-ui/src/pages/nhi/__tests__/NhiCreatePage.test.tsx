@@ -50,11 +50,13 @@ describe('NhiCreatePage', () => {
     const user = userEvent.setup();
     renderCreate();
 
+    expect(screen.getByText(/select Activate before it can authenticate/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('Name *'), 'billing-service');
     await user.selectOptions(screen.getByLabelText('Identity Type'), 'Service');
     await user.click(screen.getByRole('button', { name: 'Create Identity' }));
 
     await expect.poll(() => body).toBeDefined();
     expect(body).toMatchObject({ name: 'billing-service', identityType: 'SERVICE' });
+    expect(body).not.toHaveProperty('lifecycleStatus');
   });
 });

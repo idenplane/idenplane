@@ -63,6 +63,7 @@ export default function NhiCreatePage() {
         <p className="mt-1 text-sm text-subtle">
           {rich('create.subtitle', { realm: <span className="font-medium">{name}</span> })}
         </p>
+        <p className="mt-2 text-sm text-muted">{t('activationHint')}</p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
