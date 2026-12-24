@@ -117,15 +117,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Cache events include mutations whose initiating page already unmounted.
-    function report(error: unknown, local: boolean, query: boolean) {
+    function report(error: unknown, feedback: unknown) {
       if (isAuthInterruption(error)) return;
       claimForbidden(error);
-      if (local) return;
+      if (feedback === 'local') return;
       const failure = normalizeApiError(error);
       const forbidden = failure.kind === 'forbidden';
-      if (query && !forbidden) return;
-      // Let observers render their existing inline messages first. New pages
-      // declare ownership with feedback: 'local' and skip this step entirely.
+      // Only useActionMutation opts into a notice for every failure. A page
+      // not yet moved keeps its own messages, so nothing is shown twice. A
+      // refusal was always announced for the whole console and still is.
+      if (feedback !== 'notice' && !forbidden) return;
+      // Let observers render their existing inline messages first.
       notifyManager.schedule(() => queueMicrotask(() => {
         if (!hasInlineFeedback(error)) enqueue('error', failure.message, forbidden);
       }));
@@ -135,14 +137,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (event.type !== 'updated') return;
       if (event.action.type === 'failed') claimForbidden(event.action.error);
       if (event.action.type === 'error') {
-        report(event.action.error, event.mutation.meta?.feedback === 'local', false);
+        report(event.action.error, event.mutation.meta?.feedback);
       }
     });
     const queries = client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated') return;
       if (event.action.type === 'failed') claimForbidden(event.action.error);
       if (event.action.type === 'error') {
-        report(event.action.error, event.query.meta?.feedback === 'local', true);
+        report(event.action.error, event.query.meta?.feedback === 'local' ? 'local' : undefined);
       }
     });
     return () => { mutations(); queries(); };

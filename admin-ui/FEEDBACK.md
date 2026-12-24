@@ -27,7 +27,7 @@ const save = useActionMutation({
 - Import `useActionMutation` from `hooks/useActionMutation`. Keep invalidation and navigation in `onSuccess`. Supply a static translation key without placeholders or markup. Add both English and Arabic.
 - Use `mutate()` for event handlers. Return `mutateAsync()` when something awaits and handles the rejection. Both share one in-flight request per hook, including keyboard and form submissions. For independent row actions, put the hook in the row.
 - Leave the button text stable. Optional `loadingLabel={t('create.creating')}` gives the busy button a different accessible name.
-- The provider observes failures, including legacy `useMutation` calls. It skips errors already shown inline through the legacy `getErrorMessage` adapter. New code should declare local feedback explicitly.
+- The provider shows a notice for every failure of a `useActionMutation` call. A raw `useMutation` on a page not yet moved keeps its own messages and gets no notice, so nothing is shown twice. A 403 is announced for every request, as before.
 - Success survives navigation. For manual notices call `const notify = useNotify()` from `hooks/useNotify`, then `notify('success', ['users', 'detail.deleted'])`. Levels are `success`, `info`, `warning` and `error`. Never send values from a request, response or exception.
 
 ## Local results

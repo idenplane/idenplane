@@ -48,10 +48,12 @@ describe('useActionMutation', () => {
     expect(screen.queryByText('secret-value')).not.toBeInTheDocument();
   });
 
-  it('defaults raw mutations to a safe failure and honours local metadata', async () => {
+  it('leaves a raw mutation to its own page until it is moved', async () => {
+    // A page not yet moved shows its own message. A notice as well would say it twice.
     const view = render(<Raw />);
     fireEvent.click(screen.getByText('idle'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('An error occurred');
+    await screen.findByText('error');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(/secret-value/)).not.toBeInTheDocument();
     view.unmount();
     render(<Raw local />);

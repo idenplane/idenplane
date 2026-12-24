@@ -13,7 +13,8 @@ export function useActionMutation<Data, Variables = void, Context = unknown>(
   const notify = useNotify();
   const mutation = useMutation<Data, Error, Variables, Context>({
     ...rest,
-    meta: { ...options.meta, feedback },
+    // 'notice' opts this mutation into the automatic failure notice.
+    meta: { ...options.meta, feedback: feedback ?? 'notice' },
     onSuccess: async (...args) => {
       await onSuccess?.(...args);
       if (success) notify('success', success);

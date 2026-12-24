@@ -72,7 +72,7 @@ export interface ForbiddenDetail {
 
 /** Compatibility notice for direct requests outside the query caches. */
 export function announceForbidden(body: unknown) {
-  const { message } = normalizeApiError({ response: { status: 403, data: body } });
+  const { message } = normalizeApiError({ response: { status: 403, data: body } }, {});
   window.dispatchEvent(
     new CustomEvent<ForbiddenDetail>(FORBIDDEN_EVENT, { detail: { message } }),
   );

@@ -62,14 +62,18 @@ describe('normalizeApiError', () => {
     expect(failure.message).not.toContain('sensitive');
   });
 
-  it('keeps allowed field details inline and rejects unrecognized or diagnostic messages', () => {
+  it('shows the server reason inline and never in a shared notice', () => {
     const error = http(400, { message: "realm role 'operators' not found" });
     expect(getErrorMessage(error)).toContain('operators');
     expect(normalizeApiError(error).message).not.toContain('operators');
     for (const message of ['untrusted text', 'private value', 'Bearer hidden', '{"error":"hidden"}', 'Error\n at fn']) {
       expect(getErrorMessage({ response: { data: { message } } }, 'Fallback')).toBe('Fallback');
-      expect(getErrorMessage(http(400, { message }))).toMatch(/check the values/i);
+      // Beside the action, the server's own reason is more use than a generic line.
+      expect(getErrorMessage(http(400, { message }))).toBe(message);
+      expect(normalizeApiError(http(400, { message })).message).toMatch(/check the values/i);
     }
+    expect(getErrorMessage(http(502, { message: 'LDAP connection failed' }))).toBe('LDAP connection failed');
+    expect(normalizeApiError(http(502, { message: 'LDAP connection failed' })).message).not.toContain('LDAP');
     expect(getErrorMessage(http(500, { message: 'hidden' }), 'Failed to load users')).toBe('Failed to load users');
   });
 

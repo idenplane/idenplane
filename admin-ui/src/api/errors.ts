@@ -119,7 +119,12 @@ function inlineValidation(reason: string) {
   if (importPath) return translate('common', 'errors.importFlow', { path: importPath[1], name: importPath[2] });
 }
 
-/** Shared notices use only translated explanations. Inline callers may supply a fallback. */
+/**
+ * Shared notices use only translated explanations. An inline caller (a form
+ * or banner beside the action) also shows the server's own reason when no
+ * translation is known: "LDAP connection failed: ..." tells the admin what to
+ * fix, and "Check the values you entered" does not.
+ */
 export function normalizeApiError(error: unknown, inline?: { fallback?: string }): ApiError {
   const fallback = inline?.fallback;
   const source = record(error);
@@ -134,24 +139,26 @@ export function normalizeApiError(error: unknown, inline?: { fallback?: string }
     kind: 'unknown', status, fieldErrors: {}, retryAfterSeconds,
     message: fallback ?? translate('common', 'errors.generic'),
   };
+  const serverReason = inline && reason ? reason : undefined;
 
   switch (status) {
     case 400:
     case 422: {
       const detail = inline && inlineValidation(reason);
+      const known = validationReasons.get(reason);
       return {
         ...result,
         kind: 'validation',
-        message: detail ?? translate('common', validationReasons.get(reason) ?? 'errors.validation'),
+        message: detail || (known ? translate('common', known) : serverReason ?? translate('common', 'errors.validation')),
         fieldErrors: validationFields(body),
       };
     }
     case 401:
       return { ...result, kind: 'unauthorized', message: translate('common', 'errors.unauthorized') };
     case 403:
-      return { ...result, kind: 'forbidden', message: translate('layout', 'forbidden.fallback') };
+      return { ...result, kind: 'forbidden', message: serverReason ?? translate('layout', 'forbidden.fallback') };
     case 404:
-      return { ...result, kind: 'notFound', message: translate('common', 'errors.notFound') };
+      return { ...result, kind: 'notFound', message: serverReason ?? translate('common', 'errors.notFound') };
     case 409: {
       let key: TranslationKey<'common'> = 'errors.conflict';
       if (/^(Username already (?:taken|exists)|User '.+' already exists in realm '.+')$/i.test(reason)) {
@@ -161,7 +168,11 @@ export function normalizeApiError(error: unknown, inline?: { fallback?: string }
       } else if (/^(Client ID already exists|Client '.+' already exists in realm '.+')$/i.test(reason)) {
         key = 'errors.clientTaken';
       }
-      return { ...result, kind: 'conflict', message: translate('common', key) };
+      return {
+        ...result,
+        kind: 'conflict',
+        message: key === 'errors.conflict' && serverReason ? serverReason : translate('common', key),
+      };
     }
     case 429:
       return { ...result, kind: 'rateLimited', message: retryAfterSeconds === undefined
@@ -169,7 +180,9 @@ export function normalizeApiError(error: unknown, inline?: { fallback?: string }
         : translate('common', 'errors.retryAfter', { count: retryAfterSeconds }) };
   }
   if (status && status >= 500 && status < 600) {
-    return { ...result, kind: 'server', message: fallback ?? translate('common', 'errors.server') };
+    // 502 to 504 report a failed upstream (LDAP, SMTP, a webhook target) with its reason.
+    const upstream = status >= 502 && status <= 504 ? serverReason : undefined;
+    return { ...result, kind: 'server', message: upstream ?? fallback ?? translate('common', 'errors.server') };
   }
   if (!status && ((typeof source.code === 'string' &&
       ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT', 'ECONNREFUSED'].includes(source.code))
