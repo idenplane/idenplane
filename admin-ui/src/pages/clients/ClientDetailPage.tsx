@@ -55,7 +55,7 @@ export default function ClientDetailPage() {
     enabled: !!name && !!id,
   });
 
-  const { data: allScopes } = useQuery({
+  const { data: allScopes, isError: scopesFailed, refetch: reloadScopes } = useQuery({
     queryKey: ['clientScopes', name],
     queryFn: () => getClientScopes(name!),
     enabled: !!name,
@@ -99,13 +99,15 @@ export default function ClientDetailPage() {
     accessTokenSignedResponseAlg: '' as SigningAlgorithm | '',
     allowInsecureWildcardRedirectUris: false,
     resourceIdentifier: '',
+    apiScopes: [] as string[],
+    requireApiScope: false,
     baseUrl: '',
     policyEnforcementMode: 'DISABLED' as PolicyEnforcementMode,
   });
 
   // Seed the editable form from fetched data when the loaded client changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededClient, setSeededClient] = useState(client);
+  const [seededClient, setSeededClient] = useState<typeof client>();
   if (client && client !== seededClient) {
     setSeededClient(client);
     setForm({
@@ -128,6 +130,8 @@ export default function ClientDetailPage() {
       allowInsecureWildcardRedirectUris:
         client.allowInsecureWildcardRedirectUris ?? false,
       resourceIdentifier: client.resourceIdentifier || '',
+      apiScopes: client.apiScopes ?? [],
+      requireApiScope: client.requireApiScope ?? false,
       baseUrl: client.baseUrl || '',
       policyEnforcementMode: client.policyEnforcementMode ?? 'DISABLED',
     });
@@ -138,6 +142,14 @@ export default function ClientDetailPage() {
     splitLines(form.redirectUris),
     form.allowInsecureWildcardRedirectUris,
   );
+
+  const resourceIdentifier = form.resourceIdentifier.trim() || null;
+  const apiScopes = resourceIdentifier ? form.apiScopes : [];
+  const savedApiScopes = new Set(client?.apiScopes);
+  const apiScopesChanged =
+    apiScopes.length !== savedApiScopes.size || apiScopes.some((scope) => !savedApiScopes.has(scope));
+  const requireApiScope = !!resourceIdentifier && form.requireApiScope;
+  const missingApiScope = requireApiScope && apiScopes.length === 0;
 
   const updateMutation = useMutation({
     mutationFn: () =>
@@ -181,7 +193,11 @@ export default function ClientDetailPage() {
           ? { accessTokenSignedResponseAlg: form.accessTokenSignedResponseAlg || null }
           : {}),
         // Empty clears it: the client is then no longer a resource server.
-        resourceIdentifier: form.resourceIdentifier.trim() || null,
+        resourceIdentifier,
+        ...(apiScopesChanged ? { apiScopes } : {}),
+        ...(requireApiScope !== (client?.requireApiScope ?? false)
+          ? { requireApiScope }
+          : {}),
         baseUrl: form.baseUrl.trim() || null,
         policyEnforcementMode: form.policyEnforcementMode,
       }),
@@ -238,7 +254,7 @@ export default function ClientDetailPage() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (redirectProblems.length > 0) return;
+    if (redirectProblems.length > 0 || missingApiScope) return;
     updateMutation.mutate();
   }
 
@@ -645,6 +661,77 @@ export default function ClientDetailPage() {
               {rich('detail.resourceServer.identifierHint', { param: <code>resource</code> })}
             </p>
           </div>
+          {resourceIdentifier ? (
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="field-client-apiScopes"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('detail.resourceServer.apiScopes')}
+                </label>
+                <select
+                  id="field-client-apiScopes"
+                  multiple
+                  dir="ltr"
+                  disabled={!canWrite || !allScopes || scopesFailed}
+                  value={form.apiScopes}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      apiScopes: Array.from(e.target.selectedOptions, (option) => option.value),
+                    })
+                  }
+                  aria-describedby={missingApiScope ? 'apiScopes-help apiScopes-error' : 'apiScopes-help'}
+                  aria-invalid={missingApiScope}
+                  className="w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-fg shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                >
+                  {(allScopes?.map((scope) => scope.name) ?? form.apiScopes).map((scope) => (
+                    <option key={scope} value={scope}>{scope}</option>
+                  ))}
+                </select>
+                <p id="apiScopes-help" className="mt-1 text-xs text-subtle">
+                  {t('detail.resourceServer.apiScopesHint')}
+                </p>
+                {scopesFailed && (
+                  <div role="alert" className="mt-1 text-sm text-danger-fg">
+                    {t('detail.resourceServer.scopesFailed')}{' '}
+                    <button type="button" className="underline" onClick={() => void reloadScopes()}>
+                      {t('common:actions.retry')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="requireApiScope"
+                    type="checkbox"
+                    checked={form.requireApiScope}
+                    disabled={!canWrite}
+                    onChange={(e) => setForm({ ...form, requireApiScope: e.target.checked })}
+                    aria-describedby="requireApiScope-help"
+                    className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  <label htmlFor="requireApiScope" className="text-sm font-medium text-muted">
+                    {t('detail.resourceServer.requireApiScope')}
+                  </label>
+                </div>
+                <p id="requireApiScope-help" className="mt-1 text-xs text-subtle">
+                  {t('detail.resourceServer.requireApiScopeHint')}
+                </p>
+                {missingApiScope && (
+                  <p id="apiScopes-error" role="alert" className="mt-1 text-sm text-danger-fg">
+                    {t('detail.resourceServer.scopeRequired')}
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (client.apiScopes?.length || client.requireApiScope) ? (
+            <p role="alert" className="mt-2 text-sm text-danger-fg">
+              {t('detail.resourceServer.clearing')}
+            </p>
+          ) : null}
         </div>
 
         <div className="border-t border-line pt-4">
@@ -776,13 +863,13 @@ export default function ClientDetailPage() {
         </div>
 
         {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
+            <div role="status" className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
             {t('detail.saved')}
           </div>
         )}
 
         {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+            <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
             {t('detail.saveFailed')}
             {serverMessage(updateMutation.error)
               ? ` ${serverMessage(updateMutation.error)}`
@@ -801,6 +888,7 @@ export default function ClientDetailPage() {
             disabled={
               !canWrite ||
               updateMutation.isPending ||
+              missingApiScope ||
               redirectProblems.length > 0
             }
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"

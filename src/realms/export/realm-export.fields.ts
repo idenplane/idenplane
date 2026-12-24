@@ -294,6 +294,7 @@ export const EXPORT_MODELS = {
       jwks: 'Json?',
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
+      requireApiScope: 'Boolean @default',
       baseUrl: 'String?',
       policyEnforcementMode: 'PolicyEnforcementMode @default',
       tokenExchangeAudiences: 'String[] @default',
@@ -332,6 +333,16 @@ export const EXPORT_MODELS = {
 
   ClientOptionalScope: {
     section: 'clients[].optionalScopes[]',
+    fields: {},
+    refs: {
+      clientId: 'implied by the client it is nested in',
+      clientScopeId: 'the scope name',
+    },
+    excluded: { id: ID },
+  },
+
+  ClientApiScope: {
+    section: 'clients[].apiScopes[]',
     fields: {},
     refs: {
       clientId: 'implied by the client it is nested in',

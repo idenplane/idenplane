@@ -41,6 +41,8 @@ type ClientDataSourceModel struct {
 	ServiceAccountUserID             types.String `tfsdk:"service_account_user_id"`
 	BaseURL                          types.String `tfsdk:"base_url"`
 	ResourceIdentifier               types.String `tfsdk:"resource_identifier"`
+	APIScopes                        types.Set    `tfsdk:"api_scopes"`
+	RequireAPIScope                  types.Bool   `tfsdk:"require_api_scope"`
 	PolicyEnforcementMode            types.String `tfsdk:"policy_enforcement_mode"`
 	TokenExchangeAudiences           types.List   `tfsdk:"token_exchange_audiences"`
 	JwksURI                          types.String `tfsdk:"jwks_uri"`
@@ -131,6 +133,15 @@ func (d *ClientDataSource) Schema(ctx context.Context, req datasource.SchemaRequ
 			},
 			"resource_identifier": schema.StringAttribute{
 				MarkdownDescription: "The RFC 8707 resource identifier of a resource server client; empty when unset",
+				Computed:            true,
+			},
+			"api_scopes": schema.SetAttribute{
+				MarkdownDescription: "Names of the client scopes accepted by this API",
+				Computed:            true,
+				ElementType:         types.StringType,
+			},
+			"require_api_scope": schema.BoolAttribute{
+				MarkdownDescription: "Whether tokens for this API require one of its scopes",
 				Computed:            true,
 			},
 			"policy_enforcement_mode": schema.StringAttribute{
@@ -246,6 +257,8 @@ func (d *ClientDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	mapClientSettingsSince019ToState(ctx, clientData, &settings)
 	state.BaseURL = settings.BaseURL
 	state.ResourceIdentifier = settings.ResourceIdentifier
+	state.APIScopes = settings.APIScopes
+	state.RequireAPIScope = settings.RequireAPIScope
 	state.PolicyEnforcementMode = settings.PolicyEnforcementMode
 	state.TokenExchangeAudiences = settings.TokenExchangeAudiences
 	state.JwksURI = settings.JwksURI

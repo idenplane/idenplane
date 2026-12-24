@@ -68,7 +68,7 @@ Always send the identical `redirect_uri` value to both endpoints.
 
 ### `invalid_scope` when requesting a token for an API
 
-The token endpoint returns HTTP 400 if a token for a resource server would have an empty or missing `scope`. Check the scopes the caller receives. Request an assigned API scope or make it a default on the client. For a service account API key, check the key's scopes. For an NHI credential, check the identity's `permissionScopes`. Asking for `openid` alone cannot satisfy `client_credentials`.
+The token endpoint returns HTTP 400 if a token for a resource server would have an empty or missing `scope`. With **Require an API scope** on, even a token with other scopes is refused unless at least one matches the API's list. Check the scopes the caller receives. Request an assigned API scope or make it a default on the client. For a service account API key, check the key's scopes. For an NHI credential, check the identity's `permissionScopes`. Asking for `openid` alone cannot satisfy `client_credentials`.
 
 For user grants, request the scope during authorization or device setup. An older refresh token can already name a resource even if the refresh request omits `resource`. If its grant is empty, authorize again. For token exchange, get a subject token with the required scope. See [Protecting an API](./guides/protecting-an-api.mdx).
 
