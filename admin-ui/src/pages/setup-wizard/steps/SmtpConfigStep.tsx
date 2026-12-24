@@ -1,9 +1,9 @@
-import { useState, type FormEvent, useCallback } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { saveSmtpConfig, testSmtp, type SmtpConfigData } from '../../../api/wizard';
+import { saveSmtpConfig, skipSmtp, testSmtp, type SmtpConfigData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
-import PasswordInput from '../../../components/PasswordInput';
+import PasswordInput, { SECRET_PLACEHOLDER } from '../../../components/PasswordInput';
 import { useT } from '../../../i18n';
 
 /**
@@ -15,8 +15,8 @@ function isValidEmail(email: string): boolean {
 
 export default function SmtpConfigStep() {
   const { t, rich } = useT('setup-wizard');
-  const { setSmtpConfig } = useWizard();
-  const [form, setForm] = useState<SmtpConfigData>({
+  const { draft, formRef, next, setDraft } = useWizard();
+  const [form, setForm] = useState<SmtpConfigData>(draft.smtpConfig ?? {
     host: '',
     port: 587,
     user: '',
@@ -26,82 +26,58 @@ export default function SmtpConfigStep() {
   });
   const [testEmailTo, setTestEmailTo] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const [testSuccess, setTestSuccess] = useState(false);
-
-  // SMTP config is optional, but if any fields are filled, host and from are required
-  const isFormPartiallyFilled = form.host || form.port !== 587 || form.user || form.password || form.from;
+  const saved = draft.smtpConfig;
+  const hasSettings = saved || form.host || form.port !== 587 || form.user || form.password || form.from || form.secure;
 
   const mutation = useMutation({
-    mutationFn: (data: SmtpConfigData) => saveSmtpConfig(data),
-    onSuccess: (result) => {
-      if (result.smtpConfig) {
-        setSmtpConfig(result.smtpConfig);
-      }
-    },
+    mutationKey: ['setup-wizard'],
+    gcTime: 0,
+    mutationFn: () => hasSettings ? saveSmtpConfig(form) : skipSmtp(),
+    onSuccess: next,
   });
 
   // The server tests the saved settings, so save what is in the form first:
   // otherwise an edit made after the last save would go untested.
   const testEmailMutation = useMutation({
+    mutationKey: ['setup-wizard'],
+    gcTime: 0,
     mutationFn: async () => {
       const saved = await saveSmtpConfig(form);
-      if (saved.smtpConfig) {
-        setSmtpConfig(saved.smtpConfig);
-      }
+      setDraft(saved);
+      if (saved.smtpConfig) setForm(saved.smtpConfig);
       return testSmtp({ to: testEmailTo });
-    },
-    onSuccess: () => {
-      setTestSuccess(true);
     },
   });
 
-  const handleSubmit = useCallback(
-    (e: FormEvent) => {
-      e.preventDefault();
-      setLocalError(null);
+  function validate(test: boolean) {
+    if (!form.host) return t(test ? 'smtp.error.hostRequiredForTest' : 'smtp.error.hostRequired');
+    if (!isValidEmail(form.from)) return t('smtp.error.fromInvalid');
+    if (form.password === SECRET_PLACEHOLDER && (
+      !saved?.password || form.host !== saved.host || form.port !== saved.port ||
+      (form.user ?? '') !== (saved.user ?? '') || (form.secure ?? false) !== (saved.secure ?? false)
+    )) return t('smtp.error.passwordRequired');
+    if (test && !isValidEmail(testEmailTo)) return t('smtp.error.testToInvalid');
+    return null;
+  }
 
-      // If any SMTP fields are filled, validate required fields
-      if (isFormPartiallyFilled) {
-        if (!form.host) {
-          setLocalError(t('smtp.error.hostRequired'));
-          return;
-        }
-        if (!isValidEmail(form.from)) {
-          setLocalError(t('smtp.error.fromInvalid'));
-          return;
-        }
-      }
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const error = hasSettings ? validate(false) : null;
+    setLocalError(error);
+    if (!error) mutation.mutate();
+  }
 
-      // Only save if there's something to save (or skip entirely)
-      if (isFormPartiallyFilled) {
-        mutation.mutate(form);
-      }
-    },
-    [form, isFormPartiallyFilled, mutation, t],
-  );
+  function handleTestEmail() {
+    const error = validate(true);
+    setLocalError(error);
+    if (!error) testEmailMutation.mutate();
+  }
 
-  const handleTestEmail = useCallback(() => {
-    if (!form.host) {
-      setLocalError(t('smtp.error.hostRequiredForTest'));
-      return;
-    }
-    if (!isValidEmail(form.from)) {
-      setLocalError(t('smtp.error.fromInvalid'));
-      return;
-    }
-    if (!testEmailTo || !isValidEmail(testEmailTo)) {
-      setLocalError(t('smtp.error.testToInvalid'));
-      return;
-    }
-    setTestSuccess(false);
+  function clearFeedback() {
     setLocalError(null);
-    testEmailMutation.mutate();
-  }, [form.host, form.from, testEmailTo, testEmailMutation, t]);
-
-  const handleSkip = useCallback(() => {
-    // No SMTP config needed, just proceed
-    // The wizard context handles moving to next step
-  }, []);
+    if (mutation.isError) mutation.reset();
+    if (!testEmailMutation.isIdle) testEmailMutation.reset();
+  }
 
   return (
     <div className="max-w-xl">
@@ -125,7 +101,7 @@ export default function SmtpConfigStep() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form ref={formRef} onSubmit={handleSubmit} onChange={clearFeedback} className="space-y-6">
         <div>
           <label htmlFor="smtpHost" className="mb-1.5 block text-sm font-medium text-muted">
             {t('smtp.host')}
@@ -206,6 +182,7 @@ export default function SmtpConfigStep() {
             <PasswordInput
               id="smtpPassword"
               name="password"
+              autoComplete="new-password"
               value={form.password || ''}
               onChange={(e) => setForm({ ...form, password: e.target.value || undefined })}
               placeholder={t('form.optional')}
@@ -250,16 +227,6 @@ export default function SmtpConfigStep() {
           </div>
         )}
 
-        {mutation.isSuccess && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="rounded-md bg-success-soft p-3 text-sm text-success-fg"
-          >
-            {t('smtp.saved')}
-          </div>
-        )}
-
         {/* Test Email Section */}
         <div className="rounded-lg border border-line bg-sunken p-4">
           <h3 className="text-sm font-semibold text-fg">{t('smtp.testTitle')}</h3>
@@ -300,44 +267,19 @@ export default function SmtpConfigStep() {
               )}
             </button>
           </div>
-          {testSuccess && (
-            <div className="mt-3 rounded-md bg-success-soft p-3 text-sm text-success-fg">
+          {testEmailMutation.isSuccess && (
+            <div role="status" className="mt-3 rounded-md bg-success-soft p-3 text-sm text-success-fg">
               {t('smtp.testSent')}
             </div>
           )}
           {testEmailMutation.isError && (
-            <div className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+            <div role="alert" className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
               {getErrorMessage(testEmailMutation.error, t('smtp.testFailed'))}
             </div>
           )}
         </div>
 
-        <div className="flex justify-end gap-3 border-t border-line pt-4">
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="rounded-md border border-line-strong bg-surface px-4 py-2.5 text-sm font-medium text-muted hover:bg-hover"
-          >
-            {t('nav.skipForNow')}
-          </button>
-          <button
-            type="submit"
-            disabled={mutation.isPending}
-            className="flex items-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {mutation.isPending ? (
-              <>
-                <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                <span>{t('form.saving')}</span>
-              </>
-            ) : (
-              <span>{t('form.saveContinue')}</span>
-            )}
-          </button>
-        </div>
+        <button type="submit" hidden />
       </form>
     </div>
   );
