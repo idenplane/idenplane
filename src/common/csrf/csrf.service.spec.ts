@@ -63,4 +63,32 @@ describe('hosted form CSRF', () => {
       HostedCsrfException,
     );
   });
+
+  it.each([
+    ['http', '/login', undefined, true],
+    ['https', '/login', undefined, false],
+    ['http', '/login', 'malformed', false],
+    ['http', '/login', 'a'.repeat(64), false],
+    ['http', '/consent', undefined, false],
+  ] as const)(
+    'marks a retry only for a missing HTTP login cookie (%s %s, cookie %s)',
+    (protocol, retry, value, expected) => {
+      const req = {
+        protocol,
+        cookies: { [cookie]: value },
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      } as unknown as Request;
+      expect.assertions(2);
+      try {
+        csrf.assertValid(realm, { _csrf: 'b'.repeat(64) }, req, retry);
+      } catch (error) {
+        expect(error).toBeInstanceOf(HostedCsrfException);
+        const url = new URL(
+          (error as HostedCsrfException).retryUrl,
+          'https://example.org',
+        );
+        expect(url.searchParams.has('missing_cookie')).toBe(expected);
+      }
+    },
+  );
 });

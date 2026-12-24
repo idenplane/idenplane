@@ -5,9 +5,11 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { HostedCsrfException } from '../csrf/csrf.service.js';
+import { prefersHtml, sendNotFoundPage } from '../http/not-found-page.js';
 import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 
 /**
@@ -176,13 +178,34 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ? exception.getResponse()
         : 'Internal server error';
 
+    // On a miss, Express retains the last middleware route (nestjs-pino's
+    // catch-all). A matched controller supplies its own route, even when a
+    // guard rejects the request before the handler runs.
+    const request = ctx.getRequest<Request>();
+    const route = request?.route as { path?: unknown } | undefined;
+    const unmatched =
+      exception instanceof NotFoundException &&
+      (!route || route.path === '/{*splat}');
+    if (unmatched && (request.method === 'GET' || request.method === 'HEAD')) {
+      const redirect =
+        process.env['ROOT_REDIRECT_ENABLED']?.trim().toLowerCase() !== 'false';
+      if (redirect && request.path === '/') {
+        response.redirect(HttpStatus.FOUND, '/console/');
+        return;
+      }
+      response.vary('Accept');
+      if (prefersHtml(request)) {
+        sendNotFoundPage(request, response, redirect);
+        return;
+      }
+    }
+
     // These protocol endpoints also use plain HttpExceptions for client and
     // binding failures. Keep the usual envelope on other endpoints.
-    const route = ctx.getRequest<{ route?: { path?: unknown } }>()?.route?.path;
     if (
-      typeof route === 'string' &&
+      typeof route?.path === 'string' &&
       /^\/realms\/:realmName\/protocol\/openid-connect\/(?:token(?:\/introspect)?|revoke|userinfo|logout)$/.test(
-        route,
+        route.path,
       ) &&
       (exception instanceof OAuthTokenError ||
         (message &&
@@ -197,6 +220,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       ...(typeof message === 'string' ? { message } : message),
+      ...(unmatched && { message: 'Not Found' }),
       timestamp: new Date().toISOString(),
     });
   }

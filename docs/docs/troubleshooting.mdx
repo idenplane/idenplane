@@ -14,6 +14,24 @@ Every behavior described below reflects what the server code actually does — n
 
 ---
 
+## Server root and sign-in
+
+### The server root redirects or returns 404
+
+Open `/console/` directly to reach the admin console. Since 1.7.0, `GET /` and `HEAD /` redirect there by default. With [`ROOT_REDIRECT_ENABLED=false`](./configuration/environment-variables.md#server), the server treats `/` as an unknown path and omits the console link from HTML 404 pages.
+
+For a health check, use `/health/live` to check the process and `/health/ready` to check whether the server can take traffic.
+
+### “This page has expired” after submitting the sign-in form
+
+Open a fresh sign-in page from the application and try again. Idenplane checks that the form token matches the cookie it sent to your browser. An old tab can have a stale token.
+
+If this happens on every attempt over HTTP, the browser may have discarded the `Secure` cookie. Safari and other WebKit browsers can do this even on localhost. Use HTTPS, or try another browser for a local trial on localhost. Keep the cookie protections in place.
+
+If the browser already uses HTTPS and you see the HTTP hint, check the [reverse proxy](./deployment/bare-metal.mdx#reverse-proxy-configuration). It should overwrite `X-Forwarded-Proto` with the original scheme. Set `TRUSTED_PROXIES` to the proxy's address or CIDR and `BASE_URL` to the public HTTPS origin.
+
+---
+
 ## OAuth Errors & Token Exchange
 
 The token endpoint (`/realms/{realm}/protocol/openid-connect/token`) returns [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)-shaped errors: `{ "error": "<code>", "error_description": "<detail>" }`. Most failures are `invalid_grant` with a 400 status, but a failed `invalid_client` check returns 401 with a `WWW-Authenticate: Basic realm="<realm>", error="invalid_client"` header.

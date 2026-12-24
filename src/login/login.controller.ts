@@ -295,6 +295,15 @@ export class LoginController {
     if (query['signedOut'] === '1') {
       query = { ...query, info: serverText('msgSignedOut') };
     }
+    // A retry URL can be opened again over HTTPS or with a new cookie.
+    if (
+      query['missing_cookie'] === '1' &&
+      query['error'] === serverText('msgFormExpired') &&
+      req.protocol === 'http' &&
+      req.cookies?.[this.csrfService.cookieName(realm.name)] === undefined
+    ) {
+      query = { ...query, error: serverText('msgFormExpiredHttp') };
+    }
     // A login bound to a custom flow renders that flow's current step.
     if (await this.flowRuntime.showLoginPage(realm, query, req, res)) return;
 

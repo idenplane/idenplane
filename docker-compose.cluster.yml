@@ -17,6 +17,7 @@ x-app: &app
   environment: &app-env
     DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/idenplane
     BASE_URL: ${BASE_URL:-http://localhost:8081}
+    ROOT_REDIRECT_ENABLED: ${ROOT_REDIRECT_ENABLED:-true}
     NODE_ENV: production
     ADMIN_USER: ${ADMIN_USER:-admin}
     ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY}

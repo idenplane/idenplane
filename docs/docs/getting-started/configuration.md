@@ -32,11 +32,13 @@ DATABASE_URL=postgresql://idenplane:idenplane@localhost:5432/idenplane
 | `PORT` | `3000` | No | Server port |
 | `NODE_ENV` | `development` | No | Environment: `development`, `production` |
 | `BASE_URL` | `http://localhost:3000` | No | Public URL for redirects and emails |
+| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect `GET /` and `HEAD /` to `/console/` with HTTP 302. Set `false` for a 404 at the root and no console link on 404 pages. |
 
 ```bash
 PORT=3000
 NODE_ENV=production
 BASE_URL=https://auth.example.com
+ROOT_REDIRECT_ENABLED=true
 ```
 
 ---
@@ -132,7 +134,7 @@ THROTTLE_LIMIT=100
 
 ## Reverse Proxy Settings
 
-When Idenplane sits behind a reverse proxy (nginx, Cloudflare, load balancer), configure trusted proxies for proper client IP resolution.
+When Idenplane sits behind a reverse proxy, configure trusted proxies for client IP resolution. Have the TLS proxy overwrite `X-Forwarded-Proto` with the original scheme so Idenplane recognises HTTPS sign-ins.
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
@@ -167,6 +169,7 @@ DATABASE_URL=postgresql://idenplane:secure_password@db.example.com:5432/idenplan
 PORT=3000
 NODE_ENV=production
 BASE_URL=https://auth.example.com
+ROOT_REDIRECT_ENABLED=true
 
 # ─── Security (REQUIRED) ───────────────────────────────────────────────────────
 # Generate with: openssl rand -hex 32 (production needs 32+ characters)
@@ -205,6 +208,7 @@ TRUSTED_PROXIES=10.0.0.1,172.16.0.0/12
 | `PORT` | `3000` | No | Server port |
 | `NODE_ENV` | `development` | No | Environment mode |
 | `BASE_URL` | `http://localhost:3000` | No | Public URL for redirects |
+| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect the server root to the admin console |
 | `ADMIN_API_KEY` | — | Yes (prod) | Admin API key |
 | `ADMIN_USER` | `admin` | No | Initial admin username |
 | `ADMIN_PASSWORD` | None (generated) | Yes (prod) | Initial admin password; never defaults to `admin` |

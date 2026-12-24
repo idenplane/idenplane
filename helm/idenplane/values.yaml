@@ -304,6 +304,7 @@ env:
   TRUSTED_PROXIES: ''
 
   # Optional overrides. Uncomment to change the server defaults.
+  # ROOT_REDIRECT_ENABLED: 'false'
   # WEB_CONCURRENCY: '1'
   # LEADER_ELECTION: 'off'
   # CACHE_L1: 'off'
