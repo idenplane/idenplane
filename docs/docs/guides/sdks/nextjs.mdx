@@ -416,7 +416,7 @@ export function TokenDisplay() {
 | `realm` | `string` | Yes | Realm name |
 | `audience` | `string \| string[]` | Yes | Client ID(s) whose access tokens may be stored |
 | `cookieName` | `string` | No | Cookie name (default: `idenplane_access_token`) |
-| `secure` | `boolean` | No | Set the `Secure` attribute (default: `true`; browsers accept Secure cookies from `http://localhost`) |
+| `secure` | `boolean` | No | Set the `Secure` attribute (default `true`). For Safari, [use HTTPS even on localhost](../../troubleshooting.mdx#local-http-sign-in). |
 | `allowedOrigins` | `string[]` | No | Public origins to accept from browsers that do not send `Sec-Fetch-Site`, when a reverse proxy changes the origin Next.js sees |
 | `allowInsecureHttp` | `boolean` | No | Allow an `http://` `serverUrl` on a non-loopback host |
 

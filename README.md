@@ -57,7 +57,7 @@ Idenplane lets you run sign-in and access control for your applications on your 
 | **Step-Up Authentication** | ACR levels (password, MFA, WebAuthn) requiring re-authentication for sensitive operations |
 | **Adaptive / Risk-Based Auth** | Impossible travel detection, IP reputation scoring, device fingerprinting, and risk-based step-up or block |
 | **Social Login** | Sign in through external OIDC, OAuth 2.0 or [SAML identity providers](docs/docs/guides/saml-identity-providers.mdx), including Microsoft Entra ID and Okta |
-| **LDAP User Federation** | Sign users in with their LDAP/Active Directory password and sync them on demand. A provider's `syncPeriod` is stored but not yet run on a schedule |
+| **LDAP User Federation** | Sign users in with their LDAP/Active Directory password. Run a full sync or sync only new and changed users, on demand or on a schedule |
 | **Custom Auth Flows (experimental)** | Configurable login flows; they run at sign-in only when the server sets `AUTH_FLOW_RUNTIME_ENABLED=true` and the realm binds a flow |
 | **Single Sign-On** | Browser-based SSO across all clients in a realm |
 | **SCIM 2.0** | Complete Identity provisioning with Users, Groups, and Service Providers |
@@ -136,8 +136,11 @@ Wait for the services to become healthy, then open:
 | URL | Description |
 |-----|-------------|
 | http://localhost:3000/console | Admin Console |
-| http://localhost:3000/api | Swagger API Docs |
 | http://localhost:3000/health/live | Health Check |
+
+Docker Compose runs Idenplane in production mode, so Swagger UI is off by default. See the [API reference](docs/docs/api/index.mdx).
+
+> **Use HTTPS with Safari, even on localhost.** Chrome, Edge and Firefox accept Idenplane's `Secure` login cookies on `http://localhost`. In a test with WebKit, the engine Safari uses, the browser rejected the cookies. Sign-in ended with “This page has expired”.
 
 Prometheus metrics are at `/admin/metrics` and need admin credentials:
 
@@ -498,7 +501,7 @@ These are the main variables. The full list is in [Environment Variables](docs/d
 
 ## API Documentation
 
-Interactive Swagger UI is available at `/api` when the server is running.
+Swagger UI (`/api`) and the OpenAPI document (`/api-json`) are on by default outside production. In production, including the Docker quick start, they are off unless you set `SWAGGER_ENABLED=true` in the server's environment. Set `SWAGGER_ENABLED=false` to turn them off anywhere.
 
 ### Key Endpoints
 
@@ -684,8 +687,8 @@ Your checkout is mounted into the container and rebuilt on every change. The API
 
 Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. With several instances:
 
-- uploaded themes and backups are written to the local disk, so give the instances a shared volume for them;
-- the global request throttle (`THROTTLE_TTL`, `THROTTLE_LIMIT`) is counted in Redis when `REDIS_URL` is set, so the limit holds for all instances together. Without Redis each instance counts its own requests.
+- Uploaded theme assets are in PostgreSQL. Deploy the same theme directories on every instance and use a shared volume for backups.
+- The global request throttle (`THROTTLE_TTL`, `THROTTLE_LIMIT`) is counted in Redis when `REDIS_URL` is set, so the limit holds for all instances together. Without Redis each instance counts its own requests.
 
 Scale horizontally:
 
@@ -695,7 +698,9 @@ Scale horizontally:
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, add Redis so the instances share the cache, the revoked-token list, the rate-limit counters and the global request throttle (sessions stay in PostgreSQL). The per-minute limit and daily quota of service-account API keys are enforced only with Redis:
+For production clusters, use Redis to share the cache, revoked-token list and rate-limit counters across instances. Sessions stay in PostgreSQL.
+
+Service-account API keys can have a per-minute limit and daily and monthly quotas. With Redis, all instances share the counters. Without Redis, or while it is unavailable, each process enforces the limits separately.
 
 ```bash
 REDIS_URL=redis://your-redis:6379
