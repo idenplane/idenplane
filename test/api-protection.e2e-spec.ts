@@ -33,7 +33,7 @@ describe('Protecting an API (e2e)', () => {
   const secrets: Record<string, string> = {};
   let username: string;
 
-  const admin = (method: 'post' | 'get', path: string) =>
+  const admin = (method: 'post' | 'get' | 'put' | 'delete', path: string) =>
     request(app.getHttpServer())
       [method](`/admin/realms/${REALM}${path}`)
       .set('x-admin-api-key', TEST_ADMIN_API_KEY);
@@ -198,8 +198,8 @@ describe('Protecting an API (e2e)', () => {
   }, 30_000);
 
   afterAll(async () => {
-    await ctx.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
-    await ctx.cleanup();
+    await ctx?.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
+    await ctx?.cleanup();
   });
 
   it('issues the frontend a token for the API, which the API can introspect and no one else', async () => {
@@ -375,6 +375,215 @@ describe('Protecting an API (e2e)', () => {
     expect((await introspectAs('inventory-api', access_token)).active).toBe(
       true,
     );
+  });
+
+  describe('requiring an API scope', () => {
+    const strict = 'https://strict.example.com';
+
+    beforeAll(async () => {
+      await createClient({
+        clientId: 'strict-api',
+        resourceIdentifier: strict,
+        apiScopes: ['orders:read'],
+        requireApiScope: true,
+      });
+    });
+
+    it('accepts a built-in scope only at the API that does not require its own scopes', async () => {
+      const allowed = await clientCredentials(
+        'third-party',
+        API,
+        'profile',
+      ).expect(200);
+      expect(claims(allowed.body.access_token)).toMatchObject({
+        aud: API,
+        scope: 'profile',
+      });
+      const denied = await clientCredentials(
+        'third-party',
+        strict,
+        'profile',
+      ).expect(400);
+      expect(denied.body).toMatchObject({
+        error: 'invalid_scope',
+        error_description: expect.stringContaining('API scope'),
+      });
+      expect(denied.body).not.toHaveProperty('access_token');
+    });
+
+    it('checks client credentials for a listed permission and preserves other scopes', async () => {
+      const denied = await clientCredentials(
+        'orders-writer',
+        strict,
+        'orders:write',
+      ).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      const allowed = await clientCredentials(
+        'orders-reader',
+        strict,
+        'orders:read profile',
+      ).expect(200);
+      expect(claims(allowed.body.access_token)).toMatchObject({
+        aud: strict,
+        scope: 'profile orders:read',
+        typ: 'Bearer',
+      });
+    });
+
+    it('requires a match for each API in the audience', async () => {
+      const write = 'https://write.example.com';
+      await createClient({
+        clientId: 'write-api',
+        resourceIdentifier: write,
+        apiScopes: ['orders:write'],
+        requireApiScope: true,
+      });
+      const denied = await clientCredentials(
+        'orders-reader',
+        `${strict} ${write}`,
+        'orders:read',
+      ).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      const allowed = await clientCredentials(
+        'orders-reader',
+        `${strict} ${API}`,
+        'orders:read',
+      ).expect(200);
+      expect(claims(allowed.body.access_token).aud).toEqual([strict, API]);
+    });
+
+    it('checks a URI used as the ordinary client ID', async () => {
+      await createClient({
+        clientId: strict,
+        grantTypes: ['client_credentials'],
+      });
+      const denied = await clientCredentials(
+        strict,
+        undefined,
+        'profile',
+      ).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+    });
+
+    it('refuses an unrelated grant at authorization and when first naming the API at redemption', async () => {
+      expect(
+        await authorizeError({ scope: 'openid profile', resource: strict }),
+      ).toBe('invalid_scope');
+      const { code } = await signIn({ scope: 'openid profile' });
+      const denied = await exchange(code, { resource: strict }, 400);
+      expect(denied.error).toBe('invalid_scope');
+      expect(denied).not.toHaveProperty('access_token');
+    });
+
+    it('issues and refreshes an authorized grant but refuses narrowing away the API scope', async () => {
+      const { code } = await signIn({
+        scope: 'openid orders:read',
+        resource: strict,
+      });
+      const body = await exchange(code);
+      expect(claims(body.access_token).aud).toBe(strict);
+      const denied = await refresh(body.refresh_token)
+        .send({ scope: 'openid' })
+        .expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      const retry = await refresh(body.refresh_token).expect(200);
+      expect(claims(retry.body.access_token).aud).toBe(strict);
+      expect(retry.body.scope.split(' ')).toContain('orders:read');
+    });
+
+    it('rechecks stored codes and refresh tokens after an admin turns enforcement on', async () => {
+      const resource = 'https://migrating.example.com';
+      await createClient({
+        clientId: 'migrating-api',
+        resourceIdentifier: resource,
+        apiScopes: ['orders:read'],
+      });
+      const grant = { scope: 'openid profile', resource };
+      const original = await exchange((await signIn(grant)).code);
+      const rotated = await refresh(original.refresh_token).expect(200);
+      expect(claims(rotated.body.access_token).aud).toBe(resource);
+      const { code } = await signIn(grant);
+      await admin('put', '/clients/migrating-api')
+        .send({ requireApiScope: true })
+        .expect(200);
+      expect((await exchange(code, {}, 400)).error).toBe('invalid_scope');
+      const denied = await refresh(rotated.body.refresh_token).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      await admin('put', '/clients/migrating-api')
+        .send({ enabled: false })
+        .expect(200);
+      expect(await authorizeError(grant)).toBe('invalid_target');
+      const stored = await refresh(rotated.body.refresh_token).expect(400);
+      expect(stored.body.error).toBe('invalid_scope');
+      await admin('put', '/clients/migrating-api')
+        .send({ enabled: true, requireApiScope: false })
+        .expect(200);
+      await refresh(rotated.body.refresh_token).expect(200);
+    });
+
+    it('validates updates and fails closed if the last listed scope is deleted', async () => {
+      const resource = 'https://removed.example.com';
+      const scopeId = await createScope('removed:read');
+      await createClient({
+        clientId: 'removed-api',
+        resourceIdentifier: resource,
+        apiScopes: ['removed:read'],
+        requireApiScope: true,
+      });
+      const path = '/clients/removed-api';
+      const before = await admin('get', path).expect(200);
+      expect(before.body).toMatchObject({
+        apiScopes: ['removed:read'],
+        requireApiScope: true,
+      });
+      await admin('put', path).send({ apiScopes: [] }).expect(400);
+      await admin('put', path)
+        .send({ apiScopes: ['no-such-scope'] })
+        .expect(400);
+      await admin('delete', `/client-scopes/${scopeId}`).expect(204);
+      const after = await admin('get', path).expect(200);
+      expect(after.body).toMatchObject({
+        apiScopes: [],
+        requireApiScope: true,
+      });
+      const denied = await clientCredentials(
+        'third-party',
+        resource,
+        'profile',
+      ).expect(400);
+      expect(denied.body.error).toBe('invalid_scope');
+      const restored = await admin('put', path)
+        .send({ apiScopes: ['orders:read'] })
+        .expect(200);
+      expect(restored.body).toMatchObject({
+        apiScopes: ['orders:read'],
+        requireApiScope: true,
+      });
+      await clientCredentials('orders-reader', resource, 'orders:read').expect(
+        200,
+      );
+      await admin('put', path)
+        .send({ apiScopes: [], requireApiScope: false })
+        .expect(200);
+      await clientCredentials('third-party', resource, 'profile').expect(200);
+    });
+
+    it.each([
+      { requireApiScope: true },
+      { requireApiScope: null },
+      { apiScopes: null },
+      { apiScopes: ['missing:scope'] },
+      { apiScopes: ['<script>'] },
+    ])('refuses invalid settings on create (%j)', async (settings) => {
+      const refused = await admin('post', '/clients')
+        .send({
+          clientId: 'bad-api',
+          resourceIdentifier: 'https://bad.example.com',
+          ...settings,
+        })
+        .expect(400);
+      expect(JSON.stringify(refused.body)).not.toContain('<script>');
+    });
   });
 
   it('refuses an unknown resource with invalid_target', async () => {

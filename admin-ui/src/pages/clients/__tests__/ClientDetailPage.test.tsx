@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -51,6 +51,111 @@ describe('ClientDetailPage: resource identifier', () => {
 
     const field = await screen.findByLabelText(/^resource identifier$/i);
     await waitFor(() => expect(field).toHaveValue('https://api.example.com'));
+  });
+
+  it('selects realm scopes by name and requires a selection to enable enforcement', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ resourceIdentifier: 'https://api.example.com' })),
+      ),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([{ id: 'r', name: 'orders:read' }, { id: 'w', name: 'orders:write' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const requireScope = await screen.findByRole('checkbox', { name: 'Require an API scope' });
+    expect(requireScope).not.toBeChecked();
+    await user.click(requireScope);
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Select at least one API scope/)).toBeInTheDocument();
+    const scopes = screen.getByRole('listbox', { name: 'API scopes' });
+    await within(scopes).findByRole('option', { name: 'orders:write' });
+    await user.selectOptions(scopes, ['orders:read', 'orders:write']);
+    await user.click(save);
+    await waitFor(() => expect(saved).toMatchObject({
+      apiScopes: ['orders:read', 'orders:write'], requireApiScope: true,
+    }));
+  });
+
+  it('loads the saved API settings and clears both with the resource identifier', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({
+          resourceIdentifier: 'https://api.example.com', apiScopes: ['orders:read'], requireApiScope: true,
+        })),
+      ),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([{ id: 'r', name: 'orders:read' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByRole('checkbox', { name: 'Require an API scope' })).toBeChecked();
+    expect(screen.getByRole('listbox', { name: 'API scopes' })).toHaveValue(['orders:read']);
+    await user.clear(screen.getByLabelText('Resource identifier'));
+    expect(screen.getByText(/will clear the API scopes/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({
+      resourceIdentifier: null, apiScopes: [], requireApiScope: false,
+    }));
+  });
+
+  it('preserves a cached API policy when saving another field after reopening the page', async () => {
+    const client = makeClient({
+      resourceIdentifier: 'https://api.example.com',
+      apiScopes: ['orders:read'],
+      requireApiScope: true,
+    });
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () => HttpResponse.json(client)),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([{ id: 'r', name: 'orders:read' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+    await screen.findByRole('listbox', { name: 'API scopes' });
+    rerender(<ClientDetailPage key="reopened" />);
+    expect(screen.getByRole('checkbox', { name: 'Require an API scope' })).toBeChecked();
+    expect(screen.getByRole('listbox', { name: 'API scopes' })).toHaveValue(['orders:read']);
+    await user.type(screen.getByLabelText('Home URL'), 'https://app.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({
+      resourceIdentifier: client.resourceIdentifier,
+      baseUrl: 'https://app.example.com',
+    }));
+    expect(saved).not.toHaveProperty('apiScopes');
+    expect(saved).not.toHaveProperty('requireApiScope');
+  });
+
+  it('keeps the selected names if the realm scope list fails to load and can retry', async () => {
+    let failed = true;
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({
+          resourceIdentifier: 'https://api.example.com',
+          apiScopes: ['orders:read'],
+          requireApiScope: true,
+        })),
+      ),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        failed
+          ? new HttpResponse(null, { status: 500 })
+          : HttpResponse.json([{ id: 'r', name: 'orders:read' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(/Could not load the realm/);
+    const field = screen.getByRole('listbox', { name: 'API scopes' });
+    expect(field).toBeDisabled();
+    expect(field).toHaveValue(['orders:read']);
+    failed = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveValue(['orders:read']);
   });
 
   it('sends null when the back-channel logout URI is removed', async () => {

@@ -1022,6 +1022,23 @@ describe('AuthService', () => {
       },
     );
 
+    it('refuses a key with only a permission for a different API', async () => {
+      const resource = 'https://api.example.com';
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: resource,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        scopes: ['billing:read'],
+      });
+      await expectOAuthError(exchange({ resource }), 'invalid_scope', 400);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
     it('never outlives the key', async () => {
       serviceAccounts.authorizeApiKey.mockResolvedValue({
         ...apiKey,
@@ -3301,32 +3318,42 @@ describe('AuthService', () => {
       });
     });
 
-    it('refuses a resource for an approved device with an explicitly empty scope', async () => {
-      setupForTokenIssuance(deviceClient);
-      const resource = 'https://api.example.com';
-      prisma.client.findMany.mockResolvedValue([
-        { resourceIdentifier: resource },
-      ]);
-      prisma.deviceCode.findUnique.mockResolvedValue(
-        makeDeviceCode({ scope: '' }),
-      );
-      prisma.user.findUnique.mockResolvedValue(dbUser);
+    it.each([
+      { scope: '', requireApiScope: false },
+      { scope: 'profile', requireApiScope: true },
+    ])(
+      'refuses an approved device without a qualifying scope ($scope)',
+      async ({ scope, requireApiScope }) => {
+        setupForTokenIssuance(deviceClient);
+        const resource = 'https://api.example.com';
+        prisma.client.findMany.mockResolvedValue([
+          {
+            resourceIdentifier: resource,
+            requireApiScope,
+            apiScopes: [{ clientScope: { name: 'orders:read' } }],
+          },
+        ]);
+        prisma.deviceCode.findUnique.mockResolvedValue(
+          makeDeviceCode({ scope }),
+        );
+        prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-          device_code: 'test-device-code',
-          client_id: deviceClientId,
-          client_secret: deviceClientSecret,
-          resource,
-        }),
-        'invalid_scope',
-        400,
-      );
-      expect(prisma.deviceCode.deleteMany).not.toHaveBeenCalled();
-      expect(jwkService.signJwt).not.toHaveBeenCalled();
-      expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
-    });
+        await expectOAuthError(
+          service.handleTokenRequest(realm, {
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+            device_code: 'test-device-code',
+            client_id: deviceClientId,
+            client_secret: deviceClientSecret,
+            resource,
+          }),
+          'invalid_scope',
+          400,
+        );
+        expect(prisma.deviceCode.deleteMany).not.toHaveBeenCalled();
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+        expect(metrics.authTokenIssuedTotal.inc).not.toHaveBeenCalled();
+      },
+    );
 
     it('carries the acr, amr and auth_time of the approving sign-in into the session and tokens', async () => {
       setupForTokenIssuance(deviceClient);
@@ -3891,6 +3918,97 @@ describe('AuthService', () => {
       expect(accessPayload()['azp']).toBe('my-client');
     });
 
+    it('checks a mapped resource URI unless explicit resources replace the mapper', async () => {
+      const other = 'https://billing.example.com';
+      scopesService.getScopeMappers.mockResolvedValue([
+        audienceMapper({ 'included.custom.audience': other }),
+      ]);
+      prisma.client.findMany.mockResolvedValueOnce([
+        {
+          resourceIdentifier: other,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'billing:read' } }],
+        },
+      ]);
+
+      await expectOAuthError(userRequest(), 'invalid_scope', 400);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+      await userRequest({ resource: API });
+      expect(accessPayload()['aud']).toBe(API);
+    });
+
+    it('checks mapper audiences on service account tokens before signing', async () => {
+      scopesService.resolveClientScopes.mockResolvedValue(['profile']);
+      scopesService.getScopeMappers.mockResolvedValue([
+        audienceMapper({ 'included.custom.audience': API }),
+      ]);
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      await expectOAuthError(
+        serviceAccountRequest('profile'),
+        'invalid_scope',
+        400,
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    async function expectConnectorDenial(body: Record<string, string>) {
+      const env = process.env;
+      try {
+        process.env = {
+          ...env,
+          MCP_REMOTE_ENABLED: 'true',
+          MCP_PUBLIC_URL: API,
+        };
+        const connector = {
+          ...dbClient,
+          tokenEndpointAuthMethod: 'client_secret_post',
+          registrationMetadata: { idenplaneMcp: 'connector' },
+          serviceAccountUserId: dbUser.id,
+        };
+        setupValidClient(connector);
+        scopesService.resolveClientScopes.mockResolvedValue([
+          'idenplane-mcp:read',
+          'orders:read',
+        ]);
+        prisma.client.findMany.mockResolvedValue([
+          {
+            resourceIdentifier: API,
+            requireApiScope: true,
+            apiScopes: [{ clientScope: { name: 'orders:read' } }],
+          },
+        ]);
+        await expectOAuthError(
+          service.handleTokenRequest(
+            { ...realm, name: 'master' },
+            {
+              client_id: connector.clientId,
+              client_secret: 'correct-secret',
+              ...body,
+            },
+          ),
+          'invalid_scope',
+          400,
+        );
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+      } finally {
+        process.env = env;
+      }
+    }
+
+    it('checks the API against the final MCP grant after removing unapproved defaults', async () => {
+      await expectConnectorDenial({
+        grant_type: 'client_credentials',
+        resource: API,
+        scope: 'idenplane-mcp:read',
+      });
+    });
+
     it('lets no other mapper set the audience', async () => {
       scopesService.getScopeMappers.mockResolvedValue([
         {
@@ -4150,6 +4268,31 @@ describe('AuthService', () => {
       beforeEach(() => {
         prisma.refreshToken.findUnique.mockResolvedValue(stored);
         prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+      });
+
+      it('checks the current API policy on the stored resource before rotation', async () => {
+        prisma.client.findMany.mockResolvedValue([
+          {
+            resourceIdentifier: API,
+            requireApiScope: true,
+            apiScopes: [{ clientScope: { name: 'orders:read' } }],
+          },
+        ]);
+        await expectOAuthError(refresh(), 'invalid_scope', 400);
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+      });
+
+      it('does not rotate a connector grant if only an unapproved default would qualify', async () => {
+        prisma.refreshToken.findUnique.mockResolvedValue({
+          ...stored,
+          scope: 'idenplane-mcp:read',
+        });
+        await expectConnectorDenial({
+          grant_type: 'refresh_token',
+          refresh_token: 'orig-opaque-rt',
+        });
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
       });
 
       it('keeps the resources of the refresh token', async () => {

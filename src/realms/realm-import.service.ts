@@ -779,6 +779,9 @@ export class RealmImportService {
       await tx.clientOptionalScope.createMany({
         data: scopeRows('optionalScopes'),
       });
+      await tx.clientApiScope.createMany({
+        data: scopeRows('apiScopes'),
+      });
 
       const certificates = items(c, 'tlsCertificates').map((_, j) => {
         const cert = checked.certificates.get(

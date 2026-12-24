@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
+import { formatDateTime, setLanguage } from '../../../i18n';
+import { resetI18nForTests } from '../../../i18n/core';
 import FederationDetailPage from '../FederationDetailPage';
 import type { UserFederation } from '../../../types';
 
@@ -31,6 +33,7 @@ function makeFederation(overrides: Partial<UserFederation> = {}): UserFederation
     syncMode: 'full',
     syncPeriod: 3600,
     lastSyncAt: '2026-12-20T10:00:00.000Z',
+    lastSuccessfulSyncAt: '2026-12-20T09:58:00.000Z',
     lastSyncStatus:
       'Full sync: 2 added, 1 updated, 1 disabled, 0 skipped, 0 failed (3 in LDAP)',
     lastSyncOk: true,
@@ -77,6 +80,8 @@ describe('FederationDetailPage', () => {
   let federation: UserFederation;
   let saved: Record<string, unknown> | null;
 
+  afterEach(() => resetI18nForTests());
+
   beforeEach(() => {
     federation = makeFederation();
     saved = null;
@@ -98,8 +103,9 @@ describe('FederationDetailPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a failed sync with its error', async () => {
+  it('shows a failed attempt alongside the previous successful sync', async () => {
     federation = makeFederation({
+      lastSuccessfulSyncAt: '2026-12-18T08:30:00.000Z',
       lastSyncOk: false,
       lastSyncStatus: 'LDAP bind failed: Invalid Credentials',
     });
@@ -107,8 +113,49 @@ describe('FederationDetailPage', () => {
     await screen.findByRole('heading', { name: 'corp-ldap' });
     expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(
+      screen.getByText(`Last attempt: ${formatDateTime(federation.lastSyncAt!)}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(`Last successful sync: ${formatDateTime(federation.lastSuccessfulSyncAt!)}`),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText('LDAP bind failed: Invalid Credentials'),
     ).toBeInTheDocument();
+  });
+
+  it('shows both timestamps in Arabic', async () => {
+    await setLanguage('ar');
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    expect(
+      screen.getByText(`آخر محاولة: ${formatDateTime(federation.lastSyncAt!)}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(`آخر مزامنة ناجحة: ${formatDateTime(federation.lastSuccessfulSyncAt!)}`),
+    ).toBeInTheDocument();
+  });
+
+  it('shows when the first attempt failed', async () => {
+    federation = makeFederation({
+      lastSyncOk: false,
+      lastSyncStatus: 'LDAP bind failed',
+      lastSuccessfulSyncAt: null,
+    });
+    renderDetail();
+    expect(await screen.findByText('Last successful sync: Never')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+  });
+
+  it('keeps the empty state until the first attempt', async () => {
+    federation = makeFederation({
+      lastSyncAt: null,
+      lastSyncOk: null,
+      lastSyncStatus: null,
+      lastSuccessfulSyncAt: null,
+    });
+    renderDetail();
+    expect(await screen.findByText('Never synced.')).toBeInTheDocument();
+    expect(screen.queryByText(/Last successful sync/)).not.toBeInTheDocument();
   });
 
   it('sends null to clear the LDAP search filter', async () => {

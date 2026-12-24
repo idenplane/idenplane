@@ -6,7 +6,7 @@ description: User management endpoints for Idenplane
 
 # Users API
 
-The Users API provides endpoints for managing users within a realm. All endpoints require API key authentication.
+The Users API provides endpoints for managing users within a realm. All endpoints require admin authentication. Impersonation requires a signed-in admin user.
 
 ## Base URL
 
@@ -286,6 +286,28 @@ curl -X POST "http://localhost:3000/admin/realms/master/users/user-uuid-456/send
 ```
 
 The answer is the same whether or not the user exists or has an e-mail address.
+
+## Impersonate a user
+
+Enable impersonation in the realm's security settings. Sign in as an admin who can manage the realm, open **Users**, select an enabled user other than yourself and choose **Impersonate**. The console shows the access token and refresh token once. Closing this panel hides the tokens and leaves the session running.
+
+Under **Your active impersonations** on the same user page, find the session by its ID and expiry. Choose **End impersonation** and confirm the user and session ID. You can return to this page after a reload to end sessions you started. Only the admin who started a session can end it through this action.
+
+Use an admin user's bearer token for these calls. The server rejects API keys with HTTP 403. Disabling impersonation in the realm prevents new sessions. You can still list and end your existing ones.
+
+| Request | Result |
+|---|---|
+| `POST /admin/realms/:realmName/users/:userId/impersonate` | HTTP 200 with `access_token`, `refresh_token`, `token_type`, `expires_in` (seconds) and `impersonation_session_id`. |
+| `GET /admin/realms/:realmName/impersonation/users/:userId` | Your active impersonations of this user in this realm, newest first. Each entry has `impersonationSessionId`, `createdAt` and `expiresAt`. The list contains no tokens. Use `first` and `max` for optional pagination. |
+| `POST /admin/realms/:realmName/impersonation/end` | HTTP 204. Send the `impersonation_session_id` from the start response as `impersonationSessionId` in the JSON body. The OAuth session has a different ID. |
+
+To end a session, send a JSON body like this one.
+
+```json
+{ "impersonationSessionId": "8b93c602-2f4c-47a4-9e96-4dc44c797998" }
+```
+
+Ending impersonation revokes the refresh tokens and removes the OAuth session. An API that verifies JWT signatures locally can still accept an issued access token until it expires. The server records `IMPERSONATION_START` and `IMPERSONATION_END` events and the corresponding admin actions.
 
 ## List Offline Sessions
 

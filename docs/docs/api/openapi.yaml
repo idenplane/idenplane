@@ -1370,7 +1370,7 @@ paths:
         '404':
           description: NHI identity not found
         '409':
-          description: NHI identity name already taken
+          description: NHI identity name already taken or invalid lifecycle change
       security:
         - admin-api-key: []
       summary: Update an NHI identity
@@ -1402,6 +1402,36 @@ paths:
       summary: Delete an NHI identity (its credentials and OAuth client too)
       tags:
         - NHI Identities
+  /api/v1/admin/realms/{realmName}/nhi/{id}/activate:
+    post:
+      description: Changes PROVISIONING to ACTIVE and records ACTIVATED in the NHI audit log. The identity must also be enabled to authenticate. Activation leaves enabled unchanged.
+      operationId: NhiController_activate
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The updated NHI identity
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+        '409':
+          description: Identity is not provisioning
+      security:
+        - admin-api-key: []
+      summary: Activate a provisioning NHI identity
+      tags:
+        - NHI Identities
   /api/v1/admin/realms/{realmName}/nhi/{id}/suspend:
     post:
       operationId: NhiController_suspend
@@ -1424,6 +1454,8 @@ paths:
           description: Unauthorized
         '404':
           description: NHI identity not found
+        '409':
+          description: Identity is not active
       security:
         - admin-api-key: []
       summary: Suspend an NHI identity
@@ -1480,6 +1512,8 @@ paths:
           description: Unauthorized
         '404':
           description: NHI identity not found
+        '409':
+          description: Identity already decommissioned
       security:
         - admin-api-key: []
       summary: Decommission an NHI identity (revokes all credentials)
@@ -2479,7 +2513,7 @@ paths:
             maximum: 1000
       responses:
         '200':
-          description: Array of user federation providers in the realm
+          description: Array of user federation providers in the realm. lastSyncAt records when the latest attempt finished. lastSuccessfulSyncAt records when the last successful sync started. Each is null until the corresponding run finishes. During a sync, syncStartedAt is refreshed when the lock is renewed.
         '400':
           description: Invalid first or max
         '401':
@@ -2505,7 +2539,7 @@ paths:
             type: string
       responses:
         '200':
-          description: User federation provider details
+          description: User federation provider details. lastSyncAt records when the latest attempt finished. lastSuccessfulSyncAt records when the last successful sync started. Each is null until the corresponding run finishes. During a sync, syncStartedAt is refreshed when the lock is renewed.
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':
@@ -7753,6 +7787,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -7783,6 +7819,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -9102,6 +9142,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -9132,6 +9174,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -10456,6 +10502,8 @@ paths:
                       resourceIdentifier:
                         type: string
                         nullable: true
+                      requireApiScope:
+                        type: boolean
                       baseUrl:
                         type: string
                         nullable: true
@@ -10486,6 +10534,10 @@ paths:
                         items:
                           type: string
                       optionalScopes:
+                        type: array
+                        items:
+                          type: string
+                      apiScopes:
                         type: array
                         items:
                           type: string
@@ -11557,6 +11609,10 @@ paths:
       responses:
         '200':
           description: Wizard status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStatusDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11575,6 +11631,10 @@ paths:
       responses:
         '200':
           description: Wizard state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11598,6 +11658,10 @@ paths:
       responses:
         '200':
           description: Admin account saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid request
         '401':
@@ -11625,6 +11689,10 @@ paths:
       responses:
         '200':
           description: Realm settings saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid request or realm already exists
         '401':
@@ -11641,6 +11709,7 @@ paths:
         - Setup Wizard
   /setup-wizard/smtp-config:
     post:
+      description: The password placeholder keeps the saved password only for the same host, port, user and TLS setting.
       operationId: SetupWizardController_saveSmtpConfig
       parameters: []
       requestBody:
@@ -11652,6 +11721,10 @@ paths:
       responses:
         '200':
           description: SMTP config saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
           description: Invalid SMTP configuration
         '401':
@@ -11664,6 +11737,29 @@ paths:
         - bearer: []
         - admin-api-key: []
       summary: Save SMTP configuration (Step 3)
+      tags:
+        - Setup Wizard
+  /setup-wizard/smtp/skip:
+    post:
+      operationId: SetupWizardController_skipSmtp
+      parameters: []
+      responses:
+        '200':
+          description: SMTP skipped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
+        '401':
+          description: Missing or invalid admin credentials
+        '403':
+          description: The super-admin role is required
+        '409':
+          description: Setup is already complete
+      security:
+        - bearer: []
+        - admin-api-key: []
+      summary: Skip SMTP and discard saved mail settings (Step 3)
       tags:
         - Setup Wizard
   /setup-wizard/smtp/test:
@@ -11698,7 +11794,7 @@ paths:
         - Setup Wizard
   /setup-wizard/client:
     post:
-      description: The response carries the generated client secret, once. It is never stored in plaintext or returned again.
+      description: Save the client ID and redirect URIs. Completion registers a public client with PKCE and no secret.
       operationId: SetupWizardController_saveClient
       parameters: []
       requestBody:
@@ -11709,9 +11805,13 @@ paths:
               $ref: '#/components/schemas/SaveClientDto'
       responses:
         '200':
-          description: Client created and saved
+          description: Client settings saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '400':
-          description: Invalid client configuration or realm not found
+          description: Invalid client configuration or missing realm settings
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11731,6 +11831,12 @@ paths:
       responses:
         '200':
           description: SDK step marked as completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
+        '400':
+          description: Required steps incomplete
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11750,6 +11856,10 @@ paths:
       responses:
         '200':
           description: Wizard completed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardCompletionDto'
         '400':
           description: Cannot complete wizard - required steps incomplete
         '401':
@@ -11761,7 +11871,7 @@ paths:
       security:
         - bearer: []
         - admin-api-key: []
-      summary: Complete the wizard and finalize setup
+      summary: Create the realm, its admin and public client together and close setup
       tags:
         - Setup Wizard
   /setup-wizard/skip:
@@ -11771,6 +11881,10 @@ paths:
       responses:
         '200':
           description: Wizard skipped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -11780,7 +11894,7 @@ paths:
       security:
         - bearer: []
         - admin-api-key: []
-      summary: Skip the wizard (for advanced users)
+      summary: Discard the draft and permanently skip setup
       tags:
         - Setup Wizard
   /setup-wizard/reset:
@@ -11791,6 +11905,10 @@ paths:
       responses:
         '200':
           description: Wizard answers cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WizardStateDto'
         '401':
           description: Missing or invalid admin credentials
         '403':
@@ -15274,7 +15392,7 @@ paths:
         - SAML Service Providers
   /api/v1/admin/realms/{realmName}/users/{userId}/impersonate:
     post:
-      description: 'Generates access/refresh tokens for the target user with impersonation claims. The resulting tokens carry an `act.sub` claim (RFC 8693) identifying the admin, and an `impersonated: true` claim. Requires impersonation to be enabled on the realm. The admin identity is derived from the authenticated session, not the request body.'
+      description: 'Generates access and refresh tokens for the target user. The access token carries an `act.sub` claim (RFC 8693) identifying the admin and an `impersonated: true` claim. Requires impersonation to be enabled on the realm. The admin identity is derived from the authenticated session, not the request body.'
       operationId: ImpersonationController_startImpersonation
       parameters:
         - name: realmName
@@ -15291,18 +15409,111 @@ paths:
       responses:
         '200':
           description: Impersonation tokens issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - access_token
+                  - refresh_token
+                  - token_type
+                  - expires_in
+                  - impersonation_session_id
+                properties:
+                  access_token:
+                    type: string
+                  refresh_token:
+                    type: string
+                  token_type:
+                    type: string
+                  expires_in:
+                    type: integer
+                    description: Lifetime in seconds
+                  impersonation_session_id:
+                    type: string
+                    description: Use this ID to end impersonation
+        '400':
+          description: Disabled user or self-impersonation
         '401':
           description: Unauthorized
+        '403':
+          description: Impersonation disabled or API key authentication
         '404':
           description: Not found
       security:
-        - admin-api-key: []
+        - bearer: []
       summary: Start user impersonation
+      tags:
+        - Impersonation
+  /api/v1/admin/realms/{realmName}/impersonation/users/{userId}:
+    get:
+      description: Returns only sessions owned by the authenticated admin in this realm, newest first. No tokens are returned.
+      operationId: ImpersonationController_listActive
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: Active impersonation sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - impersonationSessionId
+                    - createdAt
+                    - expiresAt
+                  properties:
+                    impersonationSessionId:
+                      type: string
+                    createdAt:
+                      type: string
+                      format: date-time
+                    expiresAt:
+                      type: string
+                      format: date-time
+        '400':
+          description: Invalid first or max
+        '401':
+          description: Unauthorized
+        '403':
+          description: Requires an admin user
+      security:
+        - bearer: []
+      summary: List your active impersonations of a user
       tags:
         - Impersonation
   /api/v1/admin/realms/{realmName}/impersonation/end:
     post:
-      description: Revokes the impersonation session tokens and marks the session as ended. Logs an IMPERSONATION_END event. The admin identity is derived from the authenticated session.
+      description: Revokes refresh tokens, removes the OAuth session and marks the impersonation as ended. Logs an IMPERSONATION_END event. The admin identity is derived from the authenticated session.
       operationId: ImpersonationController_endImpersonation
       parameters:
         - name: realmName
@@ -15320,12 +15531,16 @@ paths:
       responses:
         '204':
           description: Impersonation session ended
+        '400':
+          description: Invalid impersonation session ID
         '401':
           description: Unauthorized
+        '403':
+          description: Requires the admin user who started the impersonation
         '404':
           description: Not found
       security:
-        - admin-api-key: []
+        - bearer: []
       summary: End an impersonation session
       tags:
         - Impersonation
@@ -18980,6 +19195,7 @@ components:
             - ACTIVE
             - SUSPENDED
             - DECOMMISSIONED
+          description: Uses the same transitions and audit trail as the lifecycle actions. Activate from PROVISIONING, suspend from ACTIVE, reactivate from SUSPENDED. Decommissioning is final and revokes all credentials.
         agentPurpose:
           type: string
           nullable: true
@@ -19313,6 +19529,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
@@ -19491,6 +19720,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
@@ -22024,6 +22266,154 @@ components:
             - PS384
             - PS512
           default: RS256
+    WizardStepDto:
+      type: object
+      properties:
+        index:
+          type: number
+          example: 0
+        name:
+          type: string
+          example: Admin Account
+        description:
+          type: string
+          example: Choose the admin account for the new realm
+        completed:
+          type: boolean
+          description: Whether step is completed
+        required:
+          type: boolean
+          description: Whether step is required
+      required:
+        - index
+        - name
+        - description
+        - completed
+        - required
+    WizardStatusDto:
+      type: object
+      properties:
+        isFirstRun:
+          type: boolean
+          description: Setup is open and there are no realms other than master
+        wizardCompleted:
+          type: boolean
+          description: Whether wizard is completed
+        wizardSkipped:
+          type: boolean
+          description: Whether wizard was skipped
+        currentStep:
+          type: number
+          example: 0
+        totalSteps:
+          type: number
+          example: 6
+        steps:
+          description: Step information
+          type: array
+          items:
+            $ref: '#/components/schemas/WizardStepDto'
+      required:
+        - isFirstRun
+        - wizardCompleted
+        - wizardSkipped
+        - currentStep
+        - totalSteps
+        - steps
+    SmtpConfigDto:
+      type: object
+      properties:
+        host:
+          type: string
+          example: smtp.example.com
+        port:
+          type: number
+          example: 587
+        user:
+          type: string
+          example: user@example.com
+        password:
+          type: string
+          description: Placeholder only when a password is saved
+        from:
+          type: string
+          example: noreply@example.com
+        secure:
+          type: boolean
+          default: false
+      required:
+        - host
+        - port
+        - from
+    WizardStateDto:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Wizard state ID
+        completed:
+          type: boolean
+          description: Whether wizard is completed
+        skipped:
+          type: boolean
+          description: Whether wizard was skipped
+        currentStep:
+          type: number
+          description: Current step (0-based)
+        adminUsername:
+          type: string
+          description: Admin username
+          nullable: true
+        adminEmail:
+          type: string
+          description: Admin email
+          nullable: true
+        realmName:
+          type: string
+          description: Realm name
+          nullable: true
+        realmDisplayName:
+          type: string
+          description: Realm display name
+          nullable: true
+        smtpConfig:
+          nullable: true
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/SmtpConfigDto'
+        clientId:
+          type: string
+          description: Client ID
+          nullable: true
+        redirectUris:
+          description: Redirect URIs
+          type: array
+          items:
+            type: string
+        sdkGenerated:
+          type: boolean
+          description: Whether SDK was generated
+        createdAt:
+          type: string
+          description: Creation timestamp
+        updatedAt:
+          type: string
+          description: Last update timestamp
+      required:
+        - id
+        - completed
+        - skipped
+        - currentStep
+        - adminUsername
+        - adminEmail
+        - realmName
+        - realmDisplayName
+        - smtpConfig
+        - clientId
+        - redirectUris
+        - sdkGenerated
+        - createdAt
+        - updatedAt
     SaveAdminAccountDto:
       type: object
       properties:
@@ -22098,6 +22488,22 @@ components:
       required:
         - clientId
         - redirectUris
+    WizardCompletionDto:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        realmName:
+          type: string
+        adminUsername:
+          type: string
+      required:
+        - success
+        - message
+        - realmName
+        - adminUsername
     CreateUserDto:
       type: object
       properties:

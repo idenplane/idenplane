@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   UseGuards,
+  Req,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -48,6 +49,8 @@ import {
 
 /** GET /nhi/audit-logs: 100 by default, up to 1000. */
 const NHI_AUDIT_PAGE: PaginationOptions = { defaultMax: 100, maxCap: 1000 };
+
+type AdminRequest = { adminUser: { userId: string } };
 
 @ApiTags('NHI Identities')
 @Controller('admin/realms/:realmName/nhi')
@@ -278,13 +281,17 @@ export class NhiController {
   @ApiResponse({ status: 400, description: 'Invalid request body' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'NHI identity not found' })
-  @ApiResponse({ status: 409, description: 'NHI identity name already taken' })
+  @ApiResponse({
+    status: 409,
+    description: 'NHI identity name already taken or invalid lifecycle change',
+  })
   update(
     @CurrentRealm() realm: Realm,
     @Param('id') id: string,
     @Body() dto: UpdateNhiIdentityDto,
+    @Req() req: AdminRequest,
   ) {
-    return this.nhiService.update(realm, id, dto);
+    return this.nhiService.update(realm, id, dto, req.adminUser.userId);
   }
 
   @Delete(':id')
@@ -301,14 +308,39 @@ export class NhiController {
 
   // ── Lifecycle endpoints ─────────────────────────────────────────────────────
 
+  @Post(':id/activate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Activate a provisioning NHI identity',
+    description:
+      'Changes PROVISIONING to ACTIVE and records ACTIVATED in the NHI audit log. ' +
+      'The identity must also be enabled to authenticate. Activation leaves enabled unchanged.',
+  })
+  @ApiResponse({ status: 200, description: 'The updated NHI identity' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'NHI identity not found' })
+  @ApiResponse({ status: 409, description: 'Identity is not provisioning' })
+  activate(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Req() req: AdminRequest,
+  ) {
+    return this.nhiService.activate(realm, id, req.adminUser.userId);
+  }
+
   @Post(':id/suspend')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Suspend an NHI identity' })
   @ApiResponse({ status: 200, description: 'NHI identity suspended' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'NHI identity not found' })
-  suspend(@CurrentRealm() realm: Realm, @Param('id') id: string) {
-    return this.nhiService.suspend(realm, id);
+  @ApiResponse({ status: 409, description: 'Identity is not active' })
+  suspend(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Req() req: AdminRequest,
+  ) {
+    return this.nhiService.suspend(realm, id, req.adminUser.userId);
   }
 
   @Post(':id/reactivate')
@@ -318,8 +350,12 @@ export class NhiController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'NHI identity not found' })
   @ApiResponse({ status: 409, description: 'Identity is not suspended' })
-  reactivate(@CurrentRealm() realm: Realm, @Param('id') id: string) {
-    return this.nhiService.reactivate(realm, id);
+  reactivate(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Req() req: AdminRequest,
+  ) {
+    return this.nhiService.reactivate(realm, id, req.adminUser.userId);
   }
 
   @Post(':id/decommission')
@@ -330,8 +366,13 @@ export class NhiController {
   @ApiResponse({ status: 200, description: 'NHI identity decommissioned' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'NHI identity not found' })
-  decommission(@CurrentRealm() realm: Realm, @Param('id') id: string) {
-    return this.nhiService.decommission(realm, id);
+  @ApiResponse({ status: 409, description: 'Identity already decommissioned' })
+  decommission(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Req() req: AdminRequest,
+  ) {
+    return this.nhiService.decommission(realm, id, req.adminUser.userId);
   }
 
   // ── Credential endpoints ────────────────────────────────────────────────────
