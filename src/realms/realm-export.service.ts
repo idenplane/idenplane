@@ -187,6 +187,7 @@ export class RealmExportService {
       clientCertificates,
       defaultScopes,
       optionalScopes,
+      apiScopes,
       customAttributes,
       registrationFields,
       organizations,
@@ -229,6 +230,9 @@ export class RealmExportService {
         where: { client: { realmId } },
       }),
       this.prisma.clientOptionalScope.findMany({
+        where: { client: { realmId } },
+      }),
+      this.prisma.clientApiScope.findMany({
         where: { client: { realmId } },
       }),
       this.prisma.customAttribute.findMany({ where }),
@@ -347,6 +351,11 @@ export class RealmExportService {
           optionalScopes: optionalScopes
             .filter((o) => o.clientId === c.id)
             .map((o) => scopeName.get(o.clientScopeId))
+            .filter((n): n is string => !!n)
+            .sort(),
+          apiScopes: apiScopes
+            .filter((a) => a.clientId === c.id)
+            .map((a) => scopeName.get(a.clientScopeId))
             .filter((n): n is string => !!n)
             .sort(),
           serviceAccount: sa

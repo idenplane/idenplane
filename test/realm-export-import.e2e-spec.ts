@@ -345,6 +345,11 @@ describe('Realm export/import, format 2 (e2e)', () => {
       delete g['jwks'];
       // A home URL is an http(s) link.
       g['baseUrl'] = `https://app-${i}.example.com/`;
+      // Only svc is a resource server. Its API scopes are independent of
+      // its own default and optional assignments.
+      g['resourceIdentifier'] =
+        c.clientId === 'svc' ? 'https://svc.example.com' : null;
+      g['requireApiScope'] = c.clientId === 'svc';
       // Token exchange audiences must be clients in the file.
       g['tokenExchangeAudiences'] = ['svc', 'signer-uri'];
       // Signing algorithms Idenplane signs with.
@@ -365,6 +370,14 @@ describe('Realm export/import, format 2 (e2e)', () => {
       await p.clientOptionalScope.create({
         data: { clientId: row.id, clientScopeId: optionalScope.id },
       });
+      if (c.clientId === 'svc') {
+        await p.clientApiScope.createMany({
+          data: [optionalScope, scope].map((s) => ({
+            clientId: row.id,
+            clientScopeId: s.id,
+          })),
+        });
+      }
     }
     for (const cn of ['pinned-1', 'pinned-2']) {
       const cert = stored((await issue({ cn })).pem);
@@ -701,6 +714,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
       expect(svc.authFlow).toBe('client-flow');
       expect(svc.defaultScopes).toEqual(['scope-a']);
       expect(svc.optionalScopes).toEqual(['scope-b']);
+      expect(svc.apiScopes).toEqual(['scope-a', 'scope-b']);
+      expect(svc.requireApiScope).toBe(true);
       expect(svc.serviceAccount).toEqual({
         username: 'service-account-svc',
         enabled: false,

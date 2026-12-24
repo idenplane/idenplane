@@ -12,8 +12,10 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -51,6 +53,8 @@ type ClientResourceModel struct {
 	ServiceAccountUserID             types.String `tfsdk:"service_account_user_id"`
 	BaseURL                          types.String `tfsdk:"base_url"`
 	ResourceIdentifier               types.String `tfsdk:"resource_identifier"`
+	APIScopes                        types.Set    `tfsdk:"api_scopes"`
+	RequireAPIScope                  types.Bool   `tfsdk:"require_api_scope"`
 	PolicyEnforcementMode            types.String `tfsdk:"policy_enforcement_mode"`
 	TokenExchangeAudiences           types.List   `tfsdk:"token_exchange_audiences"`
 	JwksURI                          types.String `tfsdk:"jwks_uri"`
@@ -176,6 +180,19 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 				Optional:            true,
 				Computed:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"api_scopes": schema.SetAttribute{
+				MarkdownDescription: "Names of the realm's client scopes accepted by this API. Requires a resource identifier. Assign permissions to callers separately.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
+				ElementType:         types.StringType,
+			},
+			"require_api_scope": schema.BoolAttribute{
+				MarkdownDescription: "Require at least one granted API scope for tokens targeting this resource server. Defaults to false. Requires a nonempty api_scopes set.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"policy_enforcement_mode": schema.StringAttribute{
 				MarkdownDescription: "Whether the realm's authorization policies decide if the client gets tokens: `DISABLED` (the default), `PERMISSIVE` or `ENFORCING`.",
@@ -613,6 +630,15 @@ func mapClientSettingsSince019(ctx context.Context, plan ClientResourceModel, ou
 		v := plan.ResourceIdentifier.ValueString()
 		out.ResourceIdentifier = &v
 	}
+	if configured(plan.APIScopes) {
+		scopes := []string{}
+		diags.Append(plan.APIScopes.ElementsAs(ctx, &scopes, false)...)
+		out.APIScopes = &scopes
+	}
+	if configured(plan.RequireAPIScope) {
+		v := plan.RequireAPIScope.ValueBool()
+		out.RequireAPIScope = &v
+	}
 	if configured(plan.PolicyEnforcementMode) {
 		out.PolicyEnforcementMode = plan.PolicyEnforcementMode.ValueString()
 	}
@@ -663,6 +689,14 @@ func mapClientSettingsSince019ToState(ctx context.Context, clientData *client.Cl
 	}
 	state.BaseURL = str(clientData.BaseURL)
 	state.ResourceIdentifier = str(clientData.ResourceIdentifier)
+	state.RequireAPIScope = types.BoolValue(clientData.RequireAPIScope)
+	scopes := clientData.APIScopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+	if set, d := types.SetValueFrom(ctx, types.StringType, scopes); !d.HasError() {
+		state.APIScopes = set
+	}
 	state.JwksURI = str(clientData.JwksURI)
 	mode := clientData.PolicyEnforcementMode
 	if mode == "" {

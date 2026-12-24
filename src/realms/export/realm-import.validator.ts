@@ -20,6 +20,7 @@ import {
   isValidSubjectDn,
   type ClientAuthSettings,
 } from '../../clients/client-auth-settings.js';
+import { isResourceUri } from '../../authn-core/resource-indicators.js';
 import { validateFlowSteps } from '../../auth-flow/flow-validator.js';
 import {
   CLIENT_SCOPE_NAME_RULE,
@@ -504,6 +505,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
       'authFlow',
       'defaultScopes',
       'optionalScopes',
+      'apiScopes',
       'serviceAccount',
       'tlsCertificates',
     ]);
@@ -524,6 +526,29 @@ export function validateV2Import(payload: Item): ValidatedImport {
         if (!scopeNames.has(n) && !skippedScopes.has(n))
           fail(`${path}.${key}[${j}]`, `no client scope named '${n}'`);
       });
+    }
+
+    const apiScopes = names(c, 'apiScopes', `${path}.apiScopes`);
+    apiScopes.forEach((name, j) => {
+      if (!scopeNames.has(name) || skippedScopes.has(name)) {
+        fail(
+          `${path}.apiScopes[${j}]`,
+          'must refer to an imported client scope',
+        );
+      }
+    });
+    const resource = c['resourceIdentifier'];
+    if (
+      apiScopes.length &&
+      (typeof resource !== 'string' || !isResourceUri(resource))
+    ) {
+      fail(
+        `${path}.resourceIdentifier`,
+        'apiScopes requires an absolute resource URI without a fragment',
+      );
+    }
+    if (c['requireApiScope'] === true && !apiScopes.length) {
+      fail(`${path}.apiScopes`, 'requireApiScope needs at least one API scope');
     }
 
     // Authentication settings, as the client admin API checks them.

@@ -88,6 +88,8 @@ Creates a new OAuth client application.
 | `requireConsent`                    | boolean  | No       | Require user consent (default: false)                                                                                                                                                                                                                                                                                                                                                                          |
 | `backchannelLogoutUri`              | string   | No       | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout)                                                                                                                              |
 | `backchannelLogoutSessionRequired`  | boolean  | No       | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session                                                                                                                                                                                                                                        |
+| `apiScopes`                         | string[] | No       | Names of this API's client scopes in the realm. Defaults to `[]`. A nonempty list requires a `resourceIdentifier`. Listing scopes here does not grant them to callers. |
+| `requireApiScope`                   | boolean  | No       | Require at least one granted scope from `apiScopes` for every token targeting this API. Defaults to `false` in 1.7. Requires a nonempty list. |
 | `resourceIdentifier`                | string   | No       | Makes the client a resource server (an API): its RFC 8707 resource identifier, an absolute URI without a fragment such as `https://api.example.com`, unique in the realm (`409` otherwise). A token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` or `""` removes it. See [Protecting an API](../guides/protecting-an-api.mdx)                   |
 | `baseUrl`                           | string   | No       | The application's home page (Keycloak's "Home URL"): an absolute `http` or `https` URL. The account console's **My applications** page links to it for the users who may use the client; a client without one is not listed there. `null` or `""` removes it. See [Account Console](../guides/account-console.mdx#my-applications)                                                                             |
 | `policyEnforcementMode`             | string   | No       | Whether the realm's authorization policies decide if this client gets a code or tokens for a user: `DISABLED` (default), `PERMISSIVE` (refused when a policy denies) or `ENFORCING` (issued only when a policy permits). A refused user gets `access_denied`. See [Authorization Decisions](../guides/authorization-decisions.mdx#policies-at-token-issuance)                                                  |
@@ -224,6 +226,12 @@ PUT /admin/realms/:realmName/clients/:clientId
 
 Updates an existing client. Only the fields you send change: `PUT` and `PATCH` behave the same. `clientId` cannot be changed; sending it is rejected with `400`.
 
+### API scopes
+
+To require one of the orders API's permissions, create the client scopes in this realm, then send `{"apiScopes":["orders:read","orders:write"],"requireApiScope":true}` on the resource server's client. The new list replaces the old one. Unknown names, a nonempty list without a resource identifier, or enabling enforcement without a scope return HTTP 400. To remove a configured API, send `{"resourceIdentifier":null,"apiScopes":[],"requireApiScope":false}`.
+
+Deleting a client scope removes it from every API list. If you delete the last scope while enforcement is on, Idenplane refuses tokens for that API until you add a replacement or turn enforcement off. Realm exports store the switch and scope names. Repair an empty enforced list before importing the realm. The import requires every referenced scope in the export.
+
 ### Request Example
 
 ```bash
@@ -356,6 +364,8 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "idTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | PS256 | PS384 | PS512 | null",
   "accessTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | PS256 | PS384 | PS512 | null",
   "resourceIdentifier": "string (absolute URI) | null",
+  "apiScopes": ["orders:read", "orders:write"],
+  "requireApiScope": false,
   "baseUrl": "string (http(s) URL) | null",
   "policyEnforcementMode": "string (DISABLED|PERMISSIVE|ENFORCING)",
   "serviceAccountUserId": "string (UUID) | null",

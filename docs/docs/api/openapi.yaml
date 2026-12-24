@@ -7753,6 +7753,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -7783,6 +7785,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -9102,6 +9108,8 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        requireApiScope:
+                          type: boolean
                         baseUrl:
                           type: string
                           nullable: true
@@ -9132,6 +9140,10 @@ paths:
                           items:
                             type: string
                         optionalScopes:
+                          type: array
+                          items:
+                            type: string
+                        apiScopes:
                           type: array
                           items:
                             type: string
@@ -10456,6 +10468,8 @@ paths:
                       resourceIdentifier:
                         type: string
                         nullable: true
+                      requireApiScope:
+                        type: boolean
                       baseUrl:
                         type: string
                         nullable: true
@@ -10486,6 +10500,10 @@ paths:
                         items:
                           type: string
                       optionalScopes:
+                        type: array
+                        items:
+                          type: string
+                      apiScopes:
                         type: array
                         items:
                           type: string
@@ -19313,6 +19331,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
@@ -19491,6 +19522,19 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        apiScopes:
+          default: []
+          example:
+            - orders:read
+            - orders:write
+          description: Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.
+          type: array
+          items:
+            type: string
+        requireApiScope:
+          type: boolean
+          default: false
+          description: Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.
         baseUrl:
           type: object
           description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
