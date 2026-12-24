@@ -10,8 +10,8 @@ import { proofFor } from '../src/admin-mfa/admin-mfa.service';
 
 describe('Admin password change (e2e)', () => {
   const path = '/admin/auth/change-password';
-  const currentPassword = 'Current-Admin-Sample-11!';
-  const newPassword = 'Another-Admin-Sample-22!';
+  const currentPassword = 'Current.Admin.Sample.11!';
+  const newPassword = 'Another.Admin.Sample.22!';
   const body = { currentPassword, newPassword };
   let ctx: TestContext;
   let realmId: string;
