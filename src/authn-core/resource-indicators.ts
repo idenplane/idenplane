@@ -8,6 +8,7 @@
  */
 import type { PrismaClient } from '@prisma/client';
 import { mcpKind, mcpServerActive } from '../mcp/mcp-config.js';
+import { splitScopes } from '../scopes/scope-names.js';
 
 /** The `error` of an unknown or malformed resource (RFC 8707 §2). */
 export const INVALID_TARGET = 'invalid_target';
@@ -81,11 +82,13 @@ export async function resolveResources(
   return values;
 }
 
+export const API_SCOPE_REQUIRED =
+  'The granted scopes must include at least one API scope for each resource server that requires one.';
+
 /**
- * Some APIs treat an empty or missing scope as unrestricted. Check the
- * granted scopes against the resolved resources or the exchange target.
- * Even without resource, a client ID or machine subject can itself be a
- * registered resource URI. Only look it up for an otherwise unscoped token.
+ * Explicit resources replace the usual audience. An exchange still targets
+ * the registered API even though its aud is the target's client ID.
+ * Read the current policy on every grant, including stored codes and refreshes.
  */
 export async function missingResourceScope(
   db: ResourceServerLookup,
@@ -95,13 +98,59 @@ export async function missingResourceScope(
     clientId: string;
     resources?: string[];
     resourceIdentifier?: string | null;
+    mappedAudiences?: string[];
+    authorization?: boolean;
   },
 ): Promise<boolean> {
-  if (scopes.some((scope) => scope.trim())) return false;
-  if (target.resources?.length || target.resourceIdentifier) return true;
-  const audience = target.clientId;
-  if (!isResourceUri(audience)) return false;
-  return (await registeredResources(db, realmId, [audience])).has(audience);
+  const {
+    clientId,
+    resources,
+    resourceIdentifier,
+    mappedAudiences = [],
+  } = target;
+  // The 1.6.1 empty-grant check runs at issuance, even for older stored
+  // resources. Authorization and mapper-added audiences only enforce opt-ins.
+  const unscopedToken = !target.authorization && !scopes.some((s) => s.trim());
+  if (unscopedToken && (resources?.length || resourceIdentifier)) return true;
+
+  const uris = resources?.length
+    ? resources
+    : [
+        clientId,
+        ...mappedAudiences,
+        ...(resourceIdentifier ? [resourceIdentifier] : []),
+      ].filter(isResourceUri);
+  if (!uris.length) return false;
+
+  if (
+    unscopedToken &&
+    uris.includes(clientId) &&
+    (await registeredResources(db, realmId, [clientId])).has(clientId)
+  ) {
+    return true;
+  }
+
+  // A stored grant or ordinary audience can still name a disabled API.
+  // Its opt-in must remain in force even though new resource requests fail.
+  const servers = await db.client.findMany({
+    where: { realmId, resourceIdentifier: { in: uris } },
+    select: {
+      requireApiScope: true,
+      apiScopes: {
+        where: { clientScope: { realmId } },
+        select: { clientScope: { select: { name: true } } },
+      },
+    },
+  });
+  // NHI and API key permissions can contain space-separated names.
+  const granted = new Set(splitScopes(scopes.join(' ')));
+  return servers.some(
+    (server) =>
+      server.requireApiScope &&
+      !server.apiScopes.some(({ clientScope }) =>
+        granted.has(clientScope.name),
+      ),
+  );
 }
 
 async function registeredResources(

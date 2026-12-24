@@ -806,6 +806,25 @@ describe('RealmImportService', () => {
     });
   });
 
+  function mockV2Transaction() {
+    const autoMock = (target: Record<string, any>) =>
+      new Proxy(target, {
+        get: (obj, method: string) =>
+          (obj[method] ??= jest
+            .fn()
+            .mockResolvedValue({ id: `${method}-id`, count: 0 })),
+      });
+    const tx = new Proxy(prisma as unknown as Record<string, any>, {
+      get: (obj, model: string) =>
+        typeof obj[model] === 'function'
+          ? obj[model]
+          : autoMock((obj[model] ??= {})),
+    });
+    prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
+      fn(tx),
+    );
+  }
+
   describe('the password grant, removed in 1.0', () => {
     it('version 1: drops it from an imported client', async () => {
       await service.importRealm({
@@ -825,22 +844,7 @@ describe('RealmImportService', () => {
     });
 
     it('version 2: drops it from an imported client and says so', async () => {
-      const autoMock = (target: Record<string, any>) =>
-        new Proxy(target, {
-          get: (obj, method: string) =>
-            (obj[method] ??= jest
-              .fn()
-              .mockResolvedValue({ id: `${method}-id`, count: 0 })),
-        });
-      const tx = new Proxy(prisma as unknown as Record<string, any>, {
-        get: (obj, model: string) =>
-          typeof obj[model] === 'function'
-            ? obj[model]
-            : autoMock((obj[model] ??= {})),
-      });
-      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
-        fn(tx),
-      );
+      mockV2Transaction();
 
       const result = (await service.importRealm({
         version: 2,
@@ -865,6 +869,31 @@ describe('RealmImportService', () => {
   });
 
   describe('client scope names', () => {
+    it('version 2: restores a resource server with links to the imported scopes', async () => {
+      mockV2Transaction();
+      await service.importRealm({
+        version: 2,
+        realm: { name: 'imported-realm' },
+        clientScopes: [{ name: 'orders:read', protocolMappers: [] }],
+        clients: [
+          {
+            clientId: 'orders-api',
+            redirectUris: [],
+            webOrigins: [],
+            resourceIdentifier: 'https://api.example.com',
+            requireApiScope: true,
+            apiScopes: ['orders:read'],
+          },
+        ],
+      });
+      expect(prisma.client.create.mock.calls[0][0].data.requireApiScope).toBe(
+        true,
+      );
+      expect(prisma.clientApiScope.createMany).toHaveBeenCalledWith({
+        data: [{ clientId: 'client-db-1', clientScopeId: 'scope-db-1' }],
+      });
+    });
+
     it('version 1: skips a scope whose name the admin API would refuse, and its assignments, with a warning', async () => {
       prisma.clientScope.create.mockImplementation(
         async (args: { data: { name: string } }) => ({

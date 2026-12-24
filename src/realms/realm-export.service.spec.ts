@@ -75,7 +75,10 @@ describe('RealmExportService', () => {
     authenticationFlow: [{ id: 'flow-1', name: 'browser', steps: [] }],
     clientScope: [{ id: 'scope-1', name: 'openid', protocolMappers: [] }],
     client: [
-      client(),
+      client({
+        resourceIdentifier: 'https://api.example.com',
+        requireApiScope: true,
+      }),
       client({
         id: 'client-db-2',
         clientId: 'device-1',
@@ -102,6 +105,7 @@ describe('RealmExportService', () => {
       { parentRoleId: 'role-1', childRoleId: 'role-3' },
     ],
     clientDefaultScope: [{ clientId: 'client-db-1', clientScopeId: 'scope-1' }],
+    clientApiScope: [{ clientId: 'client-db-1', clientScopeId: 'scope-1' }],
     identityProvider: [
       {
         alias: 'google',
@@ -180,6 +184,8 @@ describe('RealmExportService', () => {
     expect(c.authFlow).toBe('browser');
     expect(c.requiredAcr).toBe('urn:acr:2');
     expect(c.defaultScopes).toEqual(['openid']);
+    expect(c.apiScopes).toEqual(['openid']);
+    expect(c.requireApiScope).toBe(true);
     expect(c.serviceAccount).toEqual({
       username: 'service-account-my-app',
       enabled: true,
