@@ -67,8 +67,8 @@ describe('Server pages (HTTP integration)', () => {
       })
       .overrideGuard(RateLimitGuard)
       .useValue({ canActivate: () => true })
-      .useMocker((token) => {
-        if (token === CacheService) {
+      .useMocker((provider) => {
+        if (provider === CacheService) {
           return {
             getCachedRealmByName: (name: string) =>
               name === 'demo' || name === 'midnight'
@@ -81,8 +81,8 @@ describe('Server pages (HTTP integration)', () => {
                 : null,
           };
         }
-        if (token === FlowRuntimeService) return { showLoginPage: () => false };
-        if (token === OrganizationHomeRealmService) {
+        if (provider === FlowRuntimeService) return { showLoginPage: () => false };
+        if (provider === OrganizationHomeRealmService) {
           return {
             identityProviderByHint: () => null,
             identityProviderFor: () => null,
