@@ -32,7 +32,7 @@ DATABASE_URL=postgresql://idenplane:idenplane@localhost:5432/idenplane
 | `PORT` | `3000` | No | Server port |
 | `NODE_ENV` | `development` | No | Environment: `development`, `production` |
 | `BASE_URL` | `http://localhost:3000` | No | Public URL for redirects and emails |
-| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect `GET /` and `HEAD /` to `/console/` with HTTP 302. Set `false` for a 404 at the root and no console link on 404 pages. |
+| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect a browser that opens the server root to `/console/` with HTTP 302. Other clients still get 404 there. Set `false` for a 404 at the root for browsers too and no console link on 404 pages. |
 
 ```bash
 PORT=3000

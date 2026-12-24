@@ -56,23 +56,45 @@ describe('GlobalExceptionFilter', () => {
       accept?: string,
       lang?: string,
       route?: { path: string },
+      mode: string | null = 'navigate',
     ) {
       const req = Object.assign(Object.create(express.request) as Request, {
         method,
         url,
         route,
-        headers: { accept, 'accept-language': lang },
+        headers: {
+          accept,
+          'accept-language': lang,
+          'sec-fetch-mode': mode ?? undefined,
+        },
       });
       mockHost.switchToHttp().getRequest.mockReturnValue(req);
       filter.catch(new NotFoundException(`Cannot ${method} ${url}`), mockHost);
     }
 
     it.each(['GET', 'HEAD'])(
-      'redirects %s / regardless of Accept',
+      'redirects a browser that opens %s /',
       (method) => {
-        miss(method, '/?next=https://example.org', 'application/json');
+        miss(method, '/?next=https://example.org', 'text/html');
         expect(redirect).toHaveBeenCalledWith(302, '/console/');
         expect(mockResponse.json).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, string, string | null]>([
+      ['/', 'application/json', 'navigate'],
+      ['/', 'text/html', null],
+      ['/', 'text/html', 'cors'],
+      ['/nope', 'text/html', null],
+      ['/nope', 'text/html', 'no-cors'],
+    ])(
+      'keeps JSON for %s with Accept %s and Sec-Fetch-Mode %s',
+      (url, accept, mode) => {
+        miss('GET', url, accept, undefined, undefined, mode);
+        expect(redirect).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+        expect(mockResponse.status).toHaveBeenCalledWith(404);
+        expect(mockResponse.json).toHaveBeenCalled();
       },
     );
 

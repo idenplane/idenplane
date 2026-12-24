@@ -475,7 +475,7 @@ Idenplane provides health check endpoints:
 | `http://localhost:3000/health/ready` | Readiness check (includes database) |
 | `http://localhost:3000/metrics` | Prometheus metrics (needs `METRICS_TOKEN`; `/admin/metrics` with admin credentials) |
 
-systemd has no built-in HTTP health check. Monitor `/health/live` to check the process and `/health/ready` to decide when to send traffic. The server root can return a redirect or a 404 regardless of readiness.
+systemd has no built-in HTTP health check. Monitor `/health/live` to check the process and `/health/ready` to decide when to send traffic. The server root answers 404 to a monitoring tool regardless of readiness.
 
 ### Prometheus Metrics
 

@@ -18,7 +18,7 @@ Every behavior described below reflects what the server code actually does — n
 
 ### The server root redirects or returns 404
 
-Open `/console/` directly to reach the admin console. Since 1.7.0, `GET /` and `HEAD /` redirect there by default. With [`ROOT_REDIRECT_ENABLED=false`](./configuration/environment-variables.md#server), the server treats `/` as an unknown path and omits the console link from HTML 404 pages.
+Open `/console/` directly to reach the admin console. Since 1.7.0, a browser that opens the server root is redirected there by default, and a browser that opens an unknown address sees a not-found page. Scripts, health checks and API clients are not affected: they get the same JSON 404 as before. The server recognises a browser by the `Sec-Fetch-Mode: navigate` header, which current browsers send. With [`ROOT_REDIRECT_ENABLED=false`](./configuration/environment-variables.md#server), the server treats `/` as an unknown path and omits the console link from HTML 404 pages.
 
 For a health check, use `/health/live` to check the process and `/health/ready` to check whether the server can take traffic.
 

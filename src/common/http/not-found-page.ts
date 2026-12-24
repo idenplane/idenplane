@@ -3,9 +3,14 @@ import type { Request, Response } from 'express';
 
 const HTML = 'text/html; charset=utf-8';
 
-/** Require an explicit HTML preference. A wildcard alone is common on API requests. */
-export function prefersHtml(req: Request): boolean {
+/**
+ * A person opening an address in a browser. Browsers mark that request with
+ * Sec-Fetch-Mode: navigate and prefer HTML. Scripts, health checks, SDKs and
+ * API tools send neither, and keep the JSON answer they had before.
+ */
+export function isBrowserNavigation(req: Request): boolean {
   return (
+    req.headers['sec-fetch-mode'] === 'navigate' &&
     /(?:^|,)\s*text\/html\s*(?:[;,]|$)/i.test(req.headers.accept ?? '') &&
     req.accepts('application/json; charset=utf-8', HTML) === HTML
   );
@@ -35,6 +40,7 @@ export function sendNotFoundPage(
   const { title, detail, link } = copy[lang];
   res.vary('Accept-Language');
   res.setHeader('Content-Language', lang);
+  res.setHeader('Cache-Control', 'no-store');
   res.status(HttpStatus.NOT_FOUND).type('html').send(`<!doctype html>
 <html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
 <head>

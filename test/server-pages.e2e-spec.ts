@@ -32,6 +32,8 @@ describe('Server pages (HTTP integration)', () => {
   const login = '/realms/demo/login';
   const browser =
     'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+  // What a browser sends when a person opens an address.
+  const navigation = { Accept: browser, 'Sec-Fetch-Mode': 'navigate' };
 
   beforeAll(async () => {
     // ServeStaticModule picks its loader at compile time, before a testing
@@ -117,7 +119,7 @@ describe('Server pages (HTTP integration)', () => {
     async (method) => {
       await request(app.getHttpServer())
         [method]('/')
-        .set('Accept', browser)
+        .set(navigation)
         .expect(302)
         .expect('Location', '/console/');
     },
@@ -127,19 +129,19 @@ describe('Server pages (HTTP integration)', () => {
     const server = request(app.getHttpServer());
     const page = await server
       .get('/realms/nope')
-      .set('Accept', browser)
+      .set(navigation)
       .set('Accept-Language', 'ar-EG, en;q=0.8')
       .expect(404)
       .expect('Content-Type', /text\/html/)
       .expect('Content-Language', 'ar')
-      .expect('Vary', /Accept, Accept-Language/)
+      .expect('Vary', /Accept, Sec-Fetch-Mode, Accept-Language/)
       .expect('Content-Security-Policy', /script-src 'self';/)
       .expect('Content-Security-Policy', /style-src 'self' 'unsafe-inline'/);
     expect(page.text).toContain('lang="ar" dir="rtl"');
     expect(page.text).toContain('href="/console/"');
     const head = await server
       .head('/nope')
-      .set('Accept', browser)
+      .set(navigation)
       .expect(404)
       .expect('Content-Type', /text\/html/);
     expect(head.text).toBeUndefined();
@@ -149,6 +151,8 @@ describe('Server pages (HTTP integration)', () => {
     ['get', '/nope', undefined],
     ['get', '/nope', 'application/json'],
     ['get', '/realms/nope', '*/*'],
+    ['get', '/', browser],
+    ['get', '/nope', browser],
     ['get', '/api/v1/admin/unknown', 'application/json'],
     ['post', '/', browser],
   ] as const)(
@@ -172,11 +176,11 @@ describe('Server pages (HTTP integration)', () => {
     process.env.ROOT_REDIRECT_ENABLED = 'false';
     const server = request(app.getHttpServer());
     for (const path of ['/', '/nope']) {
-      const page = await server.get(path).set('Accept', browser).expect(404);
+      const page = await server.get(path).set(navigation).expect(404);
       expect(page.text).toContain('Page not found');
       expect(page.text).not.toContain('/console');
     }
-    await server.head('/').set('Accept', browser).expect(404);
+    await server.head('/').set(navigation).expect(404);
     await server
       .get('/')
       .expect(404)
@@ -193,7 +197,7 @@ describe('Server pages (HTTP integration)', () => {
   ])('preserves the realm guard error on %s', async (path) => {
     const realm = await request(app.getHttpServer())
       .get(path)
-      .set('Accept', browser)
+      .set(navigation)
       .expect(404)
       .expect('Content-Type', /application\/json/);
     expect(realm.body).toEqual({
@@ -207,7 +211,7 @@ describe('Server pages (HTTP integration)', () => {
   it('leaves a SCIM error to the SCIM filter', async () => {
     const scim = await request(app.getHttpServer())
       .get('/scim/v2/Schemas/nope')
-      .set('Accept', browser)
+      .set(navigation)
       .expect(404)
       .expect('Content-Type', /application\/scim\+json/);
     expect(scim.body).toEqual({

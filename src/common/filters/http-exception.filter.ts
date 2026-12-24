@@ -9,7 +9,10 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { HostedCsrfException } from '../csrf/csrf.service.js';
-import { prefersHtml, sendNotFoundPage } from '../http/not-found-page.js';
+import {
+  isBrowserNavigation,
+  sendNotFoundPage,
+} from '../http/not-found-page.js';
 import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 
 /**
@@ -189,12 +192,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (unmatched && (request.method === 'GET' || request.method === 'HEAD')) {
       const redirect =
         process.env['ROOT_REDIRECT_ENABLED']?.trim().toLowerCase() !== 'false';
-      if (redirect && request.path === '/') {
-        response.redirect(HttpStatus.FOUND, '/console/');
-        return;
-      }
-      response.vary('Accept');
-      if (prefersHtml(request)) {
+      response.vary('Accept, Sec-Fetch-Mode');
+      if (isBrowserNavigation(request)) {
+        if (redirect && request.path === '/') {
+          response.setHeader('Cache-Control', 'no-store');
+          response.redirect(HttpStatus.FOUND, '/console/');
+          return;
+        }
         sendNotFoundPage(request, response, redirect);
         return;
       }
