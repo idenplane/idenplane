@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Documentation
+
+- **Protecting an API** says why an API must check `scope` as well as `aud`: an application that was given none of the API's scopes can still get a token with the API as its audience when another scope is granted.
+
 ## [1.6.1] - 2026-12-24
 
 A security release. Upgrade if a resource server decides by the `scope` of machine tokens, in particular Oracle ORDS.

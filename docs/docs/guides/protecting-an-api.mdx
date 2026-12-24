@@ -121,6 +121,8 @@ Either verify it locally, which costs no call to Idenplane:
 2. check `iss`, `exp`, and that `aud` is (or contains) `https://api.example.com`. **Reject any other audience**: that is what keeps a token issued for another API, or for the application itself, out;
 3. check that `scope` contains what the endpoint needs, such as `orders:read`.
 
+Do both checks, never the audience alone. A scope is not tied to one API yet: any application of the realm can ask for a token whose `aud` is your API, and it gets one when at least one scope is granted, even a built-in scope such as `profile`. An API that looks only at `aud` accepts that token. The scope check is what shows that the application was given a permission of your API, so give the API scopes names that no other API uses, such as `orders:read`.
+
 Or introspect it with the API's own credentials:
 
 ```bash
