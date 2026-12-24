@@ -7,6 +7,7 @@ const directory: {
   /** Serve as Active Directory (root DSE), with these chain members. */
   activeDirectory?: boolean;
   chainMembers?: Record<string, string[]>;
+  waitForSearch?: Promise<void>;
   failWith?: Error;
   userSearches: Array<{ modifiedSince?: Date; attributes?: string[] }>;
 } = { users: [], groups: [], userSearches: [] };
@@ -23,6 +24,7 @@ jest.mock('./ldap.client.js', () => {
           onPage: (users: LdapUserEntry[]) => Promise<void> | void,
         ) => {
           directory.userSearches.push(options);
+          if (directory.waitForSearch) await directory.waitForSearch;
           if (directory.failWith) throw directory.failWith;
           const users = directory.users.filter(
             (u) =>
@@ -64,6 +66,7 @@ import {
   matchLocalUser,
 } from './ldap-sync.service.js';
 import { LdapOperationError } from './ldap.client.js';
+import { LdapSyncScheduler } from './ldap-sync.scheduler.js';
 import { DEFAULT_MAPPERS, GROUP_MAPPER } from './ldap-mappers.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 
@@ -89,6 +92,20 @@ function inList(value: unknown, cond: unknown): boolean {
     return (cond as { in: unknown[] }).in.includes(value);
   }
   return value === cond;
+}
+
+/** The provider's conditional updates, including nested date filters. */
+function matches(value: unknown, where: unknown): boolean {
+  if (where instanceof Date) {
+    return value instanceof Date && value.getTime() === where.getTime();
+  }
+  if (!where || typeof where !== 'object') return value === where;
+  return Object.entries(where).every(([key, test]) => {
+    if (key === 'OR') return (test as unknown[]).some((w) => matches(value, w));
+    if (key === 'equals') return matches(value, test);
+    if (key === 'lte') return value instanceof Date && value <= (test as Date);
+    return matches((value as Record<string, unknown>)[key], test);
+  });
 }
 
 function fakePrisma() {
@@ -123,21 +140,18 @@ function fakePrisma() {
     inList(u.enabled, w['enabled']) &&
     inList(u.federationDisabled, w['federationDisabled']);
   const prisma = {
+    $queryRaw: jest.fn(() => Promise.resolve([{ now: new Date() }])),
     userFederation: {
+      findMany: jest.fn(),
       updateMany: jest.fn(
         ({
           where,
           data,
         }: {
-          where: { OR?: unknown[] };
+          where: Record<string, unknown>;
           data: Record<string, unknown>;
         }) => {
-          if (where.OR) {
-            const started = db.federation['syncStartedAt'] as Date | null;
-            const stale = (where.OR[1] as { syncStartedAt: { lt: Date } })
-              .syncStartedAt.lt;
-            if (started && started >= stale) return { count: 0 };
-          }
+          if (!matches(db.federation, where)) return { count: 0 };
           Object.assign(db.federation, data);
           return { count: 1 };
         },
@@ -339,8 +353,14 @@ function federation(overrides: Record<string, unknown> = {}) {
     searchFilter: null,
     pageSize: 2,
     removeMissing: 'disable',
+    enabled: true,
+    importEnabled: true,
+    syncMode: 'full',
+    syncPeriod: 3600,
+    syncStartedAt: null,
+    lastSyncAt: null,
     lastSuccessfulSyncAt: null as Date | null,
-    realm: { name: 'acme' },
+    realm: { name: 'acme', enabled: true },
     mappers: DEFAULT_MAPPERS.map((m, i) => ({
       ...m,
       id: `m-${i}`,
@@ -380,7 +400,8 @@ describe('LdapSyncService', () => {
 
   beforeEach(() => {
     ({ db, prisma } = fakePrisma());
-    db.federation = { id: 'fed-1', syncStartedAt: null };
+    db.federation = federation();
+    directory.waitForSearch = undefined;
     directory.users = [];
     directory.groups = [];
     directory.failWith = undefined;
@@ -797,6 +818,10 @@ describe('LdapSyncService', () => {
   });
 
   describe('changed-users sync', () => {
+    beforeEach(() => {
+      db.federation['syncMode'] = 'changed';
+    });
+
     it('reads only the entries changed since the last successful sync and disables no one', async () => {
       const since = new Date('2026-12-01T00:00:00Z');
       const gone = localUser({ username: 'gone' });
@@ -858,7 +883,7 @@ describe('LdapSyncService', () => {
           'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
         syncStartedAt: null,
       });
-      expect(db.federation['lastSuccessfulSyncAt']).toBeUndefined();
+      expect(db.federation['lastSuccessfulSyncAt']).toBeNull();
       expect(events.recordAdminEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           realmId: 'realm-1',
@@ -884,12 +909,285 @@ describe('LdapSyncService', () => {
       ).rejects.toBeInstanceOf(SyncInProgressError);
       expect(directory.userSearches).toHaveLength(0);
     });
+  });
 
-    it('takes over a lock left by a process that died mid-sync', async () => {
-      db.federation['syncStartedAt'] = new Date(Date.now() - 2 * 3600_000);
+  describe('clustered sync', () => {
+    const start = new Date('2026-12-20T12:00:00Z');
+    const hour = 3600_000;
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: start, doNotFake: ['nextTick'] });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    function pauseSearch() {
+      let resume!: () => void;
+      directory.waitForSearch = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return resume;
+    }
+
+    function pauseHeartbeat() {
+      let resume!: () => void;
+      prisma.$queryRaw.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resume = () => resolve([{ now: new Date() }]);
+        }),
+      );
+      return resume;
+    }
+
+    it('renews a long sync and keeps its original changed-users checkpoint', async () => {
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'scheduled');
+      await jest.advanceTimersByTimeAsync(2 * hour + 1);
+      expect(db.federation['syncStartedAt']).toEqual(
+        new Date(start.getTime() + 2 * hour),
+      );
       await expect(
         service.sync(federation(), 'full', 'manual'),
-      ).resolves.toMatchObject({ mode: 'full' });
+      ).rejects.toBeInstanceOf(SyncInProgressError);
+      expect(directory.userSearches).toHaveLength(1);
+
+      resume();
+      await running;
+      expect(db.federation).toMatchObject({
+        lastSuccessfulSyncAt: start,
+        lastSyncAt: new Date(),
+        syncStartedAt: null,
+      });
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('waits for the in-flight heartbeat before releasing its new token', async () => {
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(0);
+      const finishHeartbeat = pauseHeartbeat();
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      resume();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(db.federation['syncStartedAt']).toEqual(start);
+      finishHeartbeat();
+      await running;
+      expect(db.federation['syncStartedAt']).toBeNull();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('takes over a crashed worker’s lease one hour after its last heartbeat', async () => {
+      db.federation['syncStartedAt'] = start;
+      await jest.advanceTimersByTimeAsync(hour - 1);
+      await expect(
+        service.sync(federation(), 'full', 'manual'),
+      ).rejects.toBeInstanceOf(SyncInProgressError);
+      await jest.advanceTimersByTimeAsync(1);
+      await service.sync(federation(), 'full', 'manual');
+      expect(db.federation['syncStartedAt']).toBeNull();
+      expect(directory.userSearches).toHaveLength(1);
+    });
+
+    it('lets a second worker take over when the first heartbeat stalls past expiry', async () => {
+      const resumeFirst = pauseSearch();
+      const first = service.sync(federation(), 'full', 'scheduled');
+      await jest.advanceTimersByTimeAsync(0);
+      const unblockHeartbeat = pauseHeartbeat();
+      await jest.advanceTimersByTimeAsync(hour);
+      const resumeSecond = pauseSearch();
+      const second = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(directory.userSearches).toHaveLength(2);
+
+      unblockHeartbeat();
+      resumeFirst();
+      await expect(first).rejects.toThrow('LDAP sync lock lost');
+      expect(db.federation).toMatchObject({
+        syncStartedAt: new Date(),
+        lastSyncAt: null,
+      });
+      resumeSecond();
+      await second;
+      expect(db.federation).toMatchObject({
+        syncStartedAt: null,
+        lastSuccessfulSyncAt: new Date(),
+      });
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('does not renew an expired lease when only the database clock has advanced', async () => {
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(0);
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { now: new Date(start.getTime() + hour) },
+      ]);
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      resume();
+      await expect(running).rejects.toThrow('LDAP sync lock lost');
+      expect(db.federation['syncStartedAt']).toEqual(start);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each(['success', 'failure'])(
+      'does not release a replacement lease or overwrite its history on late %s',
+      async (outcome) => {
+        const resume = pauseSearch();
+        const running = service.sync(federation(), 'full', 'scheduled');
+        await jest.advanceTimersByTimeAsync(1);
+        expect(directory.userSearches).toHaveLength(1);
+        // The database has accepted another owner before this one finishes.
+        const replacement = {
+          syncStartedAt: new Date(),
+          lastSyncStatus: 'another run',
+          lastSyncAt: start,
+          lastSuccessfulSyncAt: start,
+        };
+        Object.assign(db.federation, replacement);
+        if (outcome === 'failure') {
+          directory.failWith = new LdapOperationError('search', 'interrupted');
+        }
+        resume();
+        await expect(running).rejects.toThrow(
+          outcome === 'success' ? 'LDAP sync lock lost' : 'interrupted',
+        );
+        expect(db.federation).toMatchObject(replacement);
+        expect(events.recordAdminEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            representation: expect.objectContaining({ ok: false }),
+          }),
+        );
+        expect(jest.getTimerCount()).toBe(0);
+      },
+    );
+
+    it('stops processing LDAP pages if a heartbeat no longer owns the lease', async () => {
+      directory.users = [entry('alice')];
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(1);
+      const replacement = new Date();
+      db.federation['syncStartedAt'] = replacement;
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      expect(jest.getTimerCount()).toBe(0);
+      resume();
+      await expect(running).rejects.toThrow('LDAP sync lock lost');
+      expect(db.users).toHaveLength(0);
+      expect(db.federation['syncStartedAt']).toEqual(replacement);
+    });
+
+    it('does not re-enable an AD account after losing the lease during session revocation', async () => {
+      const alice = localUser({
+        username: 'alice',
+        enabled: false,
+        federationDisabled: true,
+      });
+      directory.users = [entry('alice', { useraccountcontrol: ['512'] })];
+      sessions.revokeAllUserSessions.mockImplementationOnce(async () => {
+        db.federation['syncStartedAt'] = new Date(start.getTime() + 1);
+        await jest.advanceTimersByTimeAsync(5 * 60_000);
+      });
+
+      await expect(
+        service.sync(federation(), 'full', 'scheduled'),
+      ).rejects.toThrow('LDAP sync lock lost');
+      expect(alice).toMatchObject({ enabled: false, federationDisabled: true });
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('stops on a heartbeat error and lets the unconfirmed lease expire', async () => {
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(0);
+      prisma.$queryRaw.mockRejectedValueOnce(new Error('db down'));
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      resume();
+      await expect(running).rejects.toThrow('LDAP sync lock lost');
+      expect(db.federation['syncStartedAt']).toEqual(start);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('does not try to release twice if the result write cannot be confirmed', async () => {
+      const resume = pauseSearch();
+      const running = service.sync(federation(), 'full', 'manual');
+      await jest.advanceTimersByTimeAsync(0);
+      prisma.userFederation.updateMany.mockImplementationOnce(() => {
+        throw new Error('connection lost');
+      });
+      resume();
+      await expect(running).rejects.toThrow('connection lost');
+      expect(prisma.userFederation.updateMany).toHaveBeenCalledTimes(2);
+      expect(db.federation['syncStartedAt']).toEqual(start);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each([
+      { syncPeriod: 7200 },
+      { syncMode: 'on_demand' },
+      { enabled: false },
+      { importEnabled: false },
+      { realm: { enabled: false } },
+    ])('skips a stale schedule after a settings change %j', async (change) => {
+      const lastSyncAt = new Date(start.getTime() - hour);
+      Object.assign(db.federation, { lastSyncAt }, change);
+      await expect(
+        service.sync(federation({ lastSyncAt }), 'full', 'scheduled'),
+      ).rejects.toBeInstanceOf(SyncInProgressError);
+      expect(directory.userSearches).toHaveLength(0);
+      expect(db.federation['syncStartedAt']).toBeNull();
+    });
+
+    it('lets only one leader run a due snapshot, even after the first releases', async () => {
+      const lastSyncAt = new Date(start.getTime() - hour);
+      db.federation['lastSyncAt'] = lastSyncAt;
+      const snapshot = federation({ lastSyncAt });
+      prisma.userFederation.findMany.mockResolvedValue([snapshot]);
+      const leader = () =>
+        new LdapSyncScheduler(
+          prisma as never,
+          { isLeader: () => true } as never,
+          service,
+        );
+      await leader().tick();
+      await jest.advanceTimersByTimeAsync(60_000);
+      await leader().tick();
+      expect(directory.userSearches).toHaveLength(1);
+      expect(events.recordAdminEvent).toHaveBeenCalledTimes(1);
+      expect(db.federation['lastSyncAt']).toEqual(start);
+
+      // A fresh snapshot is due exactly one period after that attempt.
+      prisma.userFederation.findMany.mockResolvedValue([
+        federation({ lastSyncAt: start, lastSuccessfulSyncAt: start }),
+      ]);
+      await jest.advanceTimersByTimeAsync(hour - 60_000);
+      await leader().tick();
+      expect(directory.userSearches).toHaveLength(2);
+    });
+
+    it('respects a failed attempt and the current period, but allows manual retry', async () => {
+      const previous = new Date(start.getTime() - hour);
+      db.federation['lastSuccessfulSyncAt'] = previous;
+      directory.failWith = new LdapOperationError('bind', 'unavailable');
+      await expect(
+        service.sync(federation(), 'full', 'scheduled'),
+      ).rejects.toThrow('unavailable');
+      expect(db.federation['lastSuccessfulSyncAt']).toEqual(previous);
+      directory.failWith = undefined;
+      await jest.advanceTimersByTimeAsync(60_000);
+      // Two snapshots: never run, and just failed.
+      for (const lastSyncAt of [null, start]) {
+        await expect(
+          service.sync(federation({ lastSyncAt }), 'full', 'scheduled'),
+        ).rejects.toBeInstanceOf(SyncInProgressError);
+      }
+      expect(directory.userSearches).toHaveLength(1);
+      await service.sync(federation({ lastSyncAt: start }), 'full', 'manual');
+      expect(directory.userSearches).toHaveLength(2);
+      expect(db.federation['lastSuccessfulSyncAt']).toEqual(new Date());
+      expect(jest.getTimerCount()).toBe(0);
     });
   });
 

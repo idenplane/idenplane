@@ -593,9 +593,19 @@ Not written back: a username change confirmed by email (the username of a federa
 
 Creating users needs the bind DN's right to add entries under `usersDn`, deleting them the right to delete.
 
-A sync sends the same webhook events as the admin API for what it changes (`user.created`, `user.updated`, also for a user it disables, `group.created`, `group.member_added`, `group.member_removed`), queued in the webhook outbox a page of users at a time, with `resourceType` `USER_FEDERATION` and `adminUserId` `system:ldap-sync` for a scheduled sync. Like the admin API's, they are sent only while the realm records admin events.
+### Scheduled and manual LDAP syncs
 
-Scheduled syncs run on one instance of a cluster (the elected leader). A sync can be run now with `POST /admin/realms/{realm}/user-federation/{id}/sync` (`?mode=changed` for a changed-users sync); a connection, bind or search failure answers `502` with the LDAP error.
+Every minute the elected leader checks providers set to `full` or `changed`. The realm, provider and user import must all be enabled. With `LEADER_ELECTION=off`, every instance checks.
+
+A provider is due if it has never run or if `syncPeriod` seconds have passed since the last attempt finished, even if it failed. The scheduler checks again as it takes the provider's database lock, so two leaders cannot run the same due sync.
+
+Manual and scheduled syncs share that lock. The owner updates `syncStartedAt` every five minutes to renew the lock. If the process dies, another instance can take over one hour after the last renewal or, if there was none, one hour after the sync started. Only the owner can record the result and release the lock.
+
+Run a sync now with `POST /admin/realms/{realm}/user-federation/{id}/sync` (`?mode=changed` for a changed-users sync). If the provider is already locked, the request returns `409`. A connection, bind or search failure returns `502` with the LDAP error.
+
+The provider page shows **Last attempt** (`lastSyncAt`, when the latest attempt finished) and **Last successful sync** (`lastSuccessfulSyncAt`, when the most recent successful run started). The admin API returns `null` for each until there is a corresponding result. A failure leaves the successful timestamp unchanged, so the next changed-users sync still covers changes made during and since that successful run.
+
+A sync sends the same webhook events as the admin API for what it changes (`user.created`, `user.updated`, also for a user it disables, `group.created`, `group.member_added`, `group.member_removed`), queued in the webhook outbox a page of users at a time, with `resourceType` `USER_FEDERATION` and `adminUserId` `system:ldap-sync` for a scheduled sync. Like the admin API's, they are sent only while the realm records admin events.
 
 ### LDAP Mappers
 

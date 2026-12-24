@@ -2479,7 +2479,7 @@ paths:
             maximum: 1000
       responses:
         '200':
-          description: Array of user federation providers in the realm
+          description: Array of user federation providers in the realm. lastSyncAt records when the latest attempt finished. lastSuccessfulSyncAt records when the last successful sync started. Each is null until the corresponding run finishes. During a sync, syncStartedAt is refreshed when the lock is renewed.
         '400':
           description: Invalid first or max
         '401':
@@ -2505,7 +2505,7 @@ paths:
             type: string
       responses:
         '200':
-          description: User federation provider details
+          description: User federation provider details. lastSyncAt records when the latest attempt finished. lastSuccessfulSyncAt records when the last successful sync started. Each is null until the corresponding run finishes. During a sync, syncStartedAt is refreshed when the lock is renewed.
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':

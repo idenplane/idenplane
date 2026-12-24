@@ -247,6 +247,13 @@ export default function FederationDetailPage() {
                   {federation.lastSyncOk ? t('detail.syncSucceeded') : t('detail.syncFailedBadge')}
                 </span>
               )}
+              <p className="mt-1">
+                {t('detail.lastSuccessfulSync', {
+                  date: federation.lastSuccessfulSyncAt
+                    ? format.dateTime(federation.lastSuccessfulSyncAt)
+                    : t('list.never'),
+                })}
+              </p>
               {federation.lastSyncStatus && (
                 <p className="mt-1 break-words">{federation.lastSyncStatus}</p>
               )}
