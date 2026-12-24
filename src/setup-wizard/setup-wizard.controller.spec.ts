@@ -1,4 +1,5 @@
 jest.mock('../crypto/jwk.service.js', () => ({ JwkService: jest.fn() }));
+jest.mock('../events/events.service.js', () => ({ EventsService: jest.fn() }));
 
 import { GUARDS_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 import { SetupWizardController } from './setup-wizard.controller.js';
@@ -39,6 +40,7 @@ describe('SetupWizardController access metadata', () => {
         'saveClient',
         'saveRealmSettings',
         'saveSmtpConfig',
+        'skipSmtp',
         'skipWizard',
         'testSmtp',
       ].sort(),

@@ -12,7 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { isAxiosError } from 'axios';
 import type { ReactNode } from 'react';
-import { getWizardStatus } from '../../api/wizard';
+import { getWizardState, getWizardStatus } from '../../api/wizard';
 import { WizardProvider } from '../../context/WizardContext';
 import PageFallback from '../../components/PageFallback';
 import SetupWizardPage from './SetupWizardPage';
@@ -40,7 +40,15 @@ export default function SetupWizardRoute() {
   const { t } = useT('setup-wizard');
   const { data, error, isPending } = useQuery({
     queryKey: ['setup-wizard', 'status'],
-    queryFn: getWizardStatus,
+    queryFn: async () => {
+      const status = await getWizardStatus();
+      if (status.wizardCompleted || status.wizardSkipped) {
+        return { completed: status.wizardCompleted, skipped: status.wizardSkipped, draft: null };
+      }
+      const draft = await getWizardState();
+      return { completed: draft.completed, skipped: draft.skipped, draft };
+    },
+    gcTime: 0,
   });
 
   if (isPending) return <PageFallback />;
@@ -54,17 +62,17 @@ export default function SetupWizardRoute() {
     );
   }
 
-  if (data.wizardCompleted || data.wizardSkipped) {
+  if (!data.draft || data.completed || data.skipped) {
     return (
       <Notice title={t('route.completeTitle')}>
-        {data.wizardCompleted ? t('route.completedBody') : t('route.skippedBody')}{' '}
+        {data.completed ? t('route.completedBody') : t('route.skippedBody')}{' '}
         {t('route.manageHint')}
       </Notice>
     );
   }
 
   return (
-    <WizardProvider initialState={{ currentStep: Math.min(data.currentStep, data.totalSteps - 1) }}>
+    <WizardProvider initialState={data.draft}>
       <SetupWizardPage />
     </WizardProvider>
   );
