@@ -14,6 +14,16 @@ Every behavior described below reflects what the server code actually does — n
 
 ---
 
+## “This page has expired” on local HTTP {#local-http-sign-in}
+
+If you see this message as soon as you submit the sign-in form, check whether the browser sent the login cookies. Idenplane marks them `Secure` by design. Without the cookie that matches the form's CSRF token, Idenplane rejects the form.
+
+In a test on `http://localhost`, WebKit rejected the cookies. Safari uses WebKit. The test did not cover Safari itself.
+
+Use HTTPS with Safari. For a plain HTTP trial on `localhost`, use Chrome, Edge or Firefox. All three accept these cookies there.
+
+---
+
 ## OAuth Errors & Token Exchange
 
 The token endpoint (`/realms/{realm}/protocol/openid-connect/token`) returns [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)-shaped errors: `{ "error": "<code>", "error_description": "<detail>" }`. Most failures are `invalid_grant` with a 400 status, but a failed `invalid_client` check returns 401 with a `WWW-Authenticate: Basic realm="<realm>", error="invalid_client"` header.
@@ -84,7 +94,7 @@ If a CORS change seems not to apply, check that the processes can receive these 
 
 ## SAML SSO
 
-Idenplane's SAML module (`src/saml/`) implements Idenplane **as an Identity Provider (IdP)** issuing assertions to registered Service Providers — it does not consume assertions from an external IdP. (Delegating login to an external OIDC provider is the separate Identity Providers feature; LDAP is separate again, under User Federation.)
+As an identity provider (IdP), Idenplane issues assertions to registered [SAML applications](./guides/saml-applications.mdx). The checks below apply to that role. As a service provider (SP), Idenplane also accepts assertions from [external SAML identity providers](./guides/saml-identity-providers.mdx) through the broker.
 
 ### What the IdP checks on an AuthnRequest
 
@@ -103,7 +113,9 @@ Idenplane accepts AuthnRequests over the HTTP-Redirect binding (`GET`, raw DEFLA
 
 A refused request gets `400` with a short reason; the server log (`warn`, `SamlIdpService`) says exactly which check failed.
 
-`ForceAuthn`, `IsPassive`, `ProtocolBinding` and `RequestedAuthnContext` are read from the signed request but not acted on: the response always goes back with the HTTP-POST binding, and an existing SSO session answers without a new sign-in. Idenplane does not handle SAML `LogoutRequest`s.
+`ForceAuthn="true"` requires a fresh sign-in. `IsPassive="true"` reuses a valid session without prompting. If there is no usable session or both flags are true, a passive request gets `NoPassive`.
+
+Idenplane always sends the sign-in response by HTTP-POST, regardless of `ProtocolBinding`. It ignores `RequestedAuthnContext` and applies the realm's sign-in policy. For `LogoutRequest` and `LogoutResponse` over HTTP-Redirect or HTTP-POST, see [Single Logout](./guides/saml-applications.mdx#single-logout).
 
 ### `Unknown or disabled SAML service provider`
 

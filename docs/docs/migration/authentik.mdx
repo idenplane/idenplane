@@ -264,7 +264,7 @@ In a dry run, `created` means "would be created".
 | `Group '<name>': not imported: is_superuser / RBAC role(s) / attributes` | Authentik admin rights, RBAC roles and group attributes have no automatic equivalent | Recreate them as Idenplane roles and admin access |
 | `redirect URI '<url>' was not imported: it uses regex matching` | Idenplane matches redirect URIs exactly. In the newline-separated form of older Authentik versions, a line with regex-only characters (`*`, `^`, `$`, `(`, `\|`, ...) is treated the same way | Add the exact callback URLs to the client |
 | `Client '<name>' is confidential but has no client secret in the export; it was imported disabled` | A confidential client cannot authenticate without a secret | [Regenerate its secret](#2-review-each-client) and enable it |
-| `source type <type> is not a generic OIDC source` | Only `openidconnect` sources are imported | Create the identity provider by hand |
+| `source type <type> is not a generic OIDC source` | Only `openidconnect` and `oidc` sources are imported | Create the identity provider by hand |
 | `neither its slug nor its name gives an alias` | The alias must be lowercase letters, digits and hyphens | Create the identity provider by hand |
 | `Source '<name>' skipped: alias '<alias>' already used by source '<other>' in this file` | Two sources give the same alias (same slug, or names that slugify the same) | Give one of them a different slug in the file, or create it by hand |
 | `has no usable clientId, authorizationUrl, tokenUrl` | The OIDC source has no consumer key, or no `http(s)` authorization or token URL | Fill them in and import again, or create the provider by hand |
@@ -332,7 +332,7 @@ curl -X PUT "http://localhost:3000/admin/realms/my-realm/users/${USER_ID}/reset-
 | Provider `redirect_uris` | Redirect URIs | Strict entries and plain URLs; regex entries are left out (reported) |
 | Application (slug, launch URL, policy bindings) | Not imported | The client carries the OAuth settings |
 | SAML, Proxy, LDAP, RADIUS, SCIM, RAC providers | Not imported | Recreate by hand where Idenplane has an equivalent (for example [forward auth](/guides/forward-auth)) |
-| OAuth source, type `openidconnect` | Identity provider, type `oidc` | Alias from `slug` (or the slugified `name`); display name from `name`; `consumer_key`/`consumer_secret` → client ID/secret; `authorization_url`, `access_token_url`, `profile_url`, `oidc_jwks_url` → authorization, token, user-info and JWKS URLs; issuer from `oidc_well_known_url` |
+| OAuth source, type `openidconnect` or `oidc` | Identity provider, type `oidc` | Alias from `slug` (or the slugified `name`); display name from `name`; `consumer_key`/`consumer_secret` → client ID/secret; `authorization_url`, `access_token_url`, `profile_url`, `oidc_jwks_url` → authorization, token, user-info and JWKS URLs; issuer from `oidc_well_known_url` |
 | Other OAuth sources (`github`, `google`, `azuread`, ...) | Not imported (reported) | Create them by hand |
 | SAML, LDAP, Plex sources | Not imported | Not part of `/sources/oauth/` |
 | Flows, stages, prompts | Not imported | Configure Idenplane's login, registration and MFA settings |
@@ -405,7 +405,11 @@ curl -X PATCH "http://localhost:3000/admin/realms/my-realm/users/${USER_ID}" \
 
 ### 4. Check Identity Providers
 
-Only `openidconnect` sources are imported, as `oidc` identity providers with `trustEmail` off. The alias is the source's slug (or, without one, its name made lower-case with hyphens), so the callback URL to register at the upstream provider is `https://<idenplane>/realms/{realm}/broker/{alias}/callback`. The importer carries over the client ID and secret, the authorization and token URLs, the user-info URL (`profile_url`) and JWKS URL (`oidc_jwks_url`), and an issuer taken from `oidc_well_known_url` (the URL without `/.well-known/openid-configuration`, so without any trailing slash the real issuer has; it is stored for reference, and the broker does not check tokens against it). Without a user-info URL, the broker derives one from the token URL by replacing `/token` with `/userinfo`, which fits some providers and not others. For each imported provider:
+Idenplane imports `openidconnect` and `oidc` sources as `oidc` identity providers with `trustEmail` off. The alias is the source's slug or, without one, its name in lowercase with hyphens. Register `https://<idenplane>/realms/{realm}/broker/{alias}/callback` at the upstream provider.
+
+The importer copies the client ID and secret, the authorization and token URLs, the user-info URL (`profile_url`) and the JWKS URL (`oidc_jwks_url`). It derives the issuer by removing `/.well-known/openid-configuration` from `oidc_well_known_url`. When both the issuer and JWKS URL are set, the broker verifies the ID token against them. Check that the issuer matches exactly, including any trailing slash.
+
+Without a user-info URL, the broker derives one from the token URL by replacing `/token` with `/userinfo`, which fits some providers and not others. For each imported provider:
 
 1. Check the URLs, and set `userinfoUrl` if the source had no profile URL
 2. Set the client secret if it was imported disabled, then enable it
@@ -484,7 +488,7 @@ The import reads a file and never touches Authentik, so Authentik keeps working 
 - **Users:** service and outpost accounts are skipped. `name` is split at the first space. `emailVerified` is always `false`. Attributes are imported only into custom attributes defined in the realm. `path`, avatars and source connections are not imported.
 - **Groups:** name and parent. `is_superuser`, RBAC roles and attributes are reported, not imported. An existing group of the same name is reused as is, parent included.
 - **Clients:** only OAuth2/OpenID providers. `grantTypes` is always `authorization_code` and `refresh_token`, `webOrigins` is empty, and regex redirect URIs are left out. Signing keys, token lifetimes, scope mappings, `sub` mode and consent settings are not imported.
-- **Identity providers:** only `openidconnect` sources; `trustEmail` is off; additional scopes and claim mappings are not imported.
+- **Identity providers** are imported only from `openidconnect` and `oidc` sources. `trustEmail` is off. Additional scopes and claim mappings are not imported.
 - **Not imported at all:** MFA devices and user-source links (each reported once), flows, stages, prompts, policies, property mappings, RBAC roles, applications, brands, outposts, SAML/Proxy/LDAP/RADIUS/SCIM providers, non-OAuth sources, sessions, tokens, consents.
 - **Size:** 10 MB request body; split larger exports.
 
