@@ -253,4 +253,4 @@ Admins who have not enrolled by then are not locked out: their next request take
 
 - **Phishing-resistant MFA only (L3).** Passkeys are offered, but TOTP is also accepted. There is no switch to require passkeys yet.
 - **The command-line tool** (`idenplane login`, `idenplane init`) asks for a TOTP or recovery code when the admin has one, but cannot use a passkey; use `--api-key` or a TOTP for scripts.
-- **End-user account console.** The stronger recovery codes apply there too, but adding or removing a factor in the end-user account console still needs only the session (ASVS V7.5.1).
+- **End-user account console.** The stronger recovery codes apply there too. The checks depend on the action. Users enrol an authenticator app with a code from the app. Turning off the app, SMS or email codes requires the [current password](../guides/account-console.mdx#confirming-with-the-current-password).

@@ -17,7 +17,7 @@ Everything planned for 0.10.0 shipped in [0.10.0](CHANGELOG.md#0100---2026-11-16
 - **Scheduled conformance testing:** the OpenID Foundation conformance suite (basic and config plans) runs in CI on a schedule (`conformance.yml`).
 - **Backup and restore drill:** CI runs the full drill and an upgrade from the previous release on a schedule (`restore-drill.yml`).
 
-Releases since then (0.10.1 to 0.14.1) are in the [CHANGELOG](CHANGELOG.md).
+Later releases are in the [CHANGELOG](CHANGELOG.md).
 
 The OAuth 2.0 password grant, deprecated since 0.2.0 and listed here as under consideration for removal, is removed in 1.0 (see [Versioning and Support](docs/docs/project/versioning-and-support.md#deprecation)). 1.0 also versions the admin API under `/api/v1` (see [The versioned admin API](docs/docs/project/versioning-and-support.md#the-versioned-admin-api-apiv1)) and removes the deprecated paging names.
 
@@ -37,15 +37,11 @@ mTLS client authentication checks revoked certificates against a per-realm deny-
 
 ### Wider test matrix (under consideration)
 
-CI does not yet run the server against Redis, and it tests the Helm chart on a single Kubernetes version. Both gaps are listed in the [compatibility matrix](docs/docs/project/versioning-and-support.md#compatibility-matrix).
+CI tests the request throttle against Redis and renders the Helm chart with Redis enabled. It still lacks end-to-end tests of the server with Redis and installs the chart on only one Kubernetes version. See the [compatibility matrix](docs/docs/project/versioning-and-support.md#compatibility-matrix).
 
 ### Another database (under consideration, only on demand)
 
 PostgreSQL 16+ is the only supported database (see [`DECISIONS.md`](DECISIONS.md), 2026-11-13). MySQL could be considered if users need it. Every extra database multiplies the security-critical code and the test matrix, so this will not happen without real demand.
-
-### 1.0 (under consideration)
-
-What 1.0 should guarantee, such as API stability and a support window for older releases, has not been decided. There is no date.
 
 ### More maintainers
 
