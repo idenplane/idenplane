@@ -711,6 +711,12 @@
           "default": "https://idenplane.example.com",
           "description": "Public URL of the Idenplane instance."
         },
+          "ROOT_REDIRECT_ENABLED": {
+            "type": "string",
+            "enum": ["true", "false"],
+            "default": "true",
+            "description": "Redirect GET and HEAD / to /console/ and link to the console on HTML 404 pages."
+          },
         "THROTTLE_TTL": {
           "type": "string",
           "default": "60000",

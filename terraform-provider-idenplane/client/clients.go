@@ -36,6 +36,8 @@ type Client struct {
 	// audiences and the private_key_jwt keys. Null when unset.
 	BaseURL                *string         `json:"baseUrl,omitempty"`
 	ResourceIdentifier     *string         `json:"resourceIdentifier,omitempty"`
+	APIScopes              []string        `json:"apiScopes,omitempty"`
+	RequireAPIScope        bool            `json:"requireApiScope,omitempty"`
 	PolicyEnforcementMode  string          `json:"policyEnforcementMode,omitempty"`
 	TokenExchangeAudiences []string        `json:"tokenExchangeAudiences,omitempty"`
 	JwksURI                *string         `json:"jwksUri,omitempty"`
@@ -88,6 +90,8 @@ type UpdateClientRequest struct {
 type ClientSettingsSince019 struct {
 	BaseURL                *string         `json:"baseUrl,omitempty"`
 	ResourceIdentifier     *string         `json:"resourceIdentifier,omitempty"`
+	APIScopes              *[]string       `json:"apiScopes,omitempty"`
+	RequireAPIScope        *bool           `json:"requireApiScope,omitempty"`
 	PolicyEnforcementMode  string          `json:"policyEnforcementMode,omitempty"`
 	TokenExchangeAudiences *[]string       `json:"tokenExchangeAudiences,omitempty"`
 	JwksURI                json.RawMessage `json:"jwksUri,omitempty"`

@@ -1,5 +1,7 @@
 import request from 'supertest';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
+import { CorsOriginService } from '../src/cors/cors-origin.service';
 import { CryptoService } from '../src/crypto/crypto.service';
 import { SECRET_PLACEHOLDER } from '../src/realms/secret-placeholder';
 
@@ -76,6 +78,7 @@ describe('Setup wizard access control (e2e)', () => {
       write: true,
     },
     { method: 'post', path: '/setup-wizard/client', body: CLIENT, write: true },
+    { method: 'post', path: '/setup-wizard/smtp/skip', write: true },
     { method: 'post', path: '/setup-wizard/sdk-generated', write: true },
     { method: 'post', path: '/setup-wizard/complete', write: true },
     { method: 'post', path: '/setup-wizard/skip', write: true },
@@ -101,7 +104,7 @@ describe('Setup wizard access control (e2e)', () => {
     await ctx.prisma.wizardState.deleteMany({});
   };
 
-  /** Answers steps 1-3 so that `complete` can run. */
+  /** Save a complete draft without pre-creating a realm, user or client. */
   const answerSteps = async (
     auth: Record<string, string>,
     realmName: string,
@@ -111,6 +114,9 @@ describe('Setup wizard access control (e2e)', () => {
     await post('/setup-wizard/admin-account', ADMIN).expect(200);
     await post('/setup-wizard/realm-settings', { name: realmName }).expect(200);
     await post('/setup-wizard/smtp-config', SMTP).expect(200);
+    const client = await post('/setup-wizard/client', CLIENT).expect(200);
+    expect(client.body).toMatchObject(CLIENT);
+    expect(client.body).not.toHaveProperty('clientSecret');
   };
 
   const login = async (username: string) => {
@@ -175,8 +181,12 @@ describe('Setup wizard access control (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await cleanup();
-    await ctx.cleanup();
+    if (!ctx) return;
+    try {
+      await cleanup();
+    } finally {
+      await ctx.cleanup();
+    }
   });
 
   beforeEach(freshWizard);
@@ -251,7 +261,11 @@ describe('Setup wizard access control (e2e)', () => {
         .get('/setup-wizard/status')
         .set(auth())
         .expect(200);
+      const existingRealms = await ctx.prisma.realm.count({
+        where: { name: { not: 'master' } },
+      });
       expect(status.body).toMatchObject({
+        isFirstRun: existingRealms === 0,
         wizardCompleted: false,
         wizardSkipped: false,
       });
@@ -262,7 +276,7 @@ describe('Setup wizard access control (e2e)', () => {
       expect(state.body).toMatchObject({ completed: false, skipped: false });
     });
 
-    it('runs the wizard to completion and creates the realm and its admin', async () => {
+    it('provisions on Finish and signs the new user in with the public client and PKCE', async () => {
       const realmName = `${REALM_PREFIX}${label.includes('JWT') ? 'jwt' : 'key'}`;
       await answerSteps(auth(), realmName);
       // The test email really is sent now; with no mail server it is a 502
@@ -272,33 +286,81 @@ describe('Setup wizard access control (e2e)', () => {
         .set(auth())
         .send({ to: 'test@example.com' })
         .expect(502);
-      expect(smtpTest.body.message).toMatch(/could not connect to the mail server/);
-      // The client step needs the realm, which only `complete` creates:
-      // a known ordering limitation, but it is authorized (not 401/403).
-      const client = await http()
-        .post('/setup-wizard/client')
-        .set(auth())
-        .send(CLIENT);
-      expect(client.status).toBe(400);
+      expect(smtpTest.body.message).toMatch(
+        /could not connect to the mail server/,
+      );
+      expect(
+        await ctx.prisma.realm.findUnique({ where: { name: realmName } }),
+      ).toBeNull();
       await http().post('/setup-wizard/sdk-generated').set(auth()).expect(200);
 
       const done = await http()
         .post('/setup-wizard/complete')
         .set(auth())
         .expect(200);
-      expect(done.body).toMatchObject({ success: true });
+      expect(done.body).toMatchObject({
+        success: true,
+        realmName,
+        adminUsername: ADMIN.username,
+      });
+      await http()
+        .get(`/realms/${realmName}/account`)
+        .expect(302)
+        .expect('Location', `/realms/${realmName}/login`);
 
       const realm = await ctx.prisma.realm.findUnique({
         where: { name: realmName },
-        include: { users: true },
+        include: { users: true, clients: true },
       });
       expect(realm).not.toBeNull();
       expect(realm!.users.map((u) => u.username)).toEqual([ADMIN.username]);
+      expect(realm!.clients).toMatchObject([
+        {
+          ...CLIENT,
+          clientType: 'PUBLIC',
+          clientSecret: null,
+          webOrigins: ['https://app.example.com'],
+        },
+      ]);
+      expect(
+        ctx.app
+          .get(CorsOriginService)
+          .getCachedOrigins()
+          ?.has('https://app.example.com'),
+      ).toBe(true);
+      const audit = await ctx.prisma.adminEvent.findFirstOrThrow({
+        where: { realmId: realm!.id, resourcePath: '/setup-wizard/complete' },
+      });
+      expect(audit).toMatchObject({
+        operationType: 'CREATE',
+        resourceType: 'REALM',
+        representation: null,
+      });
+      const tokens = await userTokens(ctx.app, {
+        realm: realmName,
+        username: ADMIN.username,
+        password: ADMIN.password,
+        clientId: CLIENT.clientId,
+        clientSecret: null,
+        redirectUri: CLIENT.redirectUris[0],
+        scope: 'openid profile email',
+      });
+      const profile = await http()
+        .get(`/realms/${realmName}/protocol/openid-connect/userinfo`)
+        .set(bearer(tokens.access_token))
+        .expect(200);
+      expect(profile.body).toMatchObject({
+        sub: realm!.users[0].id,
+        preferred_username: ADMIN.username,
+      });
       const status = await http()
         .get('/setup-wizard/status')
         .set(auth())
         .expect(200);
-      expect(status.body.wizardCompleted).toBe(true);
+      expect(status.body).toMatchObject({
+        isFirstRun: false,
+        wizardCompleted: true,
+      });
     });
 
     it('resets an in-progress wizard without touching realms or users', async () => {
@@ -393,6 +455,31 @@ describe('Setup wizard access control (e2e)', () => {
     });
   });
 
+  it('can discard saved SMTP settings and finish without a mail server', async () => {
+    const realmName = `${REALM_PREFIX}no-mail`;
+    await answerSteps(apiKey, realmName);
+    const skip = await http()
+      .post('/setup-wizard/smtp/skip')
+      .set(apiKey)
+      .expect(200);
+    expect(skip.body).toMatchObject({
+      currentStep: 3,
+      smtpConfig: null,
+      skipped: false,
+    });
+    await http()
+      .post('/setup-wizard/smtp/test')
+      .set(apiKey)
+      .send({ to: ADMIN.email })
+      .expect(400);
+    await http().post('/setup-wizard/complete').set(apiKey).expect(200);
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { name: realmName },
+    });
+    expect(realm.smtpHost).toBeNull();
+    expect(realm.smtpPassword).toBeNull();
+  });
+
   it('creates exactly one realm when complete is called concurrently', async () => {
     const realmName = `${REALM_PREFIX}race`;
     await answerSteps(apiKey, realmName);
@@ -414,10 +501,11 @@ describe('Setup wizard access control (e2e)', () => {
     expect(await ctx.prisma.user.count()).toBe(usersBefore + 1);
     const realm = await ctx.prisma.realm.findUniqueOrThrow({
       where: { name: realmName },
-      include: { users: true, roles: true },
+      include: { users: true, roles: true, clients: true },
     });
     expect(realm.users).toHaveLength(1);
     expect(realm.roles).toHaveLength(3);
+    expect(realm.clients).toHaveLength(1);
   }, 60_000);
 
   describe('state never contains secrets', () => {
@@ -468,6 +556,16 @@ describe('Setup wizard access control (e2e)', () => {
           .send(SMTP)
           .expect(200),
         await http()
+          .post('/setup-wizard/realm-settings')
+          .set(apiKey)
+          .send({ name: `${REALM_PREFIX}redacted` })
+          .expect(200),
+        await http()
+          .post('/setup-wizard/client')
+          .set(apiKey)
+          .send(CLIENT)
+          .expect(200),
+        await http()
           .post('/setup-wizard/sdk-generated')
           .set(apiKey)
           .expect(200),
@@ -492,7 +590,7 @@ describe('Admin API path casing (e2e)', () => {
   }, 30_000);
 
   afterAll(async () => {
-    await ctx.cleanup();
+    await ctx?.cleanup();
   });
 
   // Express routes case-insensitively, so these paths reach admin handlers.

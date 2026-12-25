@@ -72,6 +72,7 @@ services:
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: https://${DOMAIN:?Set DOMAIN to your public hostname}
+      ROOT_REDIRECT_ENABLED: ${ROOT_REDIRECT_ENABLED:-true}
       # Remote MCP also needs --profile mcp and a shared random secret.
       MCP_REMOTE_ENABLED: ${MCP_REMOTE_ENABLED:-false}
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-https://${DOMAIN}/mcp}

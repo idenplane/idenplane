@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { LeaderService } from '../cache/leader.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { syncTime } from './ldap-sync-lock.js';
 import { LdapSyncService, SyncInProgressError } from './ldap-sync.service.js';
 
 /**
@@ -11,9 +12,9 @@ import { LdapSyncService, SyncInProgressError } from './ldap-sync.service.js';
  * provider is due `syncPeriod` seconds after its last sync attempt, so a
  * failing directory is retried once per period, not every tick.
  *
- * Runs on the elected leader only (LeaderService); a sync also takes a
- * per-provider lock in the database, so it never overlaps a manual sync
- * or a new leader's first tick.
+ * With leader election off, every instance checks the schedule. The
+ * database checks it again when acquiring the shared provider lock,
+ * including during a leader handover.
  */
 @Injectable()
 export class LdapSyncScheduler {
@@ -31,7 +32,7 @@ export class LdapSyncScheduler {
     if (!this.leader.isLeader() || this.running) return;
     this.running = true;
     try {
-      await this.runDue(new Date());
+      await this.runDue(await syncTime(this.prisma));
     } finally {
       this.running = false;
     }
@@ -62,6 +63,7 @@ export class LdapSyncScheduler {
           federation,
           federation.syncMode === 'changed' ? 'changed' : 'full',
           'scheduled',
+          { scheduledAt: now },
         );
       } catch (err) {
         // Recorded, logged and audited by the sync itself.

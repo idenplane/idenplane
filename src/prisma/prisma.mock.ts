@@ -259,6 +259,9 @@ export function createMockPrismaService(): MockPrismaService {
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
+    clientApiScope: {
+      createMany: jest.fn(),
+    },
     clientOptionalScope: {
       count: jest.fn().mockResolvedValue(0),
       findUnique: jest.fn(),

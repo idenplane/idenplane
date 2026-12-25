@@ -68,6 +68,8 @@ describe('ClientsService', () => {
     clientId: 'my-app',
     clientType: 'CONFIDENTIAL',
     name: 'My App',
+    apiScopes: [],
+    requireApiScope: false,
     description: null,
     enabled: true,
     redirectUris: ['https://example.com/callback'],
@@ -968,6 +970,102 @@ describe('ClientsService', () => {
       expect(prisma.client.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ resourceIdentifier: API }),
+        }),
+      );
+    });
+
+    it('stores distinct API scope links from this realm and presents names on all reads', async () => {
+      const stored = {
+        ...mockClient,
+        resourceIdentifier: API,
+        requireApiScope: true,
+        apiScopes: [{ clientScope: { name: 'orders:read' } }],
+      };
+      prisma.clientScope.findMany.mockResolvedValueOnce([
+        { id: 'read-id', name: 'orders:read' },
+      ]);
+      prisma.client.create.mockResolvedValue(stored);
+      const result = await service.create(mockRealm, {
+        clientId: 'my-app',
+        resourceIdentifier: API,
+        requireApiScope: true,
+        apiScopes: ['orders:read', 'orders:read'],
+      });
+      expect(prisma.clientScope.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId: mockRealm.id,
+            name: { in: ['orders:read'] },
+          },
+        }),
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            requireApiScope: true,
+            apiScopes: { create: [{ clientScopeId: 'read-id' }] },
+          }),
+        }),
+      );
+      prisma.client.findUnique.mockResolvedValue(stored);
+      prisma.client.findMany.mockResolvedValue([stored]);
+      for (const client of [
+        result,
+        await service.findByClientId(mockRealm, 'my-app'),
+        ...(await service.findAll(mockRealm)),
+      ]) {
+        expect(client).toMatchObject({
+          apiScopes: ['orders:read'],
+          requireApiScope: true,
+        });
+      }
+      expect(cacheService.cacheClientConfig).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { resourceIdentifier: API, requireApiScope: true },
+      { resourceIdentifier: API, apiScopes: ['missing'] },
+      { apiScopes: ['profile'] },
+    ])(
+      'refuses invalid API settings on create and update: %j',
+      async (settings) => {
+        await expect(
+          service.create(mockRealm, { clientId: 'new', ...settings }),
+        ).rejects.toThrow(BadRequestException);
+        prisma.client.findUnique.mockResolvedValue(mockClient);
+        await expect(
+          service.update(mockRealm, 'my-app', settings),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.client.create).not.toHaveBeenCalled();
+        expect(prisma.client.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it('validates partial changes against the stored policy and can clear it atomically', async () => {
+      prisma.client.findUnique.mockResolvedValue({
+        ...mockClient,
+        resourceIdentifier: API,
+        requireApiScope: true,
+        apiScopes: [{ clientScope: { name: 'orders:read' } }],
+      });
+      await expect(
+        service.update(mockRealm, 'my-app', { apiScopes: [] }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.update(mockRealm, 'my-app', { resourceIdentifier: null }),
+      ).rejects.toThrow(BadRequestException);
+      prisma.client.update.mockResolvedValue(mockClient);
+      await service.update(mockRealm, 'my-app', {
+        apiScopes: [],
+        requireApiScope: false,
+        resourceIdentifier: null,
+      });
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            requireApiScope: false,
+            apiScopes: { deleteMany: {}, create: [] },
+          }),
         }),
       );
     });

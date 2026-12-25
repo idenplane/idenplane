@@ -46,6 +46,7 @@ services:
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: ${BASE_URL:-http://localhost:3000}
+      ROOT_REDIRECT_ENABLED: ${ROOT_REDIRECT_ENABLED:-true}
       # Where the upgrade flow writes pre-migration backups. Points at the
       # `backups` volume below so a dump survives the container being replaced —
       # a backup on the container filesystem is not a backup.

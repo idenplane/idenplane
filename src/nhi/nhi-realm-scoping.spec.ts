@@ -8,7 +8,12 @@ const REALM_ID = 'realm-scoped-0001';
 const realm = { id: REALM_ID, name: 'scoped' } as Realm;
 
 /** Models whose rows carry a realm; nhiUsageStats has none (scoped through its identity). */
-const SCOPED_MODELS = ['nhiIdentity', 'nhiCredential', 'nhiCredentialPolicy'];
+const SCOPED_MODELS = [
+  'nhiIdentity',
+  'nhiCredential',
+  'nhiCredentialPolicy',
+  'nhiAuditLog',
+];
 
 interface Call {
   model: string;
@@ -127,10 +132,14 @@ describe('NHI realm scoping', () => {
     await service.create(realm, { name: 'n' } as never);
     await service.findAll(realm);
     await service.findById(realm, 'nhi-1');
-    await service.update(realm, 'nhi-1', { name: 'm' } as never);
-    await service.suspend(realm, 'nhi-1');
-    await service.reactivate(realm, 'nhi-1');
-    await service.decommission(realm, 'nhi-1');
+    await service.update(realm, 'nhi-1', { name: 'm' }, 'admin-1');
+    row.lifecycleStatus = 'PROVISIONING';
+    await service.activate(realm, 'nhi-1', 'admin-1');
+    row.lifecycleStatus = 'ACTIVE';
+    await service.suspend(realm, 'nhi-1', 'admin-1');
+    row.lifecycleStatus = 'SUSPENDED';
+    await service.reactivate(realm, 'nhi-1', 'admin-1');
+    await service.decommission(realm, 'nhi-1', 'admin-1');
     await service.remove(realm, 'nhi-1');
     await service.createCredential(realm, 'nhi-1', {
       name: 'k',

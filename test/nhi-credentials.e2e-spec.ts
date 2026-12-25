@@ -494,6 +494,70 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
       expect(claims(issued.body.access_token)).not.toHaveProperty('scope');
     });
 
+    it('checks the narrowed NHI permissions for JWT, API key and client credentials', async () => {
+      const resource = 'https://read.e2e-nhi.example.com';
+      const post = (path: string) =>
+        http()
+          .post(`/admin/realms/${REALM}/${path}`)
+          .set('x-admin-api-key', TEST_ADMIN_API_KEY);
+      await post('client-scopes').send({ name: 'orders:read' }).expect(201);
+      await post('clients')
+        .send({
+          clientId: 'read-api',
+          resourceIdentifier: resource,
+          apiScopes: ['orders:read'],
+          requireApiScope: true,
+        })
+        .expect(201);
+
+      const identity = await createIdentity();
+      const { privateKey, publicKey } = await generateKeyPair('ES256');
+      await createCredential(identity, {
+        credentialType: 'JWT',
+        jwks: { keys: [await exportJWK(publicKey)] },
+      });
+      const jwt = await assertion(privateKey, identity);
+      const key = await createCredential(identity, {
+        credentialType: 'API_KEY',
+      });
+      const secret = await createCredential(identity, {
+        credentialType: 'OAUTH',
+      });
+      const client = await admin()
+        .post(`/${identity}/oauth-client`)
+        .send({})
+        .expect(201);
+      const basic = Buffer.from(
+        `${client.body.clientId}:${secret.plainKey}`,
+      ).toString('base64');
+      for (const grant of [
+        (scope: string) =>
+          token({ grant_type: JWT_GRANT, assertion: jwt, resource, scope }),
+        (scope: string) =>
+          token({
+            grant_type: API_KEY_GRANT,
+            api_key: key.plainKey!,
+            resource,
+            scope,
+          }),
+        (scope: string) =>
+          http()
+            .post(`/realms/${REALM}/protocol/openid-connect/token`)
+            .set('Authorization', `Basic ${basic}`)
+            .type('form')
+            .send({ grant_type: 'client_credentials', resource, scope }),
+      ]) {
+        const denied = await grant('orders:write').expect(400);
+        expect(denied.body.error).toBe('invalid_scope');
+        expect(denied.body).not.toHaveProperty('access_token');
+        const allowed = await grant('orders:read').expect(200);
+        expect(claims(allowed.body.access_token)).toMatchObject({
+          aud: resource,
+          scope: 'orders:read',
+        });
+      }
+    });
+
     it("checks the credential's issuer and audience, and an inline JWK Set", async () => {
       const identityId = await createIdentity();
       const { privateKey, publicKey } = await generateKeyPair('ES256');
