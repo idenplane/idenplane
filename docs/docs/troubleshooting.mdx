@@ -14,13 +14,21 @@ Every behavior described below reflects what the server code actually does — n
 
 ---
 
-## “This page has expired” on local HTTP {#local-http-sign-in}
+## Server root and sign-in
 
-If you see this message as soon as you submit the sign-in form, check whether the browser sent the login cookies. Idenplane marks them `Secure` by design. Without the cookie that matches the form's CSRF token, Idenplane rejects the form.
+### The server root redirects or returns 404
 
-In a test on `http://localhost`, WebKit rejected the cookies. Safari uses WebKit. The test did not cover Safari itself.
+Open `/console/` directly to reach the admin console. Since 1.7.0, a browser that opens the server root is redirected there by default, and a browser that opens an unknown address sees a not-found page. Scripts, health checks and API clients are not affected: they get the same JSON 404 as before. The server recognises a browser by the `Sec-Fetch-Mode: navigate` header, which current browsers send. With [`ROOT_REDIRECT_ENABLED=false`](./configuration/environment-variables.md#server), the server treats `/` as an unknown path and omits the console link from HTML 404 pages.
 
-Use HTTPS with Safari. For a plain HTTP trial on `localhost`, use Chrome, Edge or Firefox. All three accept these cookies there.
+For a health check, use `/health/live` to check the process and `/health/ready` to check whether the server can take traffic.
+
+### “This page has expired” after submitting the sign-in form {#local-http-sign-in}
+
+Open a fresh sign-in page from the application and try again. Idenplane checks that the form token matches the cookie it sent to your browser. An old tab can have a stale token.
+
+If this happens on every attempt over HTTP, the browser may have discarded the `Secure` cookie. Idenplane marks the login cookies `Secure` by design. In a test on `http://localhost`, WebKit, the engine Safari uses, rejected them; the test did not cover Safari itself. Use HTTPS with Safari. For a plain HTTP trial on `localhost`, use Chrome, Edge or Firefox, which accept these cookies there. Since 1.7.0 the sign-in page shows this hint itself. Keep the cookie protections in place.
+
+If the browser already uses HTTPS and you see the HTTP hint, check the [reverse proxy](./deployment/bare-metal.mdx#reverse-proxy-configuration). It should overwrite `X-Forwarded-Proto` with the original scheme. Set `TRUSTED_PROXIES` to the proxy's address or CIDR and `BASE_URL` to the public HTTPS origin.
 
 ---
 

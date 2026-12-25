@@ -35,6 +35,9 @@ import {
 } from '../rate-limit/rate-limit.guard.js';
 import { PaginateList } from '../common/dto/pagination.dto.js';
 
+const SYNC_HISTORY =
+  'lastSyncAt records when the latest attempt finished. lastSuccessfulSyncAt records when the last successful sync started. Each is null until the corresponding run finishes. During a sync, syncStartedAt is refreshed when the lock is renewed.';
+
 @ApiTags('User Federation')
 @Controller('admin/realms/:realmName/user-federation')
 @UseGuards(RealmGuard, AdminApiKeyGuard, RateLimitGuard)
@@ -63,7 +66,7 @@ export class UserFederationController {
   @ApiOperation({ summary: 'List user federation providers' })
   @ApiResponse({
     status: 200,
-    description: 'Array of user federation providers in the realm',
+    description: `Array of user federation providers in the realm. ${SYNC_HISTORY}`,
   })
   @ApiResponse({
     status: 401,
@@ -77,7 +80,10 @@ export class UserFederationController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a user federation provider' })
-  @ApiResponse({ status: 200, description: 'User federation provider details' })
+  @ApiResponse({
+    status: 200,
+    description: `User federation provider details. ${SYNC_HISTORY}`,
+  })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized — missing or invalid admin API key',

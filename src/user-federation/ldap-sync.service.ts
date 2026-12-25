@@ -12,6 +12,7 @@ import { AdminWebhookEventType } from '../webhooks/webhook-event-types.js';
 import type { AdminWebhookEvent } from '../webhooks/admin-webhook-events.js';
 import type { OperationTypeValue } from '../events/event-types.js';
 import { federationSecrets } from './federation-secrets.js';
+import { LdapSyncLock } from './ldap-sync-lock.js';
 import {
   LdapClientWrapper,
   LdapOperationError,
@@ -73,8 +74,6 @@ type SyncWebhookEvent = AdminWebhookEvent & {
   representation?: Record<string, unknown>;
 };
 
-/** A lock older than this belongs to a process that died mid-sync. */
-const SYNC_LOCK_STALE_MS = 60 * 60 * 1000;
 const CHUNK = 1000;
 
 interface IndexedUser {
@@ -235,24 +234,20 @@ export class LdapSyncService {
     federation: FederationForSync,
     requested: SyncMode,
     trigger: SyncTrigger,
-    actor: { adminUserId?: string; ipAddress?: string } = {},
+    context: {
+      adminUserId?: string;
+      ipAddress?: string;
+      scheduledAt?: Date;
+    } = {},
   ): Promise<LdapSyncResult> {
-    const startedAt = new Date();
-    const { count } = await this.prisma.userFederation.updateMany({
-      where: {
-        id: federation.id,
-        OR: [
-          { syncStartedAt: null },
-          {
-            syncStartedAt: {
-              lt: new Date(startedAt.getTime() - SYNC_LOCK_STALE_MS),
-            },
-          },
-        ],
-      },
-      data: { syncStartedAt: startedAt },
-    });
-    if (count === 0) throw new SyncInProgressError();
+    const lock = await LdapSyncLock.acquire(
+      this.prisma,
+      federation,
+      requested,
+      trigger,
+      context.scheduledAt,
+    );
+    if (!lock) throw new SyncInProgressError();
 
     const mode: SyncMode =
       requested === 'changed' && federation.lastSuccessfulSyncAt
@@ -261,54 +256,41 @@ export class LdapSyncService {
     const adminUserId =
       trigger === 'scheduled'
         ? 'system:ldap-sync'
-        : (actor.adminUserId ?? 'api-key');
+        : (context.adminUserId ?? 'api-key');
+    let result: LdapSyncResult | undefined;
     try {
-      const result = await this.run(federation, mode, adminUserId);
-      await this.prisma.userFederation.updateMany({
-        where: { id: federation.id },
-        data: {
-          lastSyncAt: new Date(),
-          lastSyncOk: true,
-          lastSyncStatus: result.message,
-          lastSuccessfulSyncAt: startedAt,
-          syncStartedAt: null,
-        },
-      });
-      this.logger.log(
-        `Realm '${federation.realm.name}', provider '${federation.name}' (${trigger}): ${result.message}`,
-      );
-      if (trigger === 'scheduled') {
-        await this.audit(federation, trigger, actor, { ok: true, result });
-      }
-      return result;
+      result = await this.run(federation, mode, adminUserId, lock);
+      await lock.finish(true, result.message);
     } catch (err) {
       const message =
         err instanceof LdapOperationError
           ? err.message
-          : `LDAP sync failed: ${(err as Error).message.split('\n').pop()}`;
-      try {
-        await this.prisma.userFederation.updateMany({
-          where: { id: federation.id },
-          data: {
-            lastSyncAt: new Date(),
-            lastSyncOk: false,
-            lastSyncStatus: message,
-            syncStartedAt: null,
-          },
-        });
-      } catch {
-        // The lock goes stale and is taken over; the failure is logged below.
+          : `LDAP sync failed: ${err instanceof Error ? err.message.split('\n').pop() : 'unknown error'}`;
+      // A failed finish may already have committed. Never release twice.
+      if (!result) {
+        try {
+          await lock.finish(false, message);
+        } catch {
+          // An unreleased lock expires. Keep the original error for the audit.
+        }
       }
       this.logger.warn(
         `Realm '${federation.realm.name}', provider '${federation.name}' (${trigger} ${mode} sync): ${message}`,
       );
-      await this.audit(federation, trigger, actor, {
+      await this.audit(federation, trigger, context, {
         ok: false,
         mode,
         error: message,
       });
       throw err;
     }
+    this.logger.log(
+      `Realm '${federation.realm.name}', provider '${federation.name}' (${trigger}): ${result.message}`,
+    );
+    if (trigger === 'scheduled') {
+      await this.audit(federation, trigger, context, { ok: true, result });
+    }
+    return result;
   }
 
   /**
@@ -332,7 +314,9 @@ export class LdapSyncService {
     federation: FederationForSync,
     mode: SyncMode,
     adminUserId: string,
+    lock: LdapSyncLock,
   ): Promise<LdapSyncResult> {
+    lock.assertHeld();
     const client = createLdapClient(this.crypto, federation);
     // The users and groups it creates, updates and disables are sent as
     // the admin API's changes are (user.*, group.*), a page at a time.
@@ -366,6 +350,7 @@ export class LdapSyncService {
             : undefined,
       },
       async (entries) => {
+        lock.assertHeld();
         const users = entries.filter((e) => e.uid);
         result.total += entries.length;
         ldapUsers += users.length;
@@ -378,13 +363,27 @@ export class LdapSyncService {
           }
         }
         const events: SyncWebhookEvent[] = [];
-        await this.syncPage(federation, users, customIds, result, seen, events);
+        await this.syncPage(
+          federation,
+          users,
+          customIds,
+          result,
+          seen,
+          events,
+          lock,
+        );
         await emit(events);
       },
     );
 
     if (mode === 'full' && federation.removeMissing === 'disable') {
-      const disabled = await this.disableMissing(federation, seen, ldapUsers);
+      lock.assertHeld();
+      const disabled = await this.disableMissing(
+        federation,
+        seen,
+        ldapUsers,
+        lock,
+      );
       result.disabled += disabled.length;
       await emit(
         disabled.map((u) => ({
@@ -403,6 +402,7 @@ export class LdapSyncService {
         await client.searchUsers(
           { attributes: [federation.usernameLdapAttr, 'memberOf'] },
           (entries) => {
+            lock.assertHeld();
             for (const e of entries) {
               if (!e.uid) continue;
               index.set(normalizeDn(e.dn), {
@@ -419,6 +419,7 @@ export class LdapSyncService {
         membershipsRemoved: 0,
       };
       for (const config of groupMappers) {
+        lock.assertHeld();
         const events: SyncWebhookEvent[] = [];
         await this.syncGroups(
           federation,
@@ -427,6 +428,7 @@ export class LdapSyncService {
           index,
           result.groups,
           events,
+          lock,
         );
         await emit(events);
       }
@@ -517,6 +519,7 @@ export class LdapSyncService {
     result: LdapSyncResult,
     seen: Set<string>,
     events: SyncWebhookEvent[],
+    lock: LdapSyncLock,
   ): Promise<void> {
     if (!entries.length) return;
     const uuids = entries.map((e) => e.uuid).filter((u) => !!u);
@@ -569,6 +572,7 @@ export class LdapSyncService {
         : [];
 
     for (const entry of entries) {
+      lock.assertHeld();
       const mapped = mapUserAttributes(entry, federation.mappers);
       const match = matchLocalUser(federation.id, entry, byUuid, byUsername);
       try {
@@ -620,7 +624,9 @@ export class LdapSyncService {
           local,
           entry,
           federation.id,
+          lock,
         );
+        lock.assertHeld();
         const statusChanged = enabled !== local.enabled;
         const profileChanged = await this.updateUser(
           local,
@@ -643,6 +649,8 @@ export class LdapSyncService {
           });
         }
       } catch (err) {
+        // A lost lease stops the whole sync, even in the middle of an entry.
+        lock.assertHeld();
         result.failed++;
         this.logger.warn(
           `Provider '${federation.name}': user '${entry.uid}' not synced: ${(err as Error).message.split('\n').pop()}`,
@@ -689,6 +697,7 @@ export class LdapSyncService {
     local: Pick<LocalUser, 'id' | 'enabled' | 'federationDisabled'>,
     entry: LdapUserEntry,
     federationId: string,
+    lock?: LdapSyncLock,
   ): Promise<boolean> {
     const disabled = adAccountDisabled(entry);
     if (disabled === undefined) return local.enabled;
@@ -704,6 +713,7 @@ export class LdapSyncService {
       // Complete any interrupted revocation before a local account can use
       // sessions it held before the directory disabled it.
       await this.sessions.revokeAllUserSessions(realm, local.id);
+      lock?.assertHeld();
       const { count } = await this.prisma.user.updateMany({
         where: {
           id: local.id,
@@ -779,6 +789,7 @@ export class LdapSyncService {
     federation: FederationForSync,
     seen: Set<string>,
     ldapUsers: number,
+    lock: LdapSyncLock,
   ): Promise<Array<{ id: string; username: string }>> {
     const linked = await this.prisma.user.findMany({
       where: {
@@ -800,6 +811,7 @@ export class LdapSyncService {
     }
     const realm = { id: federation.realmId, name: federation.realm.name };
     for (const batch of chunks(missing)) {
+      lock.assertHeld();
       await this.prisma.user.updateMany({
         where: { id: { in: batch.map((u) => u.id) }, enabled: true },
         data: { enabled: false },
@@ -819,6 +831,7 @@ export class LdapSyncService {
     index: Map<string, IndexedUser>,
     counts: NonNullable<LdapSyncResult['groups']>,
     events: SyncWebhookEvent[],
+    lock: LdapSyncLock,
   ): Promise<void> {
     const ldapGroups: LdapGroup[] = [];
     const nameAttr = config.groupNameLdapAttr.toLowerCase();
@@ -842,6 +855,7 @@ export class LdapSyncService {
           : {}),
       },
       (entries) => {
+        lock.assertHeld();
         for (const e of entries) {
           const name = e.attributes[nameAttr]?.[0];
           if (!name) continue;
@@ -874,6 +888,7 @@ export class LdapSyncService {
     }
     const toCreate = names.filter((n) => !existing.has(n));
     if (toCreate.length) {
+      lock.assertHeld();
       const { count } = await this.prisma.group.createMany({
         data: toCreate.map((name) => ({
           realmId: federation.realmId,
@@ -952,6 +967,7 @@ export class LdapSyncService {
       (m) => localIds.has(m.userId) && !wanted.has(`${m.userId}:${m.groupId}`),
     );
     for (const batch of chunks(toAdd)) {
+      lock.assertHeld();
       const { count } = await this.prisma.userGroup.createMany({
         data: batch,
         skipDuplicates: true,
@@ -966,6 +982,7 @@ export class LdapSyncService {
       }
     }
     for (const batch of chunks(toRemove)) {
+      lock.assertHeld();
       const { count } = await this.prisma.userGroup.deleteMany({
         where: { id: { in: batch.map((m) => m.id) } },
       });

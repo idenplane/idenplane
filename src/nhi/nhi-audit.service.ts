@@ -2,16 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+export type NhiLifecycleAction =
+  'ACTIVATED' | 'SUSPENDED' | 'REACTIVATED' | 'DECOMMISSIONED';
+
 export type NhiAuditAction =
+  | NhiLifecycleAction
   | 'PROVISIONED'
   | 'CREDENTIAL_ISSUED'
   | 'CREDENTIAL_ROTATED'
   | 'CREDENTIAL_REVOKED'
   | 'ACCESS_GRANTED'
   | 'ACCESS_DENIED'
-  | 'SUSPENDED'
-  | 'REACTIVATED'
-  | 'DECOMMISSIONED'
   | 'UPDATED'
   | 'CERTIFICATE_SET'
   | 'POLICY_CREATED'

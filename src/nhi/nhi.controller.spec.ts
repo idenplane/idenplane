@@ -13,6 +13,7 @@ describe('NhiController', () => {
     findById: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
+    activate: jest.Mock;
     suspend: jest.Mock;
     reactivate: jest.Mock;
     decommission: jest.Mock;
@@ -37,6 +38,7 @@ describe('NhiController', () => {
     clearAuditLogs: jest.Mock;
   };
 
+  const req = { adminUser: { userId: 'admin-1' } };
   const mockRealm: Realm = {
     id: 'realm-1',
     name: 'test-realm',
@@ -77,6 +79,7 @@ describe('NhiController', () => {
       findById: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),
+      activate: jest.fn(),
       suspend: jest.fn(),
       reactivate: jest.fn(),
       decommission: jest.fn(),
@@ -201,13 +204,14 @@ describe('NhiController', () => {
       nhiService.update.mockResolvedValue(updated);
 
       const dto = { description: 'Updated' };
-      const result = await controller.update(mockRealm, 'nhi-uuid-1', dto);
+      const result = await controller.update(mockRealm, 'nhi-uuid-1', dto, req);
 
       expect(result).toEqual(updated);
       expect(nhiService.update).toHaveBeenCalledWith(
         mockRealm,
         'nhi-uuid-1',
         dto,
+        'admin-1',
       );
     });
   });
@@ -224,15 +228,32 @@ describe('NhiController', () => {
 
   // ── Lifecycle endpoints ───────────────────────────────────────────────────
 
+  it('activates for the realm and the authenticated admin', async () => {
+    const active = { ...mockIdentity, lifecycleStatus: 'ACTIVE' };
+    nhiService.activate.mockResolvedValue(active);
+    await expect(
+      controller.activate(mockRealm, 'nhi-uuid-1', req),
+    ).resolves.toEqual(active);
+    expect(nhiService.activate).toHaveBeenCalledWith(
+      mockRealm,
+      'nhi-uuid-1',
+      'admin-1',
+    );
+  });
+
   describe('suspend', () => {
     it('should delegate to nhiService.suspend with realm and id', async () => {
       const suspended = { ...mockIdentity, lifecycleStatus: 'SUSPENDED' };
       nhiService.suspend.mockResolvedValue(suspended);
 
-      const result = await controller.suspend(mockRealm, 'nhi-uuid-1');
+      const result = await controller.suspend(mockRealm, 'nhi-uuid-1', req);
 
       expect(result).toEqual(suspended);
-      expect(nhiService.suspend).toHaveBeenCalledWith(mockRealm, 'nhi-uuid-1');
+      expect(nhiService.suspend).toHaveBeenCalledWith(
+        mockRealm,
+        'nhi-uuid-1',
+        'admin-1',
+      );
     });
   });
 
@@ -241,12 +262,13 @@ describe('NhiController', () => {
       const reactivated = { ...mockIdentity, lifecycleStatus: 'ACTIVE' };
       nhiService.reactivate.mockResolvedValue(reactivated);
 
-      const result = await controller.reactivate(mockRealm, 'nhi-uuid-1');
+      const result = await controller.reactivate(mockRealm, 'nhi-uuid-1', req);
 
       expect(result).toEqual(reactivated);
       expect(nhiService.reactivate).toHaveBeenCalledWith(
         mockRealm,
         'nhi-uuid-1',
+        'admin-1',
       );
     });
   });
@@ -259,12 +281,17 @@ describe('NhiController', () => {
       };
       nhiService.decommission.mockResolvedValue(decommissioned);
 
-      const result = await controller.decommission(mockRealm, 'nhi-uuid-1');
+      const result = await controller.decommission(
+        mockRealm,
+        'nhi-uuid-1',
+        req,
+      );
 
       expect(result).toEqual(decommissioned);
       expect(nhiService.decommission).toHaveBeenCalledWith(
         mockRealm,
         'nhi-uuid-1',
+        'admin-1',
       );
     });
   });
@@ -280,7 +307,7 @@ describe('NhiController', () => {
       };
       nhiService.createCredential.mockResolvedValue(credential);
 
-      const dto = { credentialType: 'API_KEY', name: 'test-cred' };
+      const dto = { credentialType: 'API_KEY', name: 'test-cred' } as const;
       const result = await controller.createCredential(
         mockRealm,
         'nhi-uuid-1',
@@ -404,7 +431,7 @@ describe('NhiController', () => {
       };
       nhiService.generateDeviceCertificate.mockResolvedValue(cert);
 
-      const dto = { subjectCommonName: 'device-1' };
+      const dto = { name: 'device-1', subjectCommonName: 'device-1' };
       const result = await controller.generateDeviceCertificate(mockRealm, dto);
 
       expect(result).toEqual(cert);

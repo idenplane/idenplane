@@ -3,10 +3,17 @@ import { getPatchOperations } from './patch-request';
 import { ScimException } from './scim-errors';
 import { LdapOperationError } from '../user-federation/ldap.client';
 import { ScimGroupsService } from './scim-groups.service';
+import { SCIM_SCOPES } from './scim-access';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EventsService } from '../events/events.service';
 
-const realm = { id: 'realm-1', name: 'acme' };
+const realm = {
+  id: 'realm-1',
+  name: 'acme',
+  scimUserAutocreate: true,
+  scimGroupSyncEnabled: true,
+  scopes: SCIM_SCOPES,
+};
 
 const group = (overrides: Record<string, unknown> = {}) => ({
   id: 'g-1',
@@ -147,6 +154,29 @@ const includeOf = (mock: jest.Mock) =>
 
 describe('ScimGroupsService', () => {
   describe('reads', () => {
+    it('returns member references without usernames to a groups-only reader', async () => {
+      const { service, prisma } = setup();
+      const g = await service.findById(
+        { ...realm, scopes: ['groups:read'] },
+        'g-1',
+      );
+      expect(g.members?.[0]).toMatchObject({ value: 'u-1', type: 'User' });
+      expect(g.members?.[0]).not.toHaveProperty('display');
+      expect(includeOf(prisma.group.findFirst)).toMatchObject({
+        userGroups: {
+          select: { user: { select: { id: true, username: false } } },
+        },
+      });
+    });
+
+    it('does not fetch group members for a write-only response', async () => {
+      const { service, prisma } = setup();
+      await service.findById({ ...realm, scopes: ['groups:write'] }, 'g-1', {
+        attributes: ['members'],
+      });
+      expect(includeOf(prisma.group.findFirst)).toBeUndefined();
+    });
+
     it('does not load members when they are excluded or not asked for', async () => {
       const { service, prisma } = setup();
       const g = await service.findById(realm, 'g-1', {

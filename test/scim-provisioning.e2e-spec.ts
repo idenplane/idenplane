@@ -40,10 +40,11 @@ describe('SCIM provisioning cycle (e2e)', () => {
     method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     body?: unknown,
+    token = scimToken,
   ) => {
     const req = http()
       [method](`${BASE}${path}`)
-      .set('Authorization', `Bearer ${scimToken}`)
+      .set('Authorization', `Bearer ${token}`)
       .set('Accept', SCIM_JSON);
     return body === undefined
       ? req
@@ -197,6 +198,12 @@ describe('SCIM provisioning cycle (e2e)', () => {
       .send({ name: 'e2e-entra' })
       .expect(201);
     scimToken = res.body.token as string;
+    expect(res.body.scopes).toEqual([
+      'users:read',
+      'users:write',
+      'groups:read',
+      'groups:write',
+    ]);
   }, 30_000);
 
   afterAll(async () => {
@@ -580,7 +587,21 @@ describe('SCIM provisioning cycle (e2e)', () => {
         scimAttribute: `${ACME}:level`,
         idenplaneAttribute: 'attributes.level',
       },
-      { scimAttribute: 'nickName', idenplaneAttribute: 'firstName' },
+      {
+        scimAttribute: 'nickName',
+        idenplaneAttribute: 'firstName',
+        direction: 'bidirectional',
+      },
+      {
+        scimAttribute: 'displayName',
+        idenplaneAttribute: 'lastName',
+        enabled: false,
+      },
+      {
+        scimAttribute: 'title',
+        idenplaneAttribute: 'lastName',
+        direction: 'outbound',
+      },
     ]) {
       await admin('post', '/scim/attribute-mappings', {
         resourceType: 'User',
@@ -609,6 +630,15 @@ describe('SCIM provisioning cycle (e2e)', () => {
       [ACME]: { level: 'junior' },
     }).expect(201);
     const id = created.body.id as string;
+    // The outbound row is retained, but neither field overwrites the other.
+    const mappings = await admin('get', '/scim/attribute-mappings').expect(200);
+    expect(mappings.body).toContainEqual(
+      expect.objectContaining({ direction: 'outbound' }),
+    );
+    expect((await scim('get', `/Users/${id}`).expect(200)).body).toMatchObject({
+      title: 'Engineer',
+      name: { familyName: 'Lovelace' },
+    });
     expect(await attributesOf(id)).toEqual({
       department: 'Research',
       level: 'junior',
@@ -652,5 +682,298 @@ describe('SCIM provisioning cycle (e2e)', () => {
       emails: [{ primary: true, value: 'mapped.user@example.com' }],
     }).expect(200);
     expect(await attributesOf(id)).toEqual({});
+  });
+
+  describe('SCIM permissions', () => {
+    const tokens = () =>
+      http()
+        .post(`/admin/realms/${REALM}/scim/tokens`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY);
+    const issue = async (name: string, scopes: string[]) => {
+      const res = await tokens().send({ name, scopes }).expect(201);
+      expect(res.body.scopes).toEqual(scopes);
+      return res.body as { id: string; token: string };
+    };
+    const configure = (settings: Record<string, boolean>) =>
+      http()
+        .patch(`/admin/realms/${REALM}`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send(settings)
+        .expect(200);
+    const forbidden = async (req: ReturnType<typeof scim>) => {
+      const res = await req
+        .expect(403)
+        .expect('Content-Type', /application\/scim\+json/);
+      expect(res.body).toMatchObject({
+        schemas: [ERROR_SCHEMA],
+        status: '403',
+        detail: expect.any(String),
+      });
+    };
+
+    it('rejects empty and unsupported token permissions at creation', async () => {
+      for (const scopes of [[], null, ['groups:*'], ['users:read', 'other']]) {
+        await tokens().send({ name: 'bad-scopes', scopes }).expect(400);
+      }
+    });
+
+    it('checks stored scopes on each request, including pre-upgrade tokens', async () => {
+      const { id, token } = await issue('old-token', ['users:read']);
+      // The pre-1.7 default keeps the access it had.
+      await ctx.prisma.scimProvisioningToken.update({
+        where: { id },
+        data: {
+          scopes: [
+            'urn:scim:schemas:core:1.0:Users',
+            'urn:scim:schemas:core:1.0:Groups',
+          ],
+        },
+      });
+      await scim('get', '/Users', undefined, token).expect(200);
+      await scim('get', '/Groups', undefined, token).expect(200);
+      for (const scopes of [[], ['*']]) {
+        await ctx.prisma.scimProvisioningToken.update({
+          where: { id },
+          data: { scopes },
+        });
+        await forbidden(scim('get', '/Users', undefined, token));
+        await forbidden(
+          scim('post', '/Groups', { displayName: 'Denied' }, token),
+        );
+      }
+      await ctx.prisma.scimProvisioningToken.update({
+        where: { id },
+        data: { scopes: ['users:read', 'users:*'] },
+      });
+      await scim('get', '/Users', undefined, token).expect(200);
+      await forbidden(scim('post', '/Users', { userName: 'denied' }, token));
+    });
+
+    it('allows only reads and POST searches with read scopes', async () => {
+      const { token } = await issue('reader', ['users:read', 'groups:read']);
+      for (const path of ['/Users', '/Groups']) {
+        await scim('get', path, undefined, token).expect(200);
+        await scim('post', `${path}/.search`, {}, token).expect(200);
+        await forbidden(scim('post', path, {}, token));
+        for (const method of ['put', 'patch', 'delete'] as const) {
+          await forbidden(scim(method, `${path}/missing`, {}, token));
+        }
+      }
+    });
+
+    it('isolates resources and protects write responses and membership projections', async () => {
+      const users = (await issue('users', ['users:read', 'users:write'])).token;
+      const groups = (await issue('groups', ['groups:read', 'groups:write']))
+        .token;
+      const writer = (await issue('writer', ['users:write', 'groups:write']))
+        .token;
+      const user = await scim(
+        'post',
+        '/Users',
+        { userName: 'restricted.user', [ENTERPRISE]: { department: 'Sales' } },
+        users,
+      ).expect(201);
+      const uid = user.body.id as string;
+      const group = await scim(
+        'post',
+        '/Groups',
+        {
+          displayName: 'Restricted',
+          members: [{ value: uid }],
+        },
+        groups,
+      ).expect(201);
+      const gid = group.body.id as string;
+      expect(group.body.members[0]).toMatchObject({ value: uid });
+      expect(group.body.members[0]).not.toHaveProperty('display');
+      await forbidden(scim('get', '/Users', undefined, groups));
+      await forbidden(scim('post', '/Users', { userName: 'no' }, groups));
+      await forbidden(scim('post', '/Groups/.search', {}, users));
+      await forbidden(scim('delete', `/Groups/${gid}`, undefined, users));
+      await forbidden(scim('post', '/Users/.search', {}, writer));
+      await forbidden(scim('get', `/Groups/${gid}`, undefined, writer));
+      const member = await scim(
+        'get',
+        `/Users/${uid}?attributes=groups`,
+        undefined,
+        users,
+      ).expect(200);
+      expect(member.body).not.toHaveProperty('groups');
+      const patch = patchOp({ op: 'replace', path: 'title', value: 'Editor' });
+      const changed = await scim(
+        'patch',
+        `/Users/${uid}?attributes=userName`,
+        patch,
+        writer,
+      ).expect(200);
+      expect(Object.keys(changed.body).sort()).toEqual([
+        'id',
+        'meta',
+        'schemas',
+      ]);
+      expect(changed.body.schemas).toEqual([USER_SCHEMA]);
+      const rename = patchOp({
+        op: 'replace',
+        path: 'displayName',
+        value: 'Renamed',
+      });
+      const renamed = await scim(
+        'patch',
+        `/Groups/${gid}?attributes=members`,
+        rename,
+        writer,
+      ).expect(200);
+      expect(Object.keys(renamed.body).sort()).toEqual([
+        'id',
+        'meta',
+        'schemas',
+      ]);
+      const read = await scim('get', `/Users/${uid}`).expect(200);
+      expect(read.body).toMatchObject({
+        title: 'Editor',
+        [ENTERPRISE]: { department: 'Sales' },
+        groups: [{ value: gid, display: 'Renamed' }],
+      });
+    });
+
+    it('checks Bulk per operation and honours failOnErrors', async () => {
+      const { token } = await issue('bulk-users', ['users:write']);
+      const bulk = await scim(
+        'post',
+        '/Bulk',
+        {
+          failOnErrors: 1,
+          operations: [
+            {
+              method: 'POST',
+              bulkId: 'u',
+              path: '/Users',
+              data: { userName: 'bulk.allowed' },
+            },
+            {
+              method: 'POST',
+              path: '/Groups',
+              data: { displayName: 'Denied', members: [{ value: 'bulkId:u' }] },
+            },
+            { method: 'DELETE', path: '/Users/bulkId:u' },
+          ],
+        },
+        token,
+      ).expect(200);
+      expect(bulk.body.Operations).toMatchObject([
+        { status: '201' },
+        { status: '403', response: { status: '403', schemas: [ERROR_SCHEMA] } },
+      ]);
+      const stopped = await scim(
+        'post',
+        '/Bulk',
+        {
+          failOnErrors: 1,
+          Operations: [
+            {
+              method: 'POST',
+              path: '/Groups',
+              data: { displayName: 'Denied', members: [{ value: 'bulkId:u' }] },
+            },
+            {
+              method: 'POST',
+              bulkId: 'u',
+              path: '/Users',
+              data: { userName: 'bulk.skipped' },
+            },
+          ],
+        },
+        token,
+      ).expect(200);
+      expect(stopped.body.Operations).toMatchObject([{ status: '403' }]);
+      const skipped = await scim('post', '/Users/.search', {
+        filter: 'userName eq "bulk.skipped"',
+      }).expect(200);
+      expect(skipped.body.totalResults).toBe(0);
+    });
+
+    it('keeps existing users writable and memberships intact with both switches off', async () => {
+      const user = await scim('post', '/Users', {
+        userName: 'existing.scim',
+      }).expect(201);
+      const path = `/Users/${user.body.id}`;
+      const group = await scim('post', '/Groups', {
+        displayName: 'Preserved',
+        members: [{ value: user.body.id }],
+      }).expect(201);
+      const groupPath = `/Groups/${group.body.id}`;
+      await configure({ scimUserAutocreate: false });
+      try {
+        await forbidden(scim('post', '/Users', { userName: 'refused.scim' }));
+        await scim('get', groupPath).expect(200);
+        await configure({ scimGroupSyncEnabled: false });
+        await forbidden(scim('get', '/Groups'));
+        await forbidden(scim('get', groupPath));
+        await forbidden(scim('post', '/Groups', { displayName: 'Refused' }));
+        await forbidden(scim('put', groupPath, { displayName: 'Refused' }));
+        await forbidden(scim('post', '/Groups/.search', {}));
+        await forbidden(
+          scim('patch', groupPath, patchOp({ op: 'remove', path: 'members' })),
+        );
+        await forbidden(scim('delete', groupPath));
+        const existing = await scim('get', path).expect(200);
+        expect(existing.body).not.toHaveProperty('groups');
+        const search = await scim('post', '/Users/.search', {
+          filter: 'userName eq "existing.scim"',
+        }).expect(200);
+        expect(search.body.Resources[0]).not.toHaveProperty('groups');
+        await scim('put', path, { userName: 'existing.scim' }).expect(200);
+        const patch = patchOp({
+          op: 'replace',
+          path: 'title',
+          value: 'Updated',
+        });
+        expect((await scim('patch', path, patch).expect(200)).body.title).toBe(
+          'Updated',
+        );
+        const bulk = await scim('post', '/Bulk', {
+          Operations: [
+            {
+              method: 'POST',
+              path: '/Users',
+              data: { userName: 'refused.bulk' },
+            },
+            { method: 'DELETE', path: groupPath },
+            { method: 'PATCH', path, data: patch },
+          ],
+        }).expect(200);
+        expect(bulk.body.Operations).toMatchObject([
+          { status: '403', response: { schemas: [ERROR_SCHEMA] } },
+          { status: '403', response: { schemas: [ERROR_SCHEMA] } },
+          { status: '200' },
+        ]);
+        await scim('delete', path).expect(204);
+        await configure({ scimUserAutocreate: true });
+        await scim('post', '/Users', { userName: 'refused.scim' }).expect(201);
+        await forbidden(scim('get', groupPath));
+      } finally {
+        await configure({
+          scimUserAutocreate: true,
+          scimGroupSyncEnabled: true,
+        });
+      }
+      expect(
+        (await scim('get', groupPath).expect(200)).body.members,
+      ).toMatchObject([{ value: user.body.id }]);
+    });
+
+    it('keeps authentication failures at 401 and discovery public', async () => {
+      await configure({ scimEnabled: false });
+      try {
+        const res = await scim('get', '/Users').expect(401);
+        expect(res.body).toMatchObject({
+          schemas: [ERROR_SCHEMA],
+          status: '401',
+        });
+        await http().get(`${BASE}/ServiceProviderConfig`).expect(200);
+      } finally {
+        await configure({ scimEnabled: true });
+      }
+    });
   });
 });

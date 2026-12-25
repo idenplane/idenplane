@@ -183,44 +183,12 @@ export class SessionTerminationService {
     const terminationReason =
       overrideReason ?? profile.terminationReason ?? 'Critical risk detected';
 
-    // Revoke the session via SessionsService
-    try {
-      await this.sessionsService.revokeSession(
-        null,
-        profile.sessionId,
-        'oauth',
-      );
-      this.logger.log(
-        `Session ${profile.sessionId} revoked due to critical risk ` +
-          `(user: ${session.user?.username ?? 'unknown'}, risk: ${profile.riskScore}, level: ${profile.riskLevel})`,
-      );
-    } catch {
-      // If the session doesn't exist in the oauth table, try login session
-      try {
-        await this.sessionsService.revokeSession(
-          null,
-          profile.sessionId,
-          'sso',
-        );
-        this.logger.log(
-          `Login session ${profile.sessionId} revoked due to critical risk`,
-        );
-      } catch (innerError) {
-        // Session may have already been cleaned up - log but don't fail
-        this.logger.debug(
-          `Session ${profile.sessionId} may already be cleaned up: ${innerError instanceof Error ? innerError.message : String(innerError)}`,
-        );
-      }
-    }
-
-    // Clear the terminateSession flag since we've handled it
-    await this.prisma.sessionRiskProfile.update({
-      where: { sessionId: profile.sessionId },
-      data: {
-        terminateSession: false,
-        terminationReason: terminationReason,
-      },
-    });
+    // The profile references an OAuth session. Deleting it cascades to the
+    // profile. On failure leave the flag set for the next worker pass.
+    await this.sessionsService.revokeSession(null, profile.sessionId, 'oauth');
+    this.logger.log(
+      `Session revoked by continuous verification (risk: ${profile.riskScore}, level: ${profile.riskLevel})`,
+    );
 
     // Create a termination audit event
     await this.prisma.continuousRiskEvent.create({

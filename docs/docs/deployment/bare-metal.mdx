@@ -114,6 +114,7 @@ DATABASE_URL=postgresql://idenplane:your_secure_password@localhost:5432/idenplan
 PORT=3000
 NODE_ENV=production
 BASE_URL=https://auth.yourdomain.com
+ROOT_REDIRECT_ENABLED=true
 
 # Security (required in production)
 ADMIN_API_KEY=your-secure-api-key-here   # Generate with: openssl rand -hex 32
@@ -257,6 +258,10 @@ sudo journalctl -u idenplane --since "1 hour ago"
 ---
 
 ## Reverse Proxy Configuration
+
+Forward the original path and query string. Link administrators directly to `/console/` and point load balancers at `/health/ready`. The optional redirect at `/` can be disabled with `ROOT_REDIRECT_ENABLED=false`.
+
+Have the TLS proxy overwrite `X-Forwarded-Proto` with the original scheme. Set `TRUSTED_PROXIES` to the proxy's address or CIDR so Idenplane can recognise HTTPS sign-ins. For the local Nginx upstream below, use `TRUSTED_PROXIES=127.0.0.1` if only the proxy can reach the server from that address.
 
 ### Nginx
 
@@ -470,7 +475,7 @@ Idenplane provides health check endpoints:
 | `http://localhost:3000/health/ready` | Readiness check (includes database) |
 | `http://localhost:3000/metrics` | Prometheus metrics (needs `METRICS_TOKEN`; `/admin/metrics` with admin credentials) |
 
-systemd has no built-in HTTP health check; poll `/health/ready` from your monitoring.
+systemd has no built-in HTTP health check. Monitor `/health/live` to check the process and `/health/ready` to decide when to send traffic. The server root answers 404 to a monitoring tool regardless of readiness.
 
 ### Prometheus Metrics
 

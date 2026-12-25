@@ -5,6 +5,7 @@ import {
   getNhiIdentityById,
   updateNhiIdentity,
   deleteNhiIdentity,
+  activateNhiIdentity,
   suspendNhiIdentity,
   reactivateNhiIdentity,
   decommissionNhiIdentity,
@@ -45,6 +46,20 @@ const statusColors: Record<NhiLifecycleStatus, string> = {
   SUSPENDED: 'bg-warning-soft text-warning-fg',
   DECOMMISSIONED: 'bg-sunken text-muted',
 };
+
+const lifecycleActions = {
+  activate: activateNhiIdentity,
+  suspend: suspendNhiIdentity,
+  reactivate: reactivateNhiIdentity,
+  decommission: decommissionNhiIdentity,
+};
+
+const nextAction = {
+  PROVISIONING: { action: 'activate', pending: 'detail.activating' },
+  ACTIVE: { action: 'suspend', pending: 'detail.suspending' },
+  SUSPENDED: { action: 'reactivate', pending: 'detail.reactivating' },
+  DECOMMISSIONED: null,
+} as const;
 
 const credentialTypeColors: Record<NhiCredentialType, string> = {
   API_KEY: 'bg-accent-soft text-accent',
@@ -162,15 +177,26 @@ export default function NhiDetailPage() {
 
   // Seed the editable form from fetched data when the loaded identity changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededIdentity, setSeededIdentity] = useState(identity);
+  const [seededIdentity, setSeededIdentity] = useState<typeof identity>();
   if (identity && identity !== seededIdentity) {
     setSeededIdentity(identity);
-    setForm({
-      name: identity.name || '',
-      description: identity.description || '',
-      agentPurpose: identity.agentPurpose || '',
-      enabled: identity.enabled,
-    });
+    // A lifecycle-only change should leave unsaved settings in the form.
+    if (
+      !seededIdentity ||
+      identity.id !== seededIdentity.id ||
+      identity.lifecycleStatus === 'DECOMMISSIONED' ||
+      identity.name !== seededIdentity.name ||
+      identity.description !== seededIdentity.description ||
+      identity.agentPurpose !== seededIdentity.agentPurpose ||
+      identity.enabled !== seededIdentity.enabled
+    ) {
+      setForm({
+        name: identity.name || '',
+        description: identity.description || '',
+        agentPurpose: identity.agentPurpose || '',
+        enabled: identity.enabled,
+      });
+    }
   }
 
   const updateMutation = useMutation({
@@ -181,9 +207,12 @@ export default function NhiDetailPage() {
         agentPurpose: form.agentPurpose || null,
         enabled: form.enabled,
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
       queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
+      if (updated.enabled !== identity?.enabled) {
+        queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
+      }
     },
   });
 
@@ -195,24 +224,22 @@ export default function NhiDetailPage() {
     },
   });
 
-  const suspendMutation = useMutation({
-    mutationFn: () => suspendNhiIdentity(name!, id!),
-    onSuccess: () => {
+  const lifecycle = useMutation({
+    mutationKey: ['nhi-lifecycle', name, id],
+    mutationFn: (action: keyof typeof lifecycleActions) => lifecycleActions[action](name!, id!),
+    onSuccess: async (updated) => {
+      const queryKey = ['nhi-identity', name, id];
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, updated);
+    },
+    onError: () => {
+      // Another admin may have changed the status since this page loaded.
       queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
     },
-  });
-
-  const reactivateMutation = useMutation({
-    mutationFn: () => reactivateNhiIdentity(name!, id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
-    },
-  });
-
-  const decommissionMutation = useMutation({
-    mutationFn: () => decommissionNhiIdentity(name!, id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
+      queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
+      queryClient.invalidateQueries({ queryKey: ['nhi-audit-logs', name] });
     },
   });
 
@@ -287,14 +314,14 @@ export default function NhiDetailPage() {
     );
   }
 
-  const isActive = identity.lifecycleStatus === 'ACTIVE';
-  const isSuspended = identity.lifecycleStatus === 'SUSPENDED';
   const isDecommissioned = identity.lifecycleStatus === 'DECOMMISSIONED';
+  const next = nextAction[identity.lifecycleStatus];
+  const identityBusy = lifecycle.isPending || updateMutation.isPending;
 
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-fg">{identity.name}</h1>
@@ -321,48 +348,52 @@ export default function NhiDetailPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isDecommissioned && (
-            <>
-              {isActive && canWrite && (
-                <button
-                  onClick={() => suspendMutation.mutate()}
-                  disabled={suspendMutation.isPending}
-                  className="rounded-md border border-warning-soft px-4 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft disabled:opacity-50"
-                >
-                  {suspendMutation.isPending ? t('detail.suspending') : t('detail.suspend')}
-                </button>
-              )}
-              {isSuspended && canWrite && (
-                <button
-                  onClick={() => reactivateMutation.mutate()}
-                  disabled={reactivateMutation.isPending}
-                  className="rounded-md border border-success-soft px-4 py-2 text-sm font-medium text-success-fg hover:bg-success-soft disabled:opacity-50"
-                >
-                  {reactivateMutation.isPending ? t('detail.reactivating') : t('detail.reactivate')}
-                </button>
-              )}
-              {canWrite && (
-                <button
-                  onClick={() => decommissionMutation.mutate()}
-                  disabled={decommissionMutation.isPending}
-                  className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
-                >
-                  {decommissionMutation.isPending ? t('detail.decommissioning') : t('detail.decommission')}
-                </button>
-              )}
-            </>
-          )}
-          {!isDecommissioned && canWrite && (
+        {next && canWrite && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => lifecycle.mutate(next.action)}
+              disabled={identityBusy}
+              className={`rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50 ${
+                next.action === 'suspend'
+                  ? 'border-warning-soft text-warning-fg hover:bg-warning-soft'
+                  : 'border-success-soft text-success-fg hover:bg-success-soft'
+              }`}
+            >
+              {lifecycle.isPending && lifecycle.variables === next.action
+                ? t(next.pending) : t(`detail.${next.action}`)}
+            </button>
+            <button
+              onClick={() => lifecycle.mutate('decommission')}
+              disabled={identityBusy}
+              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
+            >
+              {lifecycle.isPending && lifecycle.variables === 'decommission'
+                ? t('detail.decommissioning') : t('detail.decommission')}
+            </button>
             <button
               onClick={() => setShowDelete(true)}
-              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
+              disabled={identityBusy}
+              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
             >
               {t('common:actions.delete')}
             </button>
+          </div>
+        )}
+      </div>
+
+      {lifecycle.isSuccess && (
+        <div role="status" className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
+          {t(`detail.${lifecycle.variables}Success`)}
+          {identity.lifecycleStatus === 'ACTIVE' && !identity.enabled && (
+            <p>{t('detail.disabledHint')}</p>
           )}
         </div>
-      </div>
+      )}
+      {lifecycle.isError && (
+        <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+          {t(`detail.${lifecycle.variables}Failed`)}
+        </div>
+      )}
 
       {/* Settings form */}
       <form
@@ -495,7 +526,7 @@ export default function NhiDetailPage() {
         <div className="flex justify-end border-t border-line pt-4">
           <button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending || isDecommissioned}
+            disabled={!canWrite || identityBusy || isDecommissioned}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}

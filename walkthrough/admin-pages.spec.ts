@@ -466,16 +466,16 @@ test('SAML service provider', async ({ page, realm }) => {
 
 test('Risk policies / Edit', async ({ page, realm }) => {
   const { id } = await realm.create('/risk-policies', {
-    name: 'Travel policy', description: 'Original', conditions: {}, action: 'NO_ACTION',
+    name: 'Travel policy', description: 'Original', conditions: { signal: 'impossible_travel' }, action: 'NO_ACTION',
   });
   await editAndClear(page, realm.ui + '/risk-policies', realm.api + '/risk-policies/' + id, {
-    reopen: editRow(page, 'Travel policy'), field: page.locator('#edit-description'), initial: 'Original', changed: 'Updated',
+    reopen: editRow(page, 'Travel policy'), field: page.locator('#policy-description'), initial: 'Original', changed: 'Updated',
   });
 });
 
 test('Risk policies / Status', async ({ page, realm }) => {
   const { id } = await realm.create('/risk-policies', {
-    name: 'Travel policy', enabled: true, conditions: {}, action: 'NO_ACTION',
+    name: 'Travel policy', enabled: true, conditions: { signal: 'impossible_travel' }, action: 'NO_ACTION',
   });
   await page.goto(realm.ui + '/risk-policies');
   const row = page.getByRole('row').filter({ hasText: 'Travel policy' });
@@ -955,7 +955,7 @@ test('Session risk profile', async ({ page, realm }) => {
   await page.goto(realm.ui + '/risk-sessions/' + sessionId);
   await expect(page.getByRole('heading', { name: 'Risk Profile', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: userId })).toHaveAttribute('href', realm.ui + '/users/' + userId);
-  await expect(page.getByText(sessionId.slice(0, 16) + '...', { exact: true })).toBeVisible();
+  await expect(page.getByText(sessionId, { exact: true }).last()).toBeVisible();
 });
 
 test('Continuous risk dashboard', async ({ page, realm }) => {

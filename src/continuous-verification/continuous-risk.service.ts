@@ -2,20 +2,27 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NetworkContextService } from './network-context.service.js';
+import { DevicePostureService } from './device-posture.service.js';
+import { ImpossibleTravelService } from '../risk-assessment/impossible-travel.service.js';
+import { haversineDistance } from '../risk-assessment/risk-signals.js';
+import { BehavioralBiometricsService } from './behavioral-biometrics.service.js';
+import {
+  evaluateCondition,
+  eventAction,
+  strongestAction,
+  triggeredSignals,
+} from './risk-policy-condition.js';
 import {
   ContinuousRiskSignal,
   ContinuousRiskThresholds,
   ContinuousRiskAction,
   DevicePostureData,
   NetworkContextData,
-  BehavioralBiometricData,
-  BaselineProfile,
   evaluateDevicePosture,
   evaluateNetworkContext,
   evaluateBehavioralBiometrics,
   aggregateContinuousSignals,
   determineContinuousAction,
-  typingErrorRate,
 } from './continuous-risk-signals.js';
 
 // ─── Public API types ─────────────────────────────────────────────────────────
@@ -40,6 +47,7 @@ export interface ContinuousRiskAssessmentResult {
   devicePostureSignal: ContinuousRiskSignal;
   networkContextSignal: ContinuousRiskSignal;
   behavioralSignal: ContinuousRiskSignal;
+  nextEvaluationAt: Date;
 }
 
 export interface PolicyEvaluationResult {
@@ -60,6 +68,9 @@ export class ContinuousRiskAssessmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly networkContext: NetworkContextService,
+    private readonly biometrics: BehavioralBiometricsService,
+    private readonly travel: ImpossibleTravelService,
+    private readonly devices: DevicePostureService,
   ) {}
 
   /**
@@ -68,7 +79,8 @@ export class ContinuousRiskAssessmentService {
    */
   async assessContinuousRisk(
     context: ContinuousSessionContext,
-    evaluationType: 'PERIODIC' | 'EVENT_DRIVEN' | 'SCHEDULED' = 'PERIODIC',
+    evaluationType:
+      'PERIODIC' | 'EVENT_DRIVEN' | 'SCHEDULED' | 'MANUAL' = 'PERIODIC',
     triggerReason?: string,
   ): Promise<ContinuousRiskAssessmentResult> {
     // Fetch session risk profile
@@ -76,7 +88,10 @@ export class ContinuousRiskAssessmentService {
       context.sessionId,
       context.realmId,
       context.userId,
+      context.clientId,
     );
+    // Older sessions may have a client only on the enrolled profile.
+    const clientId = profile.clientId ?? context.clientId ?? null;
 
     // Fetch realm thresholds
     const realm = await this.prisma.realm.findUnique({
@@ -93,82 +108,79 @@ export class ContinuousRiskAssessmentService {
       blockThreshold: realm?.riskThresholdBlock ?? 80,
     };
 
-    // ── Gather signal data ──────────────────────────────────────────────────
-
-    // Device posture data from latest record. A session whose device never
-    // reported one (any browser session without the SDK) has no posture:
-    // unknown, not non-compliant.
-    const postureRecord = await this.getLatestDevicePosture(context.sessionId);
-    const postureData = postureRecord
-      ? this.buildDevicePostureData(postureRecord)
-      : null;
-
-    // Network context data
-    const networkData = await this.buildNetworkContextData(context);
-
-    // Behavioral biometrics baseline and current data
-    const biometricProfile = await this.getBehavioralBaseline(
-      context.userId,
-      context.realmId,
-    );
-    const currentBiometricData = await this.getCurrentBehavioralData(
-      context.sessionId,
-    );
-
-    // Policy policies for this realm/client
-    const policies = await this.getActivePolicies(
-      context.realmId,
-      context.clientId,
-    );
-
-    // ── Evaluate each continuous signal ──────────────────────────────────────
-
-    const deviceSignal = evaluateDevicePosture(postureData, false, {
-      minDaysSinceScan: 7,
-      requireEncryption: true,
-      requireLockScreen: true,
-    });
-
-    const networkSignal = evaluateNetworkContext(networkData, {
-      allowVPNAcrossCountries: true,
-      blockTorNodes: false,
-      blockDatacenterIPs: false,
-      allowedCountries: null,
-      blockedASNs: null,
-    });
-
-    const behavioralSignal = evaluateBehavioralBiometrics(
-      currentBiometricData,
-      biometricProfile,
-      0.7,
-    );
-
-    const signals: ContinuousRiskSignal[] = [
+    const {
+      signals,
       deviceSignal,
       networkSignal,
       behavioralSignal,
-    ];
-
-    const riskScore = aggregateContinuousSignals(signals);
-    const _riskLevel = this.scoreToRiskLevel(riskScore);
-
-    // ── Evaluate policies ─────────────────────────────────────────────────────
-
+      postureData,
+      networkData,
+      currentBiometricData,
+      travelSignal,
+    } = await this.collectSignals(context, true);
+    // Keep severe findings from the manual path from being diluted by
+    // additional normal signals in the shared weighted assessment.
+    const riskScore = Math.max(
+      aggregateContinuousSignals(signals),
+      deviceSignal.triggered ? 0 : deviceSignal.score,
+      postureData?.complianceStatus === 'NON_COMPLIANT' ||
+        postureData?.jailbreakRoot
+        ? 25
+        : 0,
+      networkData.vpnDetected ||
+        networkData.proxyDetected ||
+        networkData.torExitNode ||
+        networkData.asnReputation === 'BLOCKED' ||
+        networkData.asnReputation === 'SUSPICIOUS'
+        ? 30
+        : 0,
+      behavioralSignal.score >= 30 ? 20 : 0,
+      travelSignal?.score ?? 0,
+    );
+    const policies = await this.getActivePolicies(context.realmId, clientId);
     const policyResults = this.evaluatePolicies(
-      context,
       signals,
-      riskScore,
       policies,
-      profile.lastEvaluatedAt ?? null,
+      profile.lastEvaluatedAt,
+      context.timestamp,
     );
 
     const policyScoreContribution = policyResults
       .filter((r) => r.fired)
       .reduce((acc, r) => acc + r.riskScoreContribution, 0);
 
-    const finalScore = Math.min(100, riskScore + policyScoreContribution);
+    const assessedScore = Math.min(100, riskScore + policyScoreContribution);
+    const thresholdAction = determineContinuousAction(
+      assessedScore,
+      thresholds,
+    );
+    const decision = strongestAction(thresholdAction, policyResults);
+    const pendingStepUp =
+      profile.stepUpRequired &&
+      profile.stepUpExpiresAt &&
+      profile.stepUpExpiresAt > context.timestamp;
+    // StepUpService derives the required ACR from the stored risk score. A
+    // cooldown evaluation cannot lower WebAuthn to MFA during an active step-up.
+    const finalScore =
+      pendingStepUp && decision !== 'TERMINATE'
+        ? Math.max(assessedScore, profile.riskScore)
+        : assessedScore;
     const finalRiskLevel = this.scoreToRiskLevel(finalScore);
-    const action = determineContinuousAction(finalScore, thresholds);
+    // A repeat evaluation during cooldown must not cancel pending enforcement.
+    const action =
+      profile.terminateSession || decision === 'TERMINATE'
+        ? 'TERMINATE'
+        : pendingStepUp
+          ? 'STEP_UP'
+          : decision;
+    const nextEvaluationAt =
+      action === 'STEP_UP' && decision !== 'STEP_UP' && profile.stepUpExpiresAt
+        ? profile.stepUpExpiresAt
+        : this.calculateNextEvaluation(
+            action,
+            finalRiskLevel,
+            context.timestamp,
+          );
 
     // ── Calculate trust score (decays over time) ─────────────────────────────
 
@@ -192,18 +204,27 @@ export class ContinuousRiskAssessmentService {
       behavioralSignals:
         currentBiometricData as unknown as Prisma.InputJsonValue,
       stepUpRequired: action === 'STEP_UP',
-      stepUpReason: action === 'STEP_UP' ? 'Risk threshold exceeded' : null,
+      stepUpReason:
+        action === 'STEP_UP'
+          ? pendingStepUp
+            ? profile.stepUpReason
+            : thresholdAction === 'STEP_UP'
+              ? 'Risk threshold exceeded'
+              : 'Risk policy matched'
+          : null,
       // A new episode is announced again; a continuing one is not.
       ...(action === 'STEP_UP' ? {} : { stepUpNotifiedAt: null }),
-      stepUpExpiresAt:
-        action === 'STEP_UP'
-          ? new Date(Date.now() + 15 * 60 * 1000) // 15 min
-          : null,
+      stepUpExpiresAt: action === 'STEP_UP' ? nextEvaluationAt : null,
       terminateSession: action === 'TERMINATE',
       terminationReason:
-        action === 'TERMINATE' ? 'Critical risk threshold exceeded' : null,
+        action === 'TERMINATE'
+          ? (profile.terminationReason ??
+            (thresholdAction === 'TERMINATE'
+              ? 'Critical risk threshold exceeded'
+              : 'Risk policy matched'))
+          : null,
       lastEvaluatedAt: context.timestamp,
-      nextEvaluationAt: this.calculateNextEvaluation(action, finalRiskLevel),
+      nextEvaluationAt,
     });
 
     // Persist risk event
@@ -212,7 +233,7 @@ export class ContinuousRiskAssessmentService {
         sessionId: context.sessionId,
         realmId: context.realmId,
         userId: context.userId,
-        clientId: context.clientId ?? null,
+        clientId,
         evaluationType,
         triggerReason: triggerReason ?? null,
         riskScoreBefore: profile.riskScore,
@@ -223,7 +244,7 @@ export class ContinuousRiskAssessmentService {
         trustScoreAfter: trustScore,
         signals: signals as unknown as Prisma.InputJsonValue,
         policyEvaluations: policyResults as unknown as Prisma.InputJsonValue,
-        action: this.actionToDbAction(action),
+        action: eventAction(action),
         actionReason: action !== 'MONITOR' ? `Risk action: ${action}` : null,
         evaluatedAt: context.timestamp,
       },
@@ -241,7 +262,8 @@ export class ContinuousRiskAssessmentService {
       action,
       devicePostureSignal: deviceSignal,
       networkContextSignal: networkSignal,
-      behavioralSignal: behavioralSignal,
+      behavioralSignal,
+      nextEvaluationAt,
     };
   }
 
@@ -311,6 +333,7 @@ export class ContinuousRiskAssessmentService {
     sessionId: string,
     realmId: string,
     userId: string,
+    clientId?: string | null,
   ) {
     const existing = await this.prisma.sessionRiskProfile.findUnique({
       where: { sessionId },
@@ -322,6 +345,7 @@ export class ContinuousRiskAssessmentService {
         sessionId,
         realmId,
         userId,
+        clientId: clientId ?? null,
         riskScore: 0,
         riskLevel: 'LOW',
         trustScore: 100,
@@ -412,10 +436,11 @@ export class ContinuousRiskAssessmentService {
    */
   private async buildNetworkContextData(
     context: ContinuousSessionContext,
+    live: boolean,
   ): Promise<NetworkContextData> {
     const record =
       (await this.networkContext.getLastNetworkContext(context.sessionId)) ??
-      (context.ipAddress
+      (live && context.ipAddress
         ? await this.networkContext.captureNetworkContext(
             context.sessionId,
             context.realmId,
@@ -441,97 +466,143 @@ export class ContinuousRiskAssessmentService {
     };
   }
 
-  private async getBehavioralBaseline(
-    userId: string,
-    _realmId: string,
-  ): Promise<BaselineProfile> {
-    const profile = await this.prisma.behavioralBiometricProfile.findUnique({
-      where: { userId },
-    });
+  /** A test reads the latest telemetry without enrollment, capture or geo-IP requests. */
+  async previewSignals(context: ContinuousSessionContext) {
+    const { signals } = await this.collectSignals(context, false);
+    return signals;
+  }
 
-    if (!profile) {
-      return {
-        avgTypingSpeed: 0,
-        avgMouseSpeed: 0,
-        avgMouseVariance: 0,
-        avgClickFrequency: 0,
-        avgErrorRate: null,
-        avgSessionDuration: 0,
-        avgIdleTime: 0,
-        sampleCount: 0,
-      };
+  private async collectSignals(
+    context: ContinuousSessionContext,
+    live: boolean,
+  ) {
+    const { sessionId, userId } = context;
+    const [posture, networkData, baseline, samples] = await Promise.all([
+      this.getLatestDevicePosture(sessionId),
+      this.buildNetworkContextData(context, live),
+      this.biometrics.getBaselineProfile(userId),
+      this.prisma.behavioralSample.findMany({
+        where: { sessionId },
+        orderBy: { collectedAt: 'desc' },
+        take: 10,
+      }),
+    ]);
+    const postureData = posture ? this.buildDevicePostureData(posture) : null;
+    const currentBiometricData = this.biometrics.computeCurrentProfile(samples);
+    // A full window may cover just the last few seconds of a long session.
+    // Do not treat its span as the length of the session.
+    if (samples.length === 10 && baseline.avgSessionDuration > 0) {
+      const first = await this.prisma.behavioralSample.findFirst({
+        where: { sessionId },
+        orderBy: { collectedAt: 'asc' },
+        select: { collectedAt: true },
+      });
+      if (first) {
+        currentBiometricData.sessionDuration =
+          (samples[0].collectedAt.getTime() - first.collectedAt.getTime()) /
+          60_000;
+      }
     }
-
-    // Convert from DB model (chars/second) to expected format (chars/minute)
+    const deviceSignal = evaluateDevicePosture(postureData);
+    // As in the former session evaluator, an untrusted fingerprint adds
+    // points but does not by itself mean a posture check failed.
+    const fingerprint = context.deviceFingerprint ?? posture?.deviceFingerprint;
+    if (
+      posture &&
+      fingerprint &&
+      !deviceSignal.triggered &&
+      !(await this.devices.isDeviceTrusted(
+        context.realmId,
+        userId,
+        fingerprint,
+      ))
+    ) {
+      deviceSignal.score = 5;
+      deviceSignal.reason = 'Device fingerprint is not trusted';
+    }
+    const networkSignal = evaluateNetworkContext(networkData);
+    // Session monitoring also treats a VPN alone as a network anomaly.
+    if (networkData.vpnDetected && !networkSignal.triggered) {
+      networkSignal.triggered = true;
+      networkSignal.score = 30;
+      networkSignal.weight = 1.25;
+      networkSignal.reason = 'VPN detected';
+    }
+    const behavioralSignal = evaluateBehavioralBiometrics(
+      currentBiometricData,
+      baseline,
+    );
+    const signals = [deviceSignal, networkSignal, behavioralSignal];
+    const travelSignal = await this.impossibleTravel(
+      context,
+      networkData,
+      live,
+    );
+    if (travelSignal) signals.push(travelSignal);
     return {
-      avgTypingSpeed: profile.avgTypingSpeed * 60,
-      avgMouseSpeed: profile.avgPointerSpeed,
-      avgMouseVariance: profile.typingVariance,
-      avgClickFrequency: profile.interactionFrequency,
-      avgErrorRate: profile.avgErrorRate ?? null,
-      avgSessionDuration: profile.avgSessionDuration / 60, // seconds to minutes
-      avgIdleTime: 0,
-      sampleCount: profile.sampleCount,
+      signals,
+      deviceSignal,
+      networkSignal,
+      behavioralSignal,
+      postureData,
+      networkData,
+      currentBiometricData,
+      travelSignal,
     };
   }
 
-  private async getCurrentBehavioralData(
-    sessionId: string,
-  ): Promise<BehavioralBiometricData> {
-    const samples = await this.prisma.behavioralSample.findMany({
-      where: { sessionId },
-      orderBy: { collectedAt: 'desc' },
-      take: 10,
+  private async impossibleTravel(
+    context: ContinuousSessionContext,
+    network: NetworkContextData,
+    live: boolean,
+  ): Promise<ContinuousRiskSignal | null> {
+    const ip = network.ipAddress ?? context.ipAddress;
+    if (!ip) return null;
+    const { realmId, userId } = context;
+    const last = await this.prisma.loginRiskAssessment.findFirst({
+      where: { realmId, userId, action: { not: 'BLOCK' } },
+      orderBy: { createdAt: 'desc' },
+      select: { ipAddress: true, createdAt: true },
     });
-
-    if (samples.length === 0) {
-      return {
-        typingSpeed: null,
-        mouseMovementAvgSpeed: null,
-        mouseMovementVariance: null,
-        scrollSpeedAvg: null,
-        clickFrequency: null,
-        errorRateTyping: null,
-        sessionDuration: null,
-        idleTimeAvg: null,
-      };
-    }
-
-    // Aggregate samples into current behavioral data
-    const typingSamples = samples.filter((s) => s.interactionType === 'typing');
-    const pointerSamples = samples.filter(
-      (s) => s.interactionType === 'pointer',
+    if (!last?.ipAddress || last.ipAddress === ip) return null;
+    const current =
+      network.latitude != null && network.longitude != null
+        ? { lat: network.latitude, lon: network.longitude }
+        : live
+          ? await this.travel.lookupCoords(ip)
+          : null;
+    if (!current) return null;
+    const previous = await this.prisma.networkContextRecord.findFirst({
+      where: {
+        userId,
+        realmId,
+        ipAddress: last.ipAddress,
+        geoLatitude: { not: null },
+        geoLongitude: { not: null },
+      },
+      orderBy: { capturedAt: 'desc' },
+      select: { geoLatitude: true, geoLongitude: true },
+    });
+    const origin =
+      previous?.geoLatitude != null && previous.geoLongitude != null
+        ? { lat: previous.geoLatitude, lon: previous.geoLongitude }
+        : live
+          ? await this.travel.lookupCoords(last.ipAddress)
+          : null;
+    if (!origin) return null;
+    const distance = haversineDistance(
+      [origin.lat, origin.lon],
+      [current.lat, current.lon],
     );
-
-    // chars per minute, the unit of the baseline (as in
-    // BehavioralBiometricsService): characters typed over the time taken,
-    // counting only samples that recorded a duration.
-    const timedTyping = typingSamples.filter(
-      (s) => s.burstLength != null && s.duration != null && s.duration > 0,
-    );
-    const typedChars = timedTyping.reduce(
-      (acc, s) => acc + (s.burstLength ?? 0),
-      0,
-    );
-    const typingMs = timedTyping.reduce((acc, s) => acc + (s.duration ?? 0), 0);
-    const avgTypingSpeed =
-      typingMs > 0 ? (typedChars / typingMs) * 60_000 : null;
-
-    const avgPointerSpeed =
-      pointerSamples.length > 0
-        ? pointerSamples.reduce((acc, s) => acc + (s.velocity ?? 0), 0) /
-          pointerSamples.length
-        : null;
-
+    // Keep the manual evaluator's one-minute minimum for geo-IP noise.
+    const elapsed = context.timestamp.getTime() - last.createdAt.getTime();
+    if (distance / Math.max(elapsed / 3_600_000, 1 / 60) <= 500) return null;
     return {
-      typingSpeed: avgTypingSpeed,
-      mouseMovementAvgSpeed: avgPointerSpeed,
-      mouseMovementVariance: null,
-      scrollSpeedAvg: null,
-      clickFrequency: null,
-      errorRateTyping: typingErrorRate(typingSamples),
-      sessionDuration: null,
-      idleTimeAvg: null,
+      name: 'impossible_travel',
+      score: 40,
+      weight: 2,
+      reason: `Impossible travel detected: ${Math.round(distance)} km at abnormal speed`,
+      triggered: true,
     };
   }
 
@@ -547,9 +618,7 @@ export class ContinuousRiskAssessmentService {
   }
 
   private evaluatePolicies(
-    context: ContinuousSessionContext,
     signals: ContinuousRiskSignal[],
-    currentScore: number,
     policies: {
       id: string;
       name: string;
@@ -559,15 +628,16 @@ export class ContinuousRiskAssessmentService {
       cooldownSeconds: number;
     }[],
     lastEvaluatedAt: Date | null,
+    now: Date,
   ): PolicyEvaluationResult[] {
     const results: PolicyEvaluationResult[] = [];
-    const signalMap = new Map(signals.map((s) => [s.name, s]));
+    const triggered = triggeredSignals(signals);
 
     for (const policy of policies) {
       // Check cooldown
       if (lastEvaluatedAt) {
         const cooldownMs = policy.cooldownSeconds * 1000;
-        const elapsed = Date.now() - lastEvaluatedAt.getTime();
+        const elapsed = now.getTime() - lastEvaluatedAt.getTime();
         if (elapsed < cooldownMs) {
           results.push({
             policyId: policy.id,
@@ -580,59 +650,22 @@ export class ContinuousRiskAssessmentService {
         }
       }
 
-      // Simple condition evaluation (supports "all" and "any" operators)
-      const fired = this.evaluateCondition(
-        policy.conditions,
-        signalMap,
-        currentScore,
-        context,
-      );
+      const fired =
+        evaluateCondition(policy.conditions, triggered)?.matched === true;
 
       results.push({
         policyId: policy.id,
         policyName: policy.name,
         fired,
         action: policy.action,
-        riskScoreContribution: fired ? policy.riskScoreContribution : 0,
+        riskScoreContribution: fired
+          ? Math.max(0, policy.riskScoreContribution)
+          : 0,
         reason: fired ? `Policy ${policy.name} triggered` : undefined,
       });
     }
 
     return results;
-  }
-
-  private evaluateCondition(
-    conditions: unknown,
-    _signalMap: Map<string, ContinuousRiskSignal>,
-    _currentScore: number,
-    _context: ContinuousSessionContext,
-  ): boolean {
-    if (!conditions || typeof conditions !== 'object') return false;
-
-    const cond = conditions as Record<string, unknown>;
-
-    // Handle "all" condition (all must be true)
-    if (cond.all && Array.isArray(cond.all)) {
-      return (cond.all as unknown[]).every((sub) =>
-        this.evaluateCondition(sub, _signalMap, _currentScore, _context),
-      );
-    }
-
-    // Handle "any" condition (at least one must be true)
-    if (cond.any && Array.isArray(cond.any)) {
-      return (cond.any as unknown[]).some((sub) =>
-        this.evaluateCondition(sub, _signalMap, _currentScore, _context),
-      );
-    }
-
-    // Signal check: true when that signal was evaluated and triggered
-    if (cond.signal && typeof cond.signal === 'string') {
-      // An unknown signal (nothing reported to judge) never fires a policy.
-      const signal = _signalMap.get(cond.signal);
-      return signal?.triggered === true && signal.unknown !== true;
-    }
-
-    return false;
   }
 
   private scoreToRiskLevel(
@@ -671,6 +704,7 @@ export class ContinuousRiskAssessmentService {
   private calculateNextEvaluation(
     action: ContinuousRiskAction,
     riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL',
+    evaluatedAt: Date,
   ): Date {
     // Determine next evaluation interval based on action and risk level
     let intervalMinutes = 60; // default 1 hour
@@ -687,19 +721,6 @@ export class ContinuousRiskAssessmentService {
       intervalMinutes = 45;
     }
 
-    return new Date(Date.now() + intervalMinutes * 60 * 1000);
-  }
-
-  private actionToDbAction(action: ContinuousRiskAction): string {
-    switch (action) {
-      case 'MONITOR':
-        return 'NO_ACTION';
-      case 'ALERT':
-        return 'NOTIFY';
-      case 'STEP_UP':
-        return 'STEP_UP_REQUIRED';
-      case 'TERMINATE':
-        return 'TERMINATE_SESSION';
-    }
+    return new Date(evaluatedAt.getTime() + intervalMinutes * 60 * 1000);
   }
 }

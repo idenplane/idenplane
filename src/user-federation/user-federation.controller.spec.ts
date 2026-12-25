@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { SECRET_PLACEHOLDER } from '../realms/secret-placeholder.js';
 import { UserFederationController } from './user-federation.controller.js';
 
 describe('UserFederationController', () => {
@@ -54,6 +55,22 @@ describe('UserFederationController', () => {
   });
 
   describe('findOne', () => {
+    it('returns the last attempt and the earlier successful sync without the bind password', async () => {
+      const history = {
+        lastSyncAt: new Date('2026-12-20T12:00:00Z'),
+        lastSyncOk: false,
+        lastSuccessfulSyncAt: new Date('2026-12-19T12:00:00Z'),
+      };
+      const row = { ...history, bindCredential: 'private' };
+      service.findById.mockResolvedValue(row);
+      service.findAll.mockResolvedValue([row]);
+
+      const provider = await controller.findOne('test-realm', 'fed-1');
+      expect(provider).toMatchObject(history);
+      expect(provider.bindCredential).toBe(SECRET_PLACEHOLDER);
+      expect(await controller.findAll('test-realm')).toEqual([provider]);
+    });
+
     it('should call service.findById with realmName and id', () => {
       service.findById.mockResolvedValue({});
       controller.findOne('test-realm', 'fed-1');

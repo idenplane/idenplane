@@ -26,15 +26,33 @@ describe('SCIM provisioning token creation', () => {
     expect(dto.name).toBe('Directory sync');
   });
 
-  it('persists the console fields and converts the expiry to a date', async () => {
+  function setup() {
     const token = {
       findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: 'token-1' }),
+      create: jest.fn(({ data }: { data: object }) =>
+        Promise.resolve({ id: 'token-1', ...data }),
+      ),
     };
+    const events = { recordAdminEvent: jest.fn() };
     const service = new ScimTokensService(
       { scimProvisioningToken: token } as never,
-      { recordAdminEvent: jest.fn() } as never,
+      events as never,
     );
+    return { service, token, events };
+  }
+
+  it('stores the four explicit permissions for a new API token with scopes omitted', async () => {
+    const { service, token } = setup();
+    await service.createToken('realm-1', await validate({ name: 'Sync' }));
+    expect(token.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        scopes: ['users:read', 'users:write', 'groups:read', 'groups:write'],
+      }),
+    });
+  });
+
+  it('persists the console fields and converts the expiry to a date', async () => {
+    const { service, token, events } = setup();
     const body = {
       name: 'Directory import',
       description: 'Read the directory',
@@ -52,12 +70,21 @@ describe('SCIM provisioning token creation', () => {
         expiresAt: new Date('2030-06-15T00:00:00.000Z'),
       }),
     });
+    expect(events.recordAdminEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        representation: { name: body.name, scopes: body.scopes },
+      }),
+    );
   });
 
   it.each([
     {},
     { name: '' },
     { name: 'Sync', scopes: [42] },
+    { name: 'Sync', scopes: null },
+    { name: 'Sync', scopes: [] },
+    { name: 'Sync', scopes: ['users:read', 'groups:*'] },
+    { name: 'Sync', scopes: ['urn:scim:schemas:core:1.0:Users'] },
     { name: 'Sync', expiresAt: 'invalid' },
     { name: 'Sync', enabled: false },
   ])('rejects invalid settings %j', async (body) => {

@@ -1,5 +1,6 @@
 import {
   Controller,
+  HttpCode,
   Get,
   Post,
   Param,
@@ -225,10 +226,11 @@ export class SessionRiskController {
   // ── Trigger re-evaluation ──────────────────────────────────────────────────
 
   @Post(':sessionId/evaluate')
+  @HttpCode(200)
   @ApiOperation({
     summary: 'Trigger immediate risk re-evaluation for a session',
     description:
-      'Evaluates an OAuth session of the realm now. A session without a ' +
+      'Runs the scheduled checks now, including client scope, cooldown and enforcement. Can require step-up or queue revocation. Use risk-policies/test for a read-only preview. A session without a ' +
       'risk profile (signed in before continuous verification was on) gets ' +
       'one, and the scheduler re-evaluates it from then on while the realm ' +
       'has adaptive authentication on.',
@@ -259,6 +261,7 @@ export class SessionRiskController {
     const result = await this.sessionRiskEvaluator.evaluateSessionNow(
       sessionId,
       'Manual re-evaluation triggered via admin API',
+      'MANUAL',
     );
 
     return result;

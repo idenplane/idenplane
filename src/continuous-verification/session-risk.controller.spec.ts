@@ -125,11 +125,17 @@ describe('SessionRiskController', () => {
     });
 
     it('counts step-up and terminated sessions from the profiles', async () => {
-      prisma.sessionRiskProfile.count.mockImplementation(({ where }) => {
-        if (where.stepUpRequired) return Promise.resolve(4);
-        if (where.terminateSession) return Promise.resolve(1);
-        return Promise.resolve(12);
-      });
+      prisma.sessionRiskProfile.count.mockImplementation(
+        ({
+          where,
+        }: {
+          where: { stepUpRequired?: boolean; terminateSession?: boolean };
+        }) => {
+          if (where.stepUpRequired) return Promise.resolve(4);
+          if (where.terminateSession) return Promise.resolve(1);
+          return Promise.resolve(12);
+        },
+      );
 
       const result = await controller.getDashboard('acme');
 
@@ -240,6 +246,7 @@ describe('SessionRiskController', () => {
       expect(evaluator.evaluateSessionNow).toHaveBeenCalledWith(
         's-1',
         'Manual re-evaluation triggered via admin API',
+        'MANUAL',
       );
     });
 
