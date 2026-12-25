@@ -1,15 +1,16 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { ThemeVersion } from '../../types/theme';
 import { getThemeVersions } from '../../api/themes';
 import { useFormat, useT } from '../../i18n';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { Button, EmptyState, QueryState } from '../../components/ui';
 
 interface ThemeVersionHistoryProps {
   themeId: string;
   realmName: string;
   onRollback?: (version: ThemeVersion) => void;
   currentVersion?: number;
-  loading?: boolean;
+  restoring?: number;
+  busy?: boolean;
 }
 
 export default function ThemeVersionHistory({
@@ -17,54 +18,18 @@ export default function ThemeVersionHistory({
   realmName,
   onRollback,
   currentVersion,
-  loading: externalLoading,
+  restoring,
+  busy,
 }: ThemeVersionHistoryProps) {
   const { t } = useT('theme-builder');
   const format = useFormat();
-  const [versions, setVersions] = useState<ThemeVersion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [rollingBackId, setRollingBackId] = useState<string | null>(null);
-
-  const fetchVersions = useCallback(async () => {
-    if (!themeId) return;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const data = await getThemeVersions(realmName, themeId);
-      setVersions(data || []);
-    } catch (err) {
-      const message = getErrorMessage(err, t('history.loadFailed'));
-      setError(message);
-      console.error('Error fetching theme versions:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [themeId, realmName, t]);
-
-  // Fetch the version history on mount and whenever the target theme changes.
-  // This is a genuine "synchronize with an external system" effect; the
-  // synchronous setLoading/setError inside fetchVersions are the start of an
-  // async data load, not derived state, so the rule's warning does not apply.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchVersions();
-  }, [fetchVersions]);
-
-  const handleRollback = async (version: ThemeVersion) => {
-    if (!onRollback) return;
-
-    setRollingBackId(version.id);
-    try {
-      await onRollback(version);
-      // Refresh the version list after rollback
-      await fetchVersions();
-    } finally {
-      setRollingBackId(null);
-    }
-  };
+  const query = useQuery({
+    queryKey: ['theme-versions', realmName, themeId],
+    queryFn: () => getThemeVersions(realmName, themeId),
+    enabled: !!themeId,
+    meta: { feedback: 'local' },
+  });
+  const versions = query.data ?? [];
 
   const formatTimestamp = (timestamp: string): string => {
     const date = new Date(timestamp);
@@ -100,96 +65,39 @@ export default function ThemeVersionHistory({
     });
   };
 
-  const isLoading = externalLoading || loading;
-
-  if (isLoading && versions.length === 0) {
-    return (
-      <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
-        {/* Header */}
-        <div className="border-b border-line px-4 py-3">
-          <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
-          <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
-        </div>
-
-        {/* Loading state */}
-        <div className="flex flex-1 items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-indigo-600" />
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
-        {/* Header */}
-        <div className="border-b border-line px-4 py-3">
-          <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
-          <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
-        </div>
-
-        {/* Error state */}
-        <div className="flex flex-1 flex-col items-center justify-center p-4">
-          <div className="rounded-lg bg-danger-soft p-4 text-center">
-            <svg
-              className="mx-auto h-10 w-10 text-red-400"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-            <p className="mt-2 text-sm text-danger">{error}</p>
-            <button
-              onClick={fetchVersions}
-              className="mt-3 rounded-md bg-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-red-200"
-            >
-              {t('history.tryAgain')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
+    <div
+      className="flex h-full flex-col bg-surface"
+      data-testid="theme-version-history"
+    >
       {/* Header */}
       <div className="border-b border-line px-4 py-3">
-        <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
+        <h2 className="text-base font-semibold text-fg">
+          {t('history.title')}
+        </h2>
         <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
       </div>
 
       {/* Version list */}
       <div className="flex-1 overflow-y-auto">
-        {versions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <svg
-              className="h-12 w-12 text-gray-300"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+        <QueryState
+          query={query}
+          loading={t('history.loading')}
+          failed={t('history.loadFailed')}
+          empty={
+            versions.length === 0 && (
+              <EmptyState
+                title={t('history.empty')}
+                hint={t('history.emptyHint')}
               />
-            </svg>
-            <p className="mt-2 text-sm text-subtle">{t('history.empty')}</p>
-            <p className="mt-1 text-xs text-subtle">{t('history.emptyHint')}</p>
-          </div>
-        ) : (
+            )
+          }
+        >
           <div className="divide-y divide-line">
             {versions.map((version, index) => {
-              const isCurrent = currentVersion !== undefined && version.version === currentVersion;
-              const isRollingBack = rollingBackId === version.id;
+              const isCurrent =
+                currentVersion !== undefined &&
+                version.version === currentVersion;
 
               return (
                 <div
@@ -211,7 +119,9 @@ export default function ThemeVersionHistory({
                           }`}
                         >
                           <span className="text-sm font-semibold">
-                            {t('history.versionBadge', { version: version.version })}
+                            {t('history.versionBadge', {
+                              version: version.version,
+                            })}
                           </span>
                         </div>
                         {index < versions.length - 1 && (
@@ -317,7 +227,9 @@ export default function ThemeVersionHistory({
                                 d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
                               />
                             </svg>
-                            {t('history.components', { count: version.components?.length || 0 })}
+                            {t('history.components', {
+                              count: version.components?.length || 0,
+                            })}
                           </span>
                           <span
                             className="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-xs text-muted"
@@ -350,32 +262,24 @@ export default function ThemeVersionHistory({
 
                     {/* Actions */}
                     {!isCurrent && onRollback && (
-                      <button
-                        onClick={() => handleRollback(version)}
-                        disabled={isRollingBack || rollingBackId !== null}
-                        className={`mt-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                          isRollingBack
-                            ? 'bg-sunken text-subtle'
-                            : 'bg-accent text-white hover:bg-accent-hover'
-                        } disabled:cursor-not-allowed`}
+                      <Button
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => onRollback(version)}
+                        disabled={busy}
+                        loading={restoring === version.version}
+                        loadingLabel={t('history.restoring')}
                         data-testid={`rollback-button-${version.id}`}
                       >
-                        {isRollingBack ? (
-                          <span className="flex items-center gap-1.5">
-                            <div className="h-3.5 w-3.5 animate-spin rounded-full border border-white border-t-transparent" />
-                            {t('history.restoring')}
-                          </span>
-                        ) : (
-                          t('history.restore')
-                        )}
-                      </button>
+                        {t('history.restore')}
+                      </Button>
                     )}
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
+        </QueryState>
       </div>
 
       {/* Footer with refresh */}
@@ -385,13 +289,14 @@ export default function ThemeVersionHistory({
             {t('history.saved', { count: versions.length })}
           </p>
           <button
-            onClick={fetchVersions}
-            disabled={loading}
+            onClick={() => void query.refetch()}
+            disabled={query.isFetching}
+            aria-busy={query.isFetching}
             className="flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-muted hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
             data-testid="refresh-versions"
           >
             <svg
-              className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+              className={`h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`}
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"

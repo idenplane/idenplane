@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   ConflictException,
@@ -8,13 +10,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
+import { isDeepStrictEqual } from 'node:util';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MAX_PLUGIN_CONFIG_BYTES } from './plugins.dto.js';
 import { PluginLoaderService } from './plugin-loader.service.js';
 import { PluginRegistry } from './plugin-registry.js';
 import { CacheBusService } from '../cache/cache-bus.service.js';
 
-/** Bus topic: a plugin was enabled, disabled or uninstalled somewhere. */
-const TOPIC = 'plugin-state';
 import type {
   AuthProviderField,
   AuthProviderPlugin,
@@ -30,6 +32,9 @@ import {
   isEventListenerPlugin,
   isTokenEnrichmentPlugin,
 } from './plugin.interface.js';
+
+/** Bus topic: the installed state or configuration of a plugin changed. */
+const TOPIC = 'plugin-state';
 
 /** How long an `auth-provider` plugin may take to answer; then it fails. */
 export const AUTH_PROVIDER_TIMEOUT_MS = 10_000;
@@ -103,6 +108,11 @@ export interface PluginSummary {
 @Injectable()
 export class PluginManagerService implements OnModuleInit {
   private readonly logger = new Logger(PluginManagerService.name);
+  private readonly changes = new Map<string, Promise<unknown>>();
+  private readonly activeConfigs = new WeakMap<
+    IdenplanePlugin,
+    Record<string, unknown>
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -110,12 +120,10 @@ export class PluginManagerService implements OnModuleInit {
     private readonly registry: PluginRegistry,
     private readonly bus: CacheBusService,
   ) {
-    // An admin's enable, disable or uninstall reaches one instance; every
-    // other one hears it here and follows, so a plugin disabled for a reason
-    // stops everywhere, not only where the request landed. After a gap in
-    // the channel, every state is reread from the database.
+    // An admin's change reaches one instance. The others follow it here
+    // and reread every state after a gap in the channel.
     bus.onMessage(TOPIC, (message) => {
-      void this.followRemoteChange(message as { name: string }).catch(
+      void this.followRemoteChange((message as { name: string }).name).catch(
         (err: unknown) =>
           this.logger.warn(`Could not apply a plugin change: ${String(err)}`),
       );
@@ -127,37 +135,82 @@ export class PluginManagerService implements OnModuleInit {
     });
   }
 
+  // A reload must finish before a later disable, uninstall or bus message
+  // for this plugin can run its hooks. Other plugins remain independent.
+  private async inOrder<T>(name: string, change: () => Promise<T>): Promise<T> {
+    const previous = this.changes.get(name) ?? Promise.resolve();
+    const next = previous.then(change, change);
+    this.changes.set(name, next);
+    try {
+      return await next;
+    } finally {
+      if (this.changes.get(name) === next) this.changes.delete(name);
+    }
+  }
+
   /**
    * Brings this instance's registry in line with the database for one
    * plugin. A no-op where it already is, such as on the instance that made
    * the change. The plugin's own cleanup on uninstall (onUninstall) ran once,
    * there; here the plugin is only disabled and dropped.
    */
-  private async followRemoteChange({ name }: { name: string }): Promise<void> {
-    const entry = this.registry.get(name);
-    if (!entry) return; // not loaded on this instance
-    const record = await this.prisma.installedPlugin.findUnique({
-      where: { name },
+  private followRemoteChange(name: string): Promise<void> {
+    return this.inOrder(name, async () => {
+      const entry = this.registry.get(name);
+      if (!entry) return;
+      const record = await this.prisma.installedPlugin.findUnique({
+        where: { name },
+      });
+      const enabled = record?.enabled ?? false;
+      if (entry.enabled !== enabled) {
+        this.logger.log(
+          `Plugin '${name}' ${enabled ? 'enabled' : 'disabled'} elsewhere; following.`,
+        );
+      }
+      await this.applyState(name, enabled, record?.config ?? null);
+      if (!record) this.registry.unregister(name);
     });
-    const enabled = record?.enabled ?? false;
-    const config = (record?.config ?? null) as Record<string, any> | null;
-    if (entry.enabled !== enabled) {
-      this.registry.setEnabled(name, enabled);
+  }
+
+  private async applyState(
+    name: string,
+    enabled: boolean,
+    stored: Prisma.JsonValue | null,
+  ): Promise<void> {
+    const entry = this.registry.get(name);
+    if (!entry) return;
+    const config = (stored ?? {}) as Record<string, unknown>;
+    const previous =
+      this.activeConfigs.get(entry.plugin) ?? (enabled ? {} : config);
+    if (
+      entry.enabled === enabled &&
+      (!enabled || isDeepStrictEqual(previous, config))
+    ) {
+      return;
+    }
+
+    if (entry.enabled) {
+      this.registry.setEnabled(name, false);
       await this.invokeLifecycle(
         entry.plugin,
-        enabled ? 'onEnable' : 'onDisable',
-        this.buildContext(entry.plugin, config),
-      );
-      this.logger.log(
-        `Plugin '${name}' ${enabled ? 'enabled' : 'disabled'} elsewhere; following.`,
+        'onDisable',
+        this.buildContext(entry.plugin, previous),
       );
     }
-    if (!record) this.registry.unregister(name);
+    if (enabled) {
+      await this.invokeLifecycle(
+        entry.plugin,
+        'onEnable',
+        this.buildContext(entry.plugin, config),
+      );
+      // Consumers such as plugin themes read the plugin on notification.
+      this.registry.setEnabled(name, true);
+    }
   }
 
   private async resyncFromDatabase(): Promise<void> {
     for (const name of this.registry.getAll().map((e) => e.plugin.name)) {
-      await this.followRemoteChange({ name });
+      await this.followRemoteChange(name);
     }
   }
 
@@ -344,66 +397,77 @@ export class PluginManagerService implements OnModuleInit {
     };
   }
 
-  async enablePlugin(name: string): Promise<PluginSummary> {
+  async replaceConfig(
+    name: string,
+    config: Prisma.InputJsonObject,
+  ): Promise<void> {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      throw new BadRequestException('config must be a JSON object');
+    }
+    if (Buffer.byteLength(JSON.stringify(config)) > MAX_PLUGIN_CONFIG_BYTES) {
+      throw new BadRequestException(
+        `config must be at most ${MAX_PLUGIN_CONFIG_BYTES} bytes`,
+      );
+    }
+
+    await this.inOrder(name, async () => {
+      const record = await this.prisma.installedPlugin
+        .update({
+          where: { name },
+          data: { config },
+        })
+        .catch((error: unknown) => {
+          if ((error as { code?: string })?.code === 'P2025') {
+            throw new NotFoundException(`Plugin '${name}' not found`);
+          }
+          // Prisma errors can quote the data passed to update.
+          throw new InternalServerErrorException(
+            'Could not save plugin configuration',
+          );
+        });
+      await this.applyState(name, record.enabled, record.config);
+      await this.bus.publish(TOPIC, { name });
+    });
+  }
+
+  enablePlugin(name: string): Promise<PluginSummary> {
+    return this.inOrder(name, () => this.setPluginEnabled(name, true));
+  }
+
+  disablePlugin(name: string): Promise<PluginSummary> {
+    return this.inOrder(name, () => this.setPluginEnabled(name, false));
+  }
+
+  private async setPluginEnabled(
+    name: string,
+    enabled: boolean,
+  ): Promise<PluginSummary> {
     const record = await this.prisma.installedPlugin.findUnique({
       where: { name },
     });
     if (!record) throw new NotFoundException(`Plugin '${name}' not found`);
-    if (record.enabled)
-      throw new ConflictException(`Plugin '${name}' is already enabled`);
+    const state = enabled ? 'enabled' : 'disabled';
+    if (record.enabled === enabled)
+      throw new ConflictException(`Plugin '${name}' is already ${state}`);
 
     // Enabling approves the plugin's current file as the trusted baseline.
-    const path = this.sourcePaths.get(name);
+    const path = enabled && this.sourcePaths.get(name);
     const fileHash = path ? this.computeFileHash(path) : null;
-    await this.prisma.installedPlugin.update({
+    const updated = await this.prisma.installedPlugin.update({
       where: { name },
-      data: { enabled: true, ...(fileHash ? { fileHash } : {}) },
+      data: { enabled, ...(fileHash ? { fileHash } : {}) },
     });
-
-    const entry = this.registry.get(name);
-    if (entry) {
-      this.registry.setEnabled(name, true);
-      const context = this.buildContext(
-        entry.plugin,
-        record.config as Record<string, any> | null,
-      );
-      await this.invokeLifecycle(entry.plugin, 'onEnable', context);
-    }
-
-    this.logger.log(`Plugin '${name}' enabled.`);
+    await this.applyState(name, enabled, updated.config);
+    this.logger.log(`Plugin '${name}' ${state}.`);
     await this.bus.publish(TOPIC, { name });
     return this.getPlugin(name);
   }
 
-  async disablePlugin(name: string): Promise<PluginSummary> {
-    const record = await this.prisma.installedPlugin.findUnique({
-      where: { name },
-    });
-    if (!record) throw new NotFoundException(`Plugin '${name}' not found`);
-    if (!record.enabled)
-      throw new ConflictException(`Plugin '${name}' is already disabled`);
-
-    await this.prisma.installedPlugin.update({
-      where: { name },
-      data: { enabled: false },
-    });
-
-    const entry = this.registry.get(name);
-    if (entry) {
-      this.registry.setEnabled(name, false);
-      const context = this.buildContext(
-        entry.plugin,
-        record.config as Record<string, any> | null,
-      );
-      await this.invokeLifecycle(entry.plugin, 'onDisable', context);
-    }
-
-    this.logger.log(`Plugin '${name}' disabled.`);
-    await this.bus.publish(TOPIC, { name });
-    return this.getPlugin(name);
+  uninstallPlugin(name: string): Promise<void> {
+    return this.inOrder(name, () => this.uninstall(name));
   }
 
-  async uninstallPlugin(name: string): Promise<void> {
+  private async uninstall(name: string): Promise<void> {
     const record = await this.prisma.installedPlugin.findUnique({
       where: { name },
     });
@@ -614,6 +678,14 @@ export class PluginManagerService implements OnModuleInit {
     hook: 'onInstall' | 'onEnable' | 'onDisable' | 'onUninstall',
     context: PluginContext,
   ): Promise<void> {
+    // Hooks may mutate their context. Keep the applied settings separate
+    // for comparisons on bus echoes and after reconnecting.
+    if (hook === 'onEnable') {
+      this.activeConfigs.set(plugin, context.config);
+      context.config = structuredClone(context.config);
+    } else if (hook === 'onDisable' || hook === 'onUninstall') {
+      this.activeConfigs.delete(plugin);
+    }
     // Bind at the point of extraction rather than pulling the method off the
     // object and restoring `this` later with .call(). The previous form was
     // correct — .call(plugin, ...) rebound it — but it left an unbound method
@@ -625,10 +697,8 @@ export class PluginManagerService implements OnModuleInit {
 
     try {
       await fn(context);
-    } catch (err) {
-      this.logger.warn(
-        `Plugin '${plugin.name}' threw during '${hook}': ${(err as Error).message}`,
-      );
+    } catch {
+      this.logger.warn(`Plugin '${plugin.name}' threw during '${hook}'.`);
     }
   }
 

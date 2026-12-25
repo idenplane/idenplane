@@ -1089,7 +1089,8 @@ test('Installed plugins', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-checked', String(enabled));
   try {
     for (const on of [!enabled, enabled]) {
-      await consoleMutation(page, 'POST', api(on), () => toggle.click());
+      await toggle.click();
+      await consoleMutation(page, 'POST', api(on), () => button(page.getByRole('alertdialog'), 'Confirm').click());
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', String(on));
     }
