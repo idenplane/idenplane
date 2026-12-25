@@ -42,5 +42,12 @@
   "apps.confirmAll": "This will remove the app and end its access for every admin.",
   "apps.confirm": "This will end the app’s access to your account and sign it out.",
   "apps.removed": "App removed for all admins.",
-  "apps.revoked": "App access revoked."
+  "apps.revoked": "App access revoked.",
+  "realmEditor.saved": "Realm assignments saved.",
+  "realmEditor.loadFailed": "Could not load the available realms.",
+  "mfaPolicy.saved": "Admin MFA requirement updated.",
+  "mfaPolicy.loadFailed": "Could not load the admin MFA requirement.",
+  "reset.done": "The admin’s second factors were reset.",
+  "mfaPolicy.disable": "Stop requiring a second factor?",
+  "mfaPolicy.confirm": "Admins who have no second factor will be able to use the console with only a password."
 }

@@ -1,11 +1,21 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { getErrorMessage } from '../../utils/getErrorMessage';
+import {
+  useRef,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useQueryClient } from '@tanstack/react-query';
 import type { Realm } from '../../types';
 import type { MagicLinkSettings } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
-import { Ltr } from '../ui';
+import { Alert, Button, Ltr } from '../ui';
 
 type MagicLinkSettingsFormProps = {
   realm: Realm;
@@ -26,13 +36,17 @@ function seedFromRealm(realm: Realm): MagicLinkSettings {
 const MAGIC_LINK_URL = '{{magicLinkUrl}}';
 const EMAIL_VAR = '{{email}}';
 
-export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormProps) {
+export default function MagicLinkSettingsForm({
+  realm,
+}: MagicLinkSettingsFormProps) {
   const { t, rich } = useT('magic-link');
   const format = useFormat();
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
-  const [form, setForm] = useState<MagicLinkSettings>(() => seedFromRealm(realm));
+  const [form, setForm] = useState<MagicLinkSettings>(() =>
+    seedFromRealm(realm),
+  );
 
   // Reseed the editable form when the realm prop changes (e.g. after a refetch).
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
@@ -42,31 +56,52 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
     setForm(seedFromRealm(realm));
   }
 
-  const updateMutation = useMutation({
-    mutationFn: () => updateRealm(realm.name, {
-      magicLinkEnabled: form.enabled,
-      magicLinkExpirySeconds: form.expirySeconds,
-      magicLinkRateLimitPerEmail: form.rateLimitPerEmail,
-      magicLinkRateLimitWindowSeconds: form.rateLimitWindowSeconds,
-      magicLinkEmailSubject: form.emailSubject,
-      magicLinkEmailTemplate: form.emailTemplate,
-      emailOtpLoginEnabled: form.emailOtpLoginEnabled,
-    }),
+  const formRef = useRef<HTMLFormElement>(null);
+  const updateMutation = useActionMutation({
+    success: ['magic-link', 'saved'],
+    mutationFn: () =>
+      updateRealm(realm.name, {
+        magicLinkEnabled: form.enabled,
+        magicLinkExpirySeconds: form.expirySeconds,
+        magicLinkRateLimitPerEmail: form.rateLimitPerEmail,
+        magicLinkRateLimitWindowSeconds: form.rateLimitWindowSeconds,
+        magicLinkEmailSubject: form.emailSubject,
+        magicLinkEmailTemplate: form.emailTemplate,
+        emailOtpLoginEnabled: form.emailOtpLoginEnabled,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
       queryClient.invalidateQueries({ queryKey: ['realms'] });
     },
   });
 
+  const errors = normalizeApiError(updateMutation.error).fieldErrors;
+  const field = (name: string) =>
+    errors[name] &&
+    ({
+      'aria-invalid': true,
+      'aria-description': errors[name].join(' '),
+    } as const);
+  useEffect(() => {
+    if (updateMutation.error)
+      formRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [updateMutation.error]);
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    updateMutation.mutate();
+    if (canManageServer) updateMutation.mutate();
   }
 
   const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm">
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
       <div>
         <h2 className="text-lg font-semibold text-fg">{t('title')}</h2>
         <p className="mt-1 text-sm text-subtle">{t('description')}</p>
@@ -76,42 +111,62 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         <input
           type="checkbox"
           id="magicLinkEnabled"
+          {...field('magicLinkEnabled')}
           checked={form.enabled}
           onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
-        <label htmlFor="magicLinkEnabled" className="text-sm font-medium text-muted">
+        <label
+          htmlFor="magicLinkEnabled"
+          className="text-sm font-medium text-muted"
+        >
           {t('enabled.label')}
         </label>
       </div>
-      <p className="ms-6 -mt-4 text-xs text-subtle">{rich('enabled.hint', { b: strong })}</p>
+      <p className="ms-6 -mt-4 text-xs text-subtle">
+        {rich('enabled.hint', { b: strong })}
+      </p>
 
       <div className="flex items-center gap-2">
         <input
           type="checkbox"
           id="emailOtpLoginEnabled"
+          {...field('emailOtpLoginEnabled')}
           checked={form.emailOtpLoginEnabled}
-          onChange={(e) => setForm({ ...form, emailOtpLoginEnabled: e.target.checked })}
+          onChange={(e) =>
+            setForm({ ...form, emailOtpLoginEnabled: e.target.checked })
+          }
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
-        <label htmlFor="emailOtpLoginEnabled" className="text-sm font-medium text-muted">
+        <label
+          htmlFor="emailOtpLoginEnabled"
+          className="text-sm font-medium text-muted"
+        >
           {t('emailOtp.label')}
         </label>
       </div>
-      <p className="ms-6 -mt-4 text-xs text-subtle">{rich('emailOtp.hint', { b: strong })}</p>
+      <p className="ms-6 -mt-4 text-xs text-subtle">
+        {rich('emailOtp.hint', { b: strong })}
+      </p>
 
       <div className="space-y-6">
         <div>
-          <label htmlFor="expirySeconds" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="expirySeconds"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('expiry.label')}
           </label>
           <div className="flex items-center gap-3">
             <input
               id="expirySeconds"
+              {...field('magicLinkExpirySeconds')}
               type="number"
               min={60}
               value={form.expirySeconds}
-              onChange={(e) => setForm({ ...form, expirySeconds: Number(e.target.value) })}
+              onChange={(e) =>
+                setForm({ ...form, expirySeconds: Number(e.target.value) })
+              }
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <span className="text-sm text-subtle">{t('seconds')}</span>
@@ -123,32 +178,47 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         </div>
 
         <div>
-          <label htmlFor="rateLimitPerEmail" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="rateLimitPerEmail"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('rateLimit.label')}
           </label>
           <input
             id="rateLimitPerEmail"
+            {...field('magicLinkRateLimitPerEmail')}
             type="number"
             min={1}
             max={20}
             value={form.rateLimitPerEmail}
-            onChange={(e) => setForm({ ...form, rateLimitPerEmail: Number(e.target.value) })}
+            onChange={(e) =>
+              setForm({ ...form, rateLimitPerEmail: Number(e.target.value) })
+            }
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">{t('rateLimit.hint')}</p>
         </div>
 
         <div>
-          <label htmlFor="rateLimitWindowSeconds" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="rateLimitWindowSeconds"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('rateLimitWindow.label')}
           </label>
           <div className="flex items-center gap-3">
             <input
               id="rateLimitWindowSeconds"
+              {...field('magicLinkRateLimitWindowSeconds')}
               type="number"
               min={60}
               value={form.rateLimitWindowSeconds}
-              onChange={(e) => setForm({ ...form, rateLimitWindowSeconds: Number(e.target.value) })}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  rateLimitWindowSeconds: Number(e.target.value),
+                })
+              }
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <span className="text-sm text-subtle">{t('seconds')}</span>
@@ -156,25 +226,35 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
               {format.duration(form.rateLimitWindowSeconds)}
             </span>
           </div>
-          <p className="mt-1 text-xs text-subtle">{t('rateLimitWindow.hint')}</p>
+          <p className="mt-1 text-xs text-subtle">
+            {t('rateLimitWindow.hint')}
+          </p>
         </div>
       </div>
 
       <div className="space-y-4 border-t border-line pt-6">
         <div>
-          <h3 className="text-sm font-semibold text-muted">{t('email.title')}</h3>
+          <h3 className="text-sm font-semibold text-muted">
+            {t('email.title')}
+          </h3>
           <p className="mt-1 text-xs text-subtle">{t('email.description')}</p>
         </div>
 
         <div>
-          <label htmlFor="emailSubject" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="emailSubject"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('email.subject.label')}
           </label>
           <input
             id="emailSubject"
+            {...field('magicLinkEmailSubject')}
             type="text"
             value={form.emailSubject ?? ''}
-            onChange={(e) => setForm({ ...form, emailSubject: e.target.value || null })}
+            onChange={(e) =>
+              setForm({ ...form, emailSubject: e.target.value || null })
+            }
             placeholder={t('email.subject.placeholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
@@ -182,14 +262,22 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         </div>
 
         <div>
-          <label htmlFor="emailTemplate" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="emailTemplate"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('email.template.label')}
           </label>
           <textarea
             id="emailTemplate"
+            {...field('magicLinkEmailTemplate')}
             value={form.emailTemplate ?? ''}
-            onChange={(e) => setForm({ ...form, emailTemplate: e.target.value || null })}
-            placeholder={t('email.template.placeholder', { url: MAGIC_LINK_URL })}
+            onChange={(e) =>
+              setForm({ ...form, emailTemplate: e.target.value || null })
+            }
+            placeholder={t('email.template.placeholder', {
+              url: MAGIC_LINK_URL,
+            })}
             rows={6}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
@@ -203,28 +291,22 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         </div>
       </div>
 
-      {updateMutation.isSuccess && (
-        <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          {t('saved')}
-        </div>
-      )}
-      {updateMutation.isError && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('saveFailed')}
-        </div>
+      {updateMutation.isError && !isAuthInterruption(updateMutation.error) && (
+        <Alert>{getErrorMessage(updateMutation.error, t('saveFailed'))}</Alert>
       )}
 
       {!canManageServer && (
         <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
-        <button
+        <Button
           type="submit"
-          disabled={!canManageServer || updateMutation.isPending}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          disabled={!canManageServer}
+          loading={updateMutation.isPending}
+          loadingLabel={t('saving')}
         >
-          {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
-        </button>
+          {t('common:actions.saveChanges')}
+        </Button>
       </div>
     </form>
   );

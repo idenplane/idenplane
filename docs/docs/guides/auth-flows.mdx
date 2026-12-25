@@ -59,7 +59,7 @@ interface FlowStep {
 | `totp`       | No (second factor)                                                                            | `issuer` (string), `digits` (`6` or `8`), `algorithm` (`SHA1`, `SHA256`, `SHA512`) |
 | `email_otp`  | No (second factor: a code sent to the account's email)                                        | `otpLength` (`6` or `8`), `expirySeconds` (integer, 60–600)                        |
 
-The server validates the `webauthn` and `totp` config keys above when you save the flow. It ignores those step settings at sign-in.
+The server validates the `webauthn` and `totp` config keys above when you save the flow. The editor shows existing values read-only. Sign-in uses the enrolled authenticator's algorithm and digits and the realm's WebAuthn settings. The TOTP issuer is set at enrolment.
 
 `consent` is recognised but is not a flow step: a flow that uses it is rejected with `unsupported_type`. Consent is handled after the flow, as for every sign-in.
 
@@ -361,6 +361,8 @@ Here `step-webauthn` is a fallback step. It runs only when `step-totp` fails, no
 
 **Auth Flows**, under the realm's _Sign-in behaviour_ section, lists the realm's flows under a **Flow bindings** panel.
 
+Choose **Seed default flows** to add missing built-in flows without replacing flows or changing bindings.
+
 The **Flow bindings** panel has:
 
 - the realm browser flow;
@@ -374,7 +376,7 @@ Opening a flow opens a canvas-based editor:
 - **Step palette.** Drag a step onto the canvas, or click it to append it. _Consent_, which is not a flow step, is marked _coming_.
 - **Fallback connections.** These render as dashed lines between steps.
 - **Preview mode.** Walks the flow top to bottom.
-- **Validation errors on save.** Errors are listed per step.
+- **Validate saved flow** checks the stored steps without writing. Save any changes first. Both actions list errors by step.
 
 The editor's client-side warnings are advisory. The server-side validation above is what's enforced.
 

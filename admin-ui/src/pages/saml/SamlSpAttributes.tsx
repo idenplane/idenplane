@@ -1,3 +1,4 @@
+import type { useFormFeedback } from '../identity-providers/useFormFeedback';
 import { useT } from '../../i18n';
 import type { SamlAttributesForm } from './samlAttributesForm';
 
@@ -11,7 +12,9 @@ const checkboxClass =
 export default function SamlSpAttributes({
   form,
   onChange,
+  feedback,
 }: {
+  feedback: ReturnType<typeof useFormFeedback>;
   form: SamlAttributesForm;
   onChange: (form: SamlAttributesForm) => void;
 }) {
@@ -40,11 +43,13 @@ export default function SamlSpAttributes({
 
       <label className="flex items-center gap-2">
         <input
+          {...feedback.field('attributeStatements.includeDefaults')}
           type="checkbox"
           checked={form.includeDefaults}
           onChange={(e) => set('includeDefaults', e.target.checked)}
           className={checkboxClass}
         />
+        {feedback.message('attributeStatements.includeDefaults')}
         <span className="text-sm text-muted">
           {t('attributes.includeDefaults')}
         </span>
@@ -53,11 +58,13 @@ export default function SamlSpAttributes({
       <div className="space-y-2">
         <label className="flex items-center gap-2">
           <input
+            {...feedback.field('attributeStatements.roles')}
             type="checkbox"
             checked={form.rolesEnabled}
             onChange={(e) => set('rolesEnabled', e.target.checked)}
             className={checkboxClass}
           />
+          {feedback.message('attributeStatements.roles')}
           <span className="text-sm text-muted">
             {t('attributes.sendRoles')}
           </span>
@@ -69,6 +76,7 @@ export default function SamlSpAttributes({
                 {t('attributes.rolesName')}
               </label>
               <input
+                {...feedback.field('attributeStatements.roles.name')}
                 id="field-saml-roles-name"
                 required
                 dir="ltr"
@@ -76,12 +84,14 @@ export default function SamlSpAttributes({
                 onChange={(e) => set('rolesName', e.target.value)}
                 className={inputClass}
               />
+              {feedback.message('attributeStatements.roles.name')}
             </div>
             <div>
               <label htmlFor="field-saml-roles-client" className={labelClass}>
                 {t('attributes.rolesClient')}
               </label>
               <input
+                {...feedback.field('attributeStatements.roles.clientId')}
                 id="field-saml-roles-client"
                 dir="ltr"
                 value={form.rolesClientId}
@@ -89,6 +99,7 @@ export default function SamlSpAttributes({
                 placeholder={t('attributes.rolesClientPlaceholder')}
                 className={inputClass}
               />
+              {feedback.message('attributeStatements.roles.clientId')}
             </div>
           </div>
         )}
@@ -97,11 +108,13 @@ export default function SamlSpAttributes({
       <div className="space-y-2">
         <label className="flex items-center gap-2">
           <input
+            {...feedback.field('attributeStatements.groups')}
             type="checkbox"
             checked={form.groupsEnabled}
             onChange={(e) => set('groupsEnabled', e.target.checked)}
             className={checkboxClass}
           />
+          {feedback.message('attributeStatements.groups')}
           <span className="text-sm text-muted">
             {t('attributes.sendGroups')}
           </span>
@@ -113,6 +126,7 @@ export default function SamlSpAttributes({
                 {t('attributes.groupsName')}
               </label>
               <input
+                {...feedback.field('attributeStatements.groups.name')}
                 id="field-saml-groups-name"
                 required
                 dir="ltr"
@@ -120,14 +134,17 @@ export default function SamlSpAttributes({
                 onChange={(e) => set('groupsName', e.target.value)}
                 className={inputClass}
               />
+              {feedback.message('attributeStatements.groups.name')}
             </div>
             <label className="flex items-end gap-2 pb-2">
               <input
+                {...feedback.field('attributeStatements.groups.fullPath')}
                 type="checkbox"
                 checked={form.groupsFullPath}
                 onChange={(e) => set('groupsFullPath', e.target.checked)}
                 className={checkboxClass}
               />
+              {feedback.message('attributeStatements.groups.fullPath')}
               <span className="text-sm text-muted">
                 {t('attributes.fullPath')}
               </span>
@@ -153,12 +170,14 @@ export default function SamlSpAttributes({
                 {t('attributes.name')}
               </label>
               <input
+                {...feedback.field(`attributeStatements.attributes.${i}.name`)}
                 id={`field-saml-attr-name-${i}`}
                 dir="ltr"
                 value={a.name}
                 onChange={(e) => setAttribute(i, { name: e.target.value })}
                 className={inputClass}
               />
+              {feedback.message(`attributeStatements.attributes.${i}.name`)}
             </div>
             <div>
               <label
@@ -168,6 +187,9 @@ export default function SamlSpAttributes({
                 {t('attributes.source')}
               </label>
               <select
+                {...feedback.field(
+                  `attributeStatements.attributes.${i}.source`,
+                )}
                 id={`field-saml-attr-source-${i}`}
                 value={a.source}
                 onChange={(e) =>
@@ -182,6 +204,7 @@ export default function SamlSpAttributes({
                 </option>
                 <option value="static">{t('attributes.sourceStatic')}</option>
               </select>
+              {feedback.message(`attributeStatements.attributes.${i}.source`)}
             </div>
             <div>
               <label
@@ -193,6 +216,7 @@ export default function SamlSpAttributes({
                   : t('attributes.userAttribute')}
               </label>
               <input
+                {...feedback.field(`attributeStatements.attributes.${i}.value`)}
                 id={`field-saml-attr-value-${i}`}
                 dir={a.source === 'static' ? undefined : 'ltr'}
                 value={a.value}
@@ -202,6 +226,7 @@ export default function SamlSpAttributes({
                 }
                 className={inputClass}
               />
+              {feedback.message(`attributeStatements.attributes.${i}.value`)}
             </div>
             <button
               type="button"

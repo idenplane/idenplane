@@ -253,7 +253,10 @@ test('SCIM / Token status', async ({ page, realm }) => {
       // The console refetches the list after the PUT. Wait for that row to
       // change before reloading, then verify the persisted token by id too.
       await consoleMutation(page, 'PUT', `${tokens}/${id}/${enabled ? 'enable' : 'disable'}`,
-        () => button(row, action).click());
+        async () => {
+          await button(row, action).click();
+          if (!enabled) await button(page.getByRole('alertdialog'), action).click();
+        });
       await expect(status).toBeVisible();
       await page.reload();
       await expect(status).toBeVisible();
@@ -382,13 +385,13 @@ test('Authentication flow step / Condition', async ({ page, realm }) => {
 });
 
 test('Authentication flow step / Config', async ({ page, realm }) => {
-  const { url, api } = await flowWithOtp(realm, { config: { issuer: 'Original' } });
+  const { url, api } = await flowWithOtp(realm);
   await editAndClear(page, url, api, {
     reopen: async () => {
-      await page.getByTestId('flow-step-node-otp').click();
+      await page.getByTestId('flow-step-node-backup').click();
       await page.getByRole('button', { name: /^config$/i }).click();
     },
-    field: page.getByPlaceholder('e.g. MyApp', { exact: true }), initial: 'Original', changed: 'Updated',
+    field: page.getByRole('spinbutton'), initial: '300', changed: '420', reset: '300',
     save: button(page, 'Save'),
   });
 });
@@ -765,7 +768,8 @@ for (const type of ['Default', 'Optional']) {
     const mapping = expect.objectContaining({ clientScopeId: scope.id });
     expect(await reloadAssignments(page, api)).toContainEqual(mapping);
     await expect(assigned).toBeVisible();
-    await consoleMutation(page, 'DELETE', api + '/' + scope.id, () => assigned.click());
+    await assigned.click();
+    await consoleMutation(page, 'DELETE', api + '/' + scope.id, () => button(page.getByRole('alertdialog'), 'Confirm').click());
     expect(await reloadAssignments(page, api)).not.toContainEqual(mapping);
     await expect(picker.locator(`option[value="${scope.id}"]`)).toHaveText('reports');
     await expect(assigned).toHaveCount(0);
@@ -1053,7 +1057,10 @@ test('Admin accounts / MFA requirement', async ({ page }) => {
   }
   try {
     for (const required of [!policy.required, policy.required]) {
-      await consoleMutation(page, 'PUT', api, () => setting.click());
+      await consoleMutation(page, 'PUT', api, async () => {
+        await setting.click();
+        if (!required) await button(page.getByRole('alertdialog'), 'Confirm').click();
+      });
       await page.reload();
       await expect(setting).toBeEnabled();
       await expect(setting).toHaveAttribute('aria-checked', String(required));

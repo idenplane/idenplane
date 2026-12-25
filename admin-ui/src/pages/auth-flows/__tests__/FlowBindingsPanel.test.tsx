@@ -37,24 +37,34 @@ describe('FlowBindingsPanel', () => {
     expect(await screen.findByTestId('runtime-active-note')).toHaveTextContent(
       /flow runtime active/i,
     );
-    expect(screen.queryByTestId('runtime-inactive-note')).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('runtime-inactive-note'),
+    ).not.toBeInTheDocument();
   });
 
   it('lists every client with an override select', async () => {
     renderPanel();
-    expect(await screen.findByLabelText('Flow for client web')).toBeInTheDocument();
+    expect(
+      await screen.findByLabelText('Flow for client web'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Flow for client cli')).toBeInTheDocument();
   });
 
   it('sends only what changed', async () => {
     let body: unknown;
     server.use(
-      http.put('/admin/realms/:name/auth-flows/bindings', async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json(
-          makeFlowBindings({ browserFlowId: 'flow-1', authFlowsEnabled: true }),
-        );
-      }),
+      http.put(
+        '/admin/realms/:name/auth-flows/bindings',
+        async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json(
+            makeFlowBindings({
+              browserFlowId: 'flow-1',
+              authFlowsEnabled: true,
+            }),
+          );
+        },
+      ),
     );
     renderPanel();
     const save = await screen.findByRole('button', { name: /save bindings/i });
@@ -88,7 +98,8 @@ describe('FlowBindingsPanel', () => {
               {
                 path: 'browserFlowId',
                 code: 'flow_invalid',
-                message: "Flow 'Basic Login' is invalid: The first step must be required",
+                message:
+                  "Flow 'Basic Login' is invalid: The first step must be required",
                 flowId: 'flow-1',
               },
               {
@@ -113,11 +124,25 @@ describe('FlowBindingsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /save bindings/i }));
 
     expect(
-      await screen.findByText(/Basic Login' is invalid: The first step must be required/),
+      await screen.findByText(
+        /Basic Login' is invalid: The first step must be required/,
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/MFA Required' is invalid: bad config/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/realm browser flow/i)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Flow for client web')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('Flow for client cli')).toHaveAttribute('aria-invalid', 'false');
+    expect(
+      screen.getByText(/MFA Required' is invalid: bad config/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/realm browser flow/i)).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByLabelText(/realm browser flow/i)).toHaveFocus();
+    expect(screen.getByLabelText('Flow for client web')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByLabelText('Flow for client cli')).toHaveAttribute(
+      'aria-invalid',
+      'false',
+    );
   });
 });

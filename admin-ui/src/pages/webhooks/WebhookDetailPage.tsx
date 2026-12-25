@@ -1,115 +1,162 @@
 import PaginationControls from '../../components/PaginationControls';
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useFormSeed } from '../../hooks/useFormSeed';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getWebhook,
+  type Webhook,
   updateWebhook,
   deleteWebhook,
   testWebhook,
   getWebhookDeliveries,
 } from '../../api/webhooks';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { useWebhookFields } from './useWebhookFields';
 import PasswordInput from '../../components/PasswordInput';
 import WebhookEventTypePicker from '../../components/webhooks/WebhookEventTypePicker';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { Ltr } from '../../components/ui';
+import { isAuthInterruption } from '../../api/client';
+import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useNotify } from '../../hooks/useNotify';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Ltr,
+  QueryState,
+} from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
 export default function WebhookDetailPage() {
-  const canWrite = useCanWriteRealm();
   const { t } = useT('webhooks');
-  const format = useFormat();
-  const { name, webhookId: id } = useParams<{ name: string; webhookId: string }>();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [showDelete, setShowDelete] = useState(false);
-  const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
-
-  const { data: webhook, isLoading } = useQuery({
+  const { name, webhookId: id } = useParams<{
+    name: string;
+    webhookId: string;
+  }>();
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['webhook', name, id],
     queryFn: () => getWebhook(name!, id!),
     enabled: !!name && !!id,
   });
 
-  const PAGE_SIZE = 100;
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {name && id && query.data && (
+        <WebhookDetails
+          key={`${name}/${id}`}
+          name={name}
+          id={id}
+          webhook={query.data}
+        />
+      )}
+    </QueryState>
+  );
+}
+
+const PAGE_SIZE = 100;
+function WebhookDetails({
+  name,
+  id,
+  webhook,
+}: {
+  name: string;
+  id: string;
+  webhook: Webhook;
+}) {
+  const canWrite = useCanWriteRealm();
+  const { t } = useT('webhooks');
+  const format = useFormat();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const notify = useNotify();
   const [deliveryPage, setDeliveryPage] = useState(0);
-  const { data: deliveryResults } = useQuery({
+  const history = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['webhook-deliveries', name, id, deliveryPage],
-    queryFn: () => getWebhookDeliveries(name!, id!, { first: deliveryPage * PAGE_SIZE, max: PAGE_SIZE + 1 }),
-    enabled: !!name && !!id,
+    queryFn: () =>
+      getWebhookDeliveries(name, id, {
+        first: deliveryPage * PAGE_SIZE,
+        max: PAGE_SIZE + 1,
+      }),
   });
 
-  const deliveries = deliveryResults?.slice(0, PAGE_SIZE);
+  const deliveryResults = history.data;
+  const deliveries = deliveryResults?.slice(0, PAGE_SIZE) ?? [];
 
-  const [form, setForm] = useState({
-    url: '',
+  const [form, setForm] = useFormSeed(webhook, (current) => ({
+    url: current.url,
     secret: '',
-    description: '',
-    eventTypes: [] as string[],
-    enabled: true,
-  });
+    description: current.description ?? '',
+    eventTypes: current.eventTypes,
+    enabled: current.enabled,
+  }));
 
-  const [seededWebhook, setSeededWebhook] = useState(webhook);
-  if (webhook && webhook !== seededWebhook) {
-    setSeededWebhook(webhook);
-    setForm({
-      url: webhook.url,
-      secret: '',
-      description: webhook.description ?? '',
-      eventTypes: webhook.eventTypes,
-      enabled: webhook.enabled,
-    });
-  }
-
-  const updateMutation = useMutation({
-    mutationFn: () =>
-      updateWebhook(name!, id!, {
+  const updateMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: async () => {
+      await updateWebhook(name, id, {
         url: form.url,
         // A blank write-only field keeps the signing secret.
         ...(form.secret ? { secret: form.secret } : {}),
         description: form.description || null,
         eventTypes: form.eventTypes,
         enabled: form.enabled,
-      }),
+      });
+    },
     onSuccess: () => {
+      notify('success', ['webhooks', 'detail.updated']);
+      setForm((f) => ({ ...f, secret: '' }));
       queryClient.invalidateQueries({ queryKey: ['webhook', name, id] });
       queryClient.invalidateQueries({ queryKey: ['webhooks', name] });
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteWebhook(name!, id!),
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteWebhook(name, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['webhooks', name] });
+      notify('success', ['webhooks', 'detail.deleted']);
       navigate(`/console/realms/${name}/webhooks`);
     },
   });
 
-  const testMutation = useMutation({
-    mutationFn: () => testWebhook(name!, id!),
+  const testMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => testWebhook(name, id),
     onSuccess: () => {
-      setTestResult('success');
-      queryClient.invalidateQueries({ queryKey: ['webhook-deliveries', name, id] });
+      setDeliveryPage(0);
+      queryClient.invalidateQueries({
+        queryKey: ['webhook-deliveries', name, id],
+      });
     },
-    onError: () => setTestResult('error'),
   });
 
+  const { ref, message, field } = useWebhookFields(
+    confirmUpdate ? null : updateMutation.error,
+    t('detail.updateFailed'),
+  );
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    updateMutation.mutate();
+    if (!canWrite) return;
+    if (form.secret || (webhook.enabled && !form.enabled))
+      setConfirmUpdate(true);
+    else updateMutation.mutate();
   }
 
   const set = (field: string, value: string | boolean) =>
     setForm((f) => ({ ...f, [field]: value }));
-
-  if (isLoading) {
-    return <div className="text-subtle">{t('detail.loading')}</div>;
-  }
-
-  if (!webhook) {
-    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">{t('detail.notFound')}</div>;
-  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -123,17 +170,15 @@ export default function WebhookDetailPage() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setTestResult(null);
-              testMutation.mutate();
-            }}
-            disabled={!canWrite || testMutation.isPending}
-            className="rounded-md border border-accent-soft px-4 py-2 text-sm font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+          <Button
+            variant="secondary"
+            onClick={() => testMutation.mutate()}
+            loading={testMutation.isPending}
+            loadingLabel={t('detail.testing')}
+            disabled={!canWrite}
           >
-            {testMutation.isPending ? t('detail.testing') : t('detail.test')}
-          </button>
+            {t('detail.test')}
+          </Button>
           {canWrite && (
             <button
               onClick={() => setShowDelete(true)}
@@ -145,23 +190,35 @@ export default function WebhookDetailPage() {
         </div>
       </div>
 
-      {testResult === 'success' && (
-        <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          {t('detail.testSent')}
-        </div>
+      {testMutation.isSuccess &&
+        (testMutation.data?.status === 'queued' ? (
+          <Alert variant="info" role="status">
+            {t('detail.testSent')}
+          </Alert>
+        ) : (
+          <Alert>{t('detail.testFailed')}</Alert>
+        ))}
+      {testMutation.isError && !isAuthInterruption(testMutation.error) && (
+        <Alert>
+          {getErrorMessage(testMutation.error, t('detail.testFailed'))}
+        </Alert>
       )}
-      {testResult === 'error' && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('detail.testFailed')}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        ref={ref}
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <div className="space-y-4">
           <div>
-            <label htmlFor="field-wh-url" className="mb-1.5 block text-sm font-medium text-muted">{t('form.urlRequired')}</label>
+            <label
+              htmlFor="field-wh-url"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('form.urlRequired')}
+            </label>
             <input
               id="field-wh-url"
+              {...field('url')}
               type="url"
               required
               value={form.url}
@@ -172,9 +229,15 @@ export default function WebhookDetailPage() {
           </div>
 
           <div>
-            <label htmlFor="field-wh-secret" className="mb-1.5 block text-sm font-medium text-muted">{t('form.secret')}</label>
+            <label
+              htmlFor="field-wh-secret"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('form.secret')}
+            </label>
             <PasswordInput
               id="field-wh-secret"
+              {...field('secret')}
               value={form.secret}
               onChange={(e) => set('secret', e.target.value)}
               placeholder={t('form.secretKeep')}
@@ -183,9 +246,15 @@ export default function WebhookDetailPage() {
           </div>
 
           <div>
-            <label htmlFor="field-wh-description" className="mb-1.5 block text-sm font-medium text-muted">{t('form.description')}</label>
+            <label
+              htmlFor="field-wh-description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('form.description')}
+            </label>
             <input
               id="field-wh-description"
+              {...field('description')}
               type="text"
               value={form.description}
               onChange={(e) => set('description', e.target.value)}
@@ -197,60 +266,83 @@ export default function WebhookDetailPage() {
             <input
               type="checkbox"
               id="field-wh-enabled"
+              {...field('enabled')}
               checked={form.enabled}
               onChange={(e) => set('enabled', e.target.checked)}
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="field-wh-enabled" className="text-sm font-medium text-muted">{t('common:status.enabled')}</label>
+            <label
+              htmlFor="field-wh-enabled"
+              className="text-sm font-medium text-muted"
+            >
+              {t('common:status.enabled')}
+            </label>
           </div>
         </div>
 
-        <div className="space-y-3 border-t border-line pt-4">
-          <h2 className="text-lg font-semibold text-fg">{t('form.eventTypes')}</h2>
+        <div
+          className="space-y-3 border-t border-line pt-4"
+          tabIndex={-1}
+          {...field('eventTypes')}
+        >
+          <h2 className="text-lg font-semibold text-fg">
+            {t('form.eventTypes')}
+          </h2>
           <WebhookEventTypePicker
-            realmName={name!}
+            realmName={name}
             value={form.eventTypes}
             onChange={(eventTypes) => setForm((f) => ({ ...f, eventTypes }))}
           />
         </div>
 
-        {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('detail.updated')}
-          </div>
-        )}
-        {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('detail.updateFailed')}
-          </div>
-        )}
+        {message && <Alert>{message}</Alert>}
 
         {!canWrite && (
           <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
-          <button
+          <Button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            disabled={!canWrite}
+            loading={updateMutation.isPending}
+            loadingLabel={t('detail.saving')}
           >
-            {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
-          </button>
+            {t('common:actions.saveChanges')}
+          </Button>
         </div>
       </form>
 
-      {deliveries && deliveries.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-semibold text-fg">{t('deliveries.title')}</h2>
+      <div className="space-y-3">
+        <h2 className="text-lg font-semibold text-fg">
+          {t('deliveries.title')}
+        </h2>
+        <QueryState
+          query={history}
+          loading={t('common:status.loading')}
+          failed={t('deliveries.loadFailed')}
+          empty={
+            !deliveries.length && <EmptyState title={t('deliveries.empty')} />
+          }
+        >
           <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('deliveries.event')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('deliveries.status')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('deliveries.result')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('deliveries.duration')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('deliveries.time')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('deliveries.event')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('deliveries.status')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('deliveries.result')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('deliveries.duration')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('deliveries.time')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -265,15 +357,23 @@ export default function WebhookDetailPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          d.success ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg'
+                          d.success
+                            ? 'bg-success-soft text-success-fg'
+                            : 'bg-danger-soft text-danger-fg'
                         }`}
                       >
-                        {d.success ? t('deliveries.success') : t('deliveries.failed')}
+                        {d.success
+                          ? t('deliveries.success')
+                          : t('deliveries.failed')}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {d.duration != null
-                        ? format.number(d.duration, { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' })
+                        ? format.number(d.duration, {
+                            style: 'unit',
+                            unit: 'millisecond',
+                            unitDisplay: 'narrow',
+                          })
                         : '-'}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
@@ -284,8 +384,8 @@ export default function WebhookDetailPage() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        </QueryState>
+      </div>
 
       {(deliveryPage > 0 || (deliveryResults?.length ?? 0) > PAGE_SIZE) && (
         <PaginationControls
@@ -297,11 +397,26 @@ export default function WebhookDetailPage() {
       )}
 
       <ConfirmDialog
+        open={confirmUpdate}
+        title={t('detail.confirmUpdate')}
+        message={
+          <>
+            {form.secret && t('detail.replaceSecret')}{' '}
+            {webhook.enabled && !form.enabled && t('detail.disable')}
+          </>
+        }
+        confirmText={t('common:actions.saveChanges')}
+        confirmDisabled={!canWrite}
+        onConfirm={() => updateMutation.mutateAsync()}
+        onClose={() => setConfirmUpdate(false)}
+      />
+      <ConfirmDialog
         isOpen={showDelete}
         title={t('detail.deleteTitle')}
         message={t('detail.deleteMessage')}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
+        confirmDisabled={!canWrite}
+        onConfirm={() => deleteMutation.mutateAsync()}
+        onClose={() => setShowDelete(false)}
       />
     </div>
   );
