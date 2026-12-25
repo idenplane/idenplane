@@ -122,13 +122,13 @@ function ClientCreateForm({ name }: { name: string }) {
   if (createdSecret) {
     return (
       <div className="mx-auto max-w-2xl">
-        <div
-          role="status"
-          className="rounded-lg border border-success-soft bg-success-soft p-6"
-        >
-          <h2 className="text-lg font-semibold text-success-fg">
-            {t('create.success.title')}
-          </h2>
+        <div className="rounded-lg border border-success-soft bg-success-soft p-6">
+          {/* The status region holds the heading only, never the secret. */}
+          <div role="status">
+            <h2 className="text-lg font-semibold text-success-fg">
+              {t('create.success.title')}
+            </h2>
+          </div>
           <p className="mt-2 text-sm text-success-fg">
             {t('create.success.saveSecret')}
           </p>
