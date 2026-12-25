@@ -1,15 +1,20 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router';
 import {
   getAuthFlows,
   createAuthFlow,
+  seedDefaultFlows,
   deleteAuthFlow,
   getFlowBindingConflicts,
   type AuthFlow,
   type FlowStep,
 } from '../../api/authFlows';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { Alert, Button, QueryState, EmptyState } from '../../components/ui';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import FlowBindingsPanel from './FlowBindingsPanel';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
@@ -29,179 +34,161 @@ const NEW_FLOW_STEPS: FlowStep[] = [
 ];
 
 export default function AuthFlowListPage() {
-  const canWrite = useCanWriteRealm();
+  const { name } = useParams<{ name: string }>();
+  return name ? <FlowList key={name} name={name} /> : null;
+}
+
+function FlowList({ name }: { name: string }) {
+  const canWrite = useCanWriteRealm(name);
   const { t, rich } = useT('auth-flows');
   const format = useFormat();
-  const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
   const [deleteTarget, setDeleteTarget] = useState<AuthFlow | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const notify = useNotify();
+  const [showSeed, setShowSeed] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newFlowName, setNewFlowName] = useState('');
 
-  const { data: flows, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['auth-flows', name],
-    queryFn: () => getAuthFlows(name!),
-    enabled: !!name,
+    queryFn: () => getAuthFlows(name),
   });
 
-  const createMutation = useMutation({
+  const flows = query.data ?? [];
+  const refresh = () =>
+    qc.invalidateQueries({ queryKey: ['auth-flows', name] });
+  const seed = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => seedDefaultFlows(name),
+    onSuccess: () => {
+      notify('success', ['auth-flows', 'list.seeded']);
+      return refresh();
+    },
+  });
+  const createMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: (flowName: string) =>
-      createAuthFlow(name!, {
+      createAuthFlow(name, {
         name: flowName,
         description: '',
         isDefault: false,
         steps: NEW_FLOW_STEPS,
       }),
     onSuccess: (flow) => {
-      qc.invalidateQueries({ queryKey: ['auth-flows', name] });
+      notify('success', ['auth-flows', 'list.created']);
+      void refresh();
       navigate(`/console/realms/${name}/auth-flows/${flow.id}`);
-    },
-    onError: (err) => setCreateError(getErrorMessage(err)),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteAuthFlow(name!, id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['auth-flows', name] });
-      setDeleteTarget(null);
-      setDeleteError(null);
     },
     onError: (err) => {
-      const bindings = getFlowBindingConflicts(err);
-      setDeleteError(
-        bindings.length
-          ? t('list.stillBound', {
-              name: deleteTarget?.name ?? '',
-              bindings: bindings
-                .map((b) =>
-                  b.kind === 'realm'
-                    ? t('list.boundRealm', { name: b.realmName })
-                    : t('list.boundClient', { clientId: b.clientId }),
-                )
-                .join(t('list.bindingSeparator')),
-            })
-          : getErrorMessage(err),
-      );
-      setDeleteTarget(null);
+      if (!isAuthInterruption(err))
+        document.getElementById('new-flow-name')?.focus();
     },
   });
-
-  const duplicateMutation = useMutation({
-    mutationFn: (flow: AuthFlow) =>
-      createAuthFlow(name!, {
-        name: t('list.copyName', { name: flow.name }),
-        description: flow.description ?? '',
-        isDefault: false,
-        steps: flow.steps,
-      }),
-    onSuccess: (flow) => {
-      qc.invalidateQueries({ queryKey: ['auth-flows', name] });
-      navigate(`/console/realms/${name}/auth-flows/${flow.id}`);
+  const createError =
+    createMutation.error && !isAuthInterruption(createMutation.error)
+      ? normalizeApiError(createMutation.error, {})
+      : null;
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: (id: string) => deleteAuthFlow(name, id),
+    onSuccess: () => {
+      notify('success', ['auth-flows', 'list.deleted']);
+      void refresh();
     },
   });
-
+  const conflicts = getFlowBindingConflicts(deleteMutation.error);
   function handleCreate() {
     setNewFlowName('');
-    setCreateError(null);
+    createMutation.reset();
     setShowCreateModal(true);
   }
 
   function handleCreateConfirm() {
-    if (!newFlowName.trim()) return;
-    setCreateError(null);
+    if (!canWrite || !newFlowName.trim()) return;
     createMutation.mutate(newFlowName.trim(), {
       onSuccess: () => setShowCreateModal(false),
     });
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('list.loading')}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('list.loadFailed')}
-      </div>
-    );
-  }
-
+  const bindings = <FlowBindingsPanel realmName={name} flows={flows} />;
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('list.subtitle', { realm: <span className="font-medium">{name}</span> })}
+            {rich('list.subtitle', {
+              realm: <span className="font-medium">{name}</span>,
+            })}
           </p>
         </div>
         {canWrite && (
-          <button
-            onClick={handleCreate}
-            disabled={createMutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-          >
-            {createMutation.isPending ? t('list.creating') : t('list.create')}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setShowSeed(true)}>
+              {t('list.seed')}
+            </Button>
+            <Button onClick={handleCreate}>{t('list.create')}</Button>
+          </div>
         )}
       </div>
-
-      {createError && (
-        <div className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {createError}
-        </div>
-      )}
-
-      {deleteError && (
-        <div role="alert" className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {deleteError}
-        </div>
-      )}
-
-      {name && <FlowBindingsPanel realmName={name} flows={flows ?? []} />}
-
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line">
-          <thead className="bg-sunken">
-            <tr>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.name')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.description')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.steps')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                <span title={t('list.defaultHint')}>
-                  {t('defaultDeprecated')}
-                </span>
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.lastModified')}
-              </th>
-              <th className="px-6 py-3" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {flows && flows.length > 0 ? (
-              flows.map((flow) => (
-                <tr
-                  key={flow.id}
-                  className="hover:bg-hover"
-                >
+      <ConfirmDialog
+        isOpen={showSeed}
+        title={t('list.seed')}
+        message={t('list.seedMessage')}
+        onConfirm={() => seed.mutateAsync()}
+        onClose={() => setShowSeed(false)}
+      />
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={
+          flows.length === 0 && (
+            <>
+              {bindings}
+              <EmptyState title={t('list.empty')} />
+            </>
+          )
+        }
+      >
+        {bindings}
+        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+          <table className="min-w-full divide-y divide-line">
+            <thead className="bg-sunken">
+              <tr>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.description')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.steps')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  <span title={t('list.defaultHint')}>
+                    {t('defaultDeprecated')}
+                  </span>
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.lastModified')}
+                </th>
+                <th className="px-6 py-3" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {flows.map((flow) => (
+                <tr key={flow.id} className="hover:bg-hover">
                   <td className="whitespace-nowrap px-6 py-4">
                     <button
-                      onClick={() => navigate(`/console/realms/${name}/auth-flows/${flow.id}`)}
+                      onClick={() =>
+                        navigate(
+                          `/console/realms/${name}/auth-flows/${flow.id}`,
+                        )
+                      }
                       className="text-sm font-medium text-accent hover:text-accent"
                     >
                       {flow.name}
@@ -226,20 +213,16 @@ export default function AuthFlowListPage() {
                   <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                     <div className="flex justify-end gap-2">
                       <button
-                        onClick={() => navigate(`/console/realms/${name}/auth-flows/${flow.id}`)}
+                        onClick={() =>
+                          navigate(
+                            `/console/realms/${name}/auth-flows/${flow.id}`,
+                          )
+                        }
                         className="rounded px-2 py-1 text-xs font-medium text-accent hover:bg-accent-soft"
                       >
                         {t('common:actions.edit')}
                       </button>
-                      {canWrite && (
-                        <button
-                          onClick={() => duplicateMutation.mutate(flow)}
-                          disabled={duplicateMutation.isPending}
-                          className="rounded px-2 py-1 text-xs font-medium text-muted hover:bg-hover"
-                        >
-                          {t('list.duplicate')}
-                        </button>
-                      )}
+                      {canWrite && <DuplicateFlow flow={flow} realm={name} />}
                       {canWrite && (
                         <button
                           onClick={() => setDeleteTarget(flow)}
@@ -251,31 +234,45 @@ export default function AuthFlowListPage() {
                     </div>
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
-                  {t('list.empty')}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </QueryState>
 
-      <ConfirmDialog
-        isOpen={deleteTarget !== null}
-        title={t('list.deleteTitle')}
-        message={t('list.deleteMessage', { name: deleteTarget?.name ?? '' })}
-        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      {deleteTarget && (
+        <ConfirmDialog
+          isOpen
+          title={t('list.deleteTitle')}
+          message={
+            conflicts.length
+              ? t('list.stillBound', {
+                  name: deleteTarget.name,
+                  bindings: conflicts
+                    .map((b) =>
+                      b.kind === 'realm'
+                        ? t('list.boundRealm', { name: b.realmName })
+                        : t('list.boundClient', { clientId: b.clientId }),
+                    )
+                    .join(t('list.bindingSeparator')),
+                })
+              : t('list.deleteMessage', { name: deleteTarget.name })
+          }
+          onConfirm={() => deleteMutation.mutateAsync(deleteTarget.id)}
+          onClose={() => {
+            setDeleteTarget(null);
+            deleteMutation.reset();
+          }}
+        />
+      )}
 
-      {showCreateModal && (
+      {canWrite && showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div
             className="fixed inset-0 bg-black/50"
-            onClick={() => setShowCreateModal(false)}
+            onClick={() =>
+              !createMutation.isPending && setShowCreateModal(false)
+            }
             aria-hidden="true"
           />
           <div
@@ -284,15 +281,24 @@ export default function AuthFlowListPage() {
             aria-labelledby="create-flow-dialog-title"
             className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-xl"
           >
-            <h3 id="create-flow-dialog-title" className="text-lg font-semibold text-fg">
+            <h3
+              id="create-flow-dialog-title"
+              className="text-lg font-semibold text-fg"
+            >
               {t('list.createTitle')}
             </h3>
             <div className="mt-4">
-              <label htmlFor="new-flow-name" className="mb-1.5 block text-sm font-medium text-muted">
+              <label
+                htmlFor="new-flow-name"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('list.flowName')}
               </label>
               <input
                 id="new-flow-name"
+                readOnly={createMutation.isPending}
+                aria-invalid={!!createError}
+                aria-describedby={createError ? 'flow-name-error' : undefined}
                 type="text"
                 value={newFlowName}
                 onChange={(e) => setNewFlowName(e.target.value)}
@@ -303,28 +309,60 @@ export default function AuthFlowListPage() {
               />
             </div>
             {createError && (
-              <p className="mt-2 text-sm text-danger">{createError}</p>
+              <Alert id="flow-name-error" className="mt-2">
+                {createError.message}
+              </Alert>
             )}
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
+                disabled={createMutation.isPending}
                 onClick={() => setShowCreateModal(false)}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
                 {t('common:actions.cancel')}
               </button>
-              <button
-                type="button"
+              <Button
                 onClick={handleCreateConfirm}
-                disabled={!newFlowName.trim() || createMutation.isPending}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
+                disabled={!newFlowName.trim()}
+                loading={createMutation.isPending}
               >
-                {createMutation.isPending ? t('list.creating') : t('common:actions.create')}
-              </button>
+                {t('common:actions.create')}
+              </Button>
             </div>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function DuplicateFlow({ realm, flow }: { realm: string; flow: AuthFlow }) {
+  const { t } = useT('auth-flows');
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const duplicate = useActionMutation({
+    success: ['auth-flows', 'list.duplicated'],
+    mutationFn: () =>
+      createAuthFlow(realm, {
+        name: t('list.copyName', { name: flow.name }),
+        description: flow.description ?? '',
+        isDefault: false,
+        steps: flow.steps,
+      }),
+    onSuccess: (created) => {
+      qc.invalidateQueries({ queryKey: ['auth-flows', realm] });
+      navigate('/console/realms/' + realm + '/auth-flows/' + created.id);
+    },
+  });
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      onClick={() => duplicate.mutate()}
+      loading={duplicate.isPending}
+    >
+      {t('list.duplicate')}
+    </Button>
   );
 }

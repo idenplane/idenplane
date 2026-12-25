@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, act, waitForElementToBeRemoved, within } from '@testing-library/react';
+import { screen, waitFor, act, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/mocks/server';
 import { render } from '../../test/utils';
@@ -68,10 +68,10 @@ describe('UpgradeStatusPage', () => {
       }),
     );
     renderUpgradeStatusPage();
-    expect(screen.getByText(/loading/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/loading upgrade status/i).length).toBeGreaterThan(0);
     // Drain the delayed response before the test ends — see DashboardPage.test.tsx
     // for why an in-flight request outliving the test breaks the whole run.
-    await waitForElementToBeRemoved(() => screen.queryByText(/loading/i));
+    await waitFor(() => expect(screen.queryByText(/loading/i)).not.toBeInTheDocument());
   });
 
   it('displays failed status correctly', async () => {
