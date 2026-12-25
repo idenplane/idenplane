@@ -105,11 +105,11 @@ export default function SetupWizardPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-sunken px-4">
         <div className="mx-auto w-full max-w-lg rounded-lg bg-surface p-8 text-center shadow-lg">
-          <h1 className="text-2xl font-bold text-fg">
-            <span role="status">
+          <div role="status">
+            <h1 className="text-2xl font-bold text-fg">
               {draft.skipped ? t('page.skippedTitle') : t('page.completeTitle')}
-            </span>
-          </h1>
+            </h1>
+          </div>
           {created ? (
             <>
               <p className="mt-2 text-sm text-subtle">
