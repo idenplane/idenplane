@@ -93,6 +93,7 @@ export default function Layout() {
           ? [{ to: `/console/realms/${currentRealm}/theme-builder`, label: t('nav.themeBuilder'), icon: Icons.Sun }]
           : []),
         { to: `/console/realms/${currentRealm}/nhi`, label: t('nav.nhi'), icon: Icons.Server },
+        { to: `/console/realms/${currentRealm}/nhi-analytics`, label: t('breadcrumbs.nhiAnalytics'), icon: Icons.Trend },
         // Imports run through /admin/migration, a server-wide (super-admin) API.
         ...(permissions.canManageServer
           ? [{ to: `/console/realms/${currentRealm}/migration`, label: t('nav.migration'), icon: Icons.Download }]

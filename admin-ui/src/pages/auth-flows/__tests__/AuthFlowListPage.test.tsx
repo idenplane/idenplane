@@ -16,7 +16,9 @@ function renderPage(realm = 'test-realm') {
 describe('AuthFlowListPage', () => {
   it('shows a loading state initially', () => {
     renderPage();
-    expect(screen.getByText(/loading authentication flows/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/loading authentication flows/i),
+    ).toBeInTheDocument();
   });
 
   it('renders flow rows after data loads', async () => {
@@ -42,20 +44,26 @@ describe('AuthFlowListPage', () => {
   it('renders the Create Flow button', async () => {
     renderPage();
     await screen.findByText('Basic Login');
-    expect(screen.getByRole('button', { name: /create flow/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /create flow/i }),
+    ).toBeInTheDocument();
   });
 
   it('shows Default badge for the default flow, with the column marked deprecated', async () => {
     renderPage();
     await screen.findByText('Basic Login');
     expect(screen.getByText('Default (deprecated)')).toBeInTheDocument();
-    const badge = screen.getAllByText('Default').find((el) => el.tagName === 'SPAN');
+    const badge = screen
+      .getAllByText('Default')
+      .find((el) => el.tagName === 'SPAN');
     expect(badge).toBeInTheDocument();
   });
 
   it('renders the flow bindings panel', async () => {
     renderPage();
-    expect(await screen.findByRole('heading', { name: /flow bindings/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /flow bindings/i }),
+    ).toBeInTheDocument();
   });
 
   it('creates new flows with a valid starter step', async () => {
@@ -63,16 +71,78 @@ describe('AuthFlowListPage', () => {
     server.use(
       http.post('/admin/realms/:name/auth-flows', async ({ request }) => {
         body = (await request.json()) as { steps?: unknown[] };
-        return HttpResponse.json(makeAuthFlow({ id: 'new-flow-1' }), { status: 201 });
+        return HttpResponse.json(makeAuthFlow({ id: 'new-flow-1' }), {
+          status: 201,
+        });
       }),
     );
     renderPage();
     await screen.findByText('Basic Login');
     fireEvent.click(screen.getByRole('button', { name: /create flow/i }));
-    fireEvent.change(screen.getByLabelText(/flow name/i), { target: { value: 'New' } });
+    fireEvent.change(screen.getByLabelText(/flow name/i), {
+      target: { value: 'New' },
+    });
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
     await waitFor(() => expect(body).toBeDefined());
-    expect(body?.steps).toEqual([expect.objectContaining({ type: 'password', order: 1 })]);
+    expect(body?.steps).toEqual([
+      expect.objectContaining({ type: 'password', order: 1 }),
+    ]);
+    expect(
+      await screen.findByText('Authentication flow created.'),
+    ).toBeVisible();
+  });
+
+  it('keeps a rejected name editable in the create dialog on keyboard submission', async () => {
+    server.use(
+      http.post('/admin/realms/:name/auth-flows', () =>
+        HttpResponse.json(
+          { message: 'Flow name already in use' },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderPage();
+    await screen.findByText('Basic Login');
+    fireEvent.click(screen.getByRole('button', { name: 'Create Flow' }));
+    const field = screen.getByLabelText('Flow Name');
+    fireEvent.change(field, { target: { value: 'Basic Login' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(
+      await within(screen.getByRole('dialog')).findByRole('alert'),
+    ).toHaveTextContent('Flow name already in use');
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('Basic Login');
+  });
+
+  it('shows progress only for the row being duplicated and announces the copy', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    server.use(
+      http.post('/admin/realms/:name/auth-flows', async () => {
+        calls++;
+        await pending;
+        return HttpResponse.json(makeAuthFlow({ id: 'copy' }), { status: 201 });
+      }),
+    );
+    renderPage();
+    const [first, second] = await screen.findAllByRole('button', {
+      name: 'Duplicate',
+    });
+    fireEvent.click(first);
+    fireEvent.click(first);
+    try {
+      await waitFor(() => expect(first).toHaveAttribute('aria-busy', 'true'));
+      expect(second).toBeEnabled();
+    } finally {
+      release();
+    }
+    expect(
+      await screen.findByText('Authentication flow duplicated.'),
+    ).toBeVisible();
+    expect(calls).toBe(1);
   });
 
   it('explains a 409 when deleting a bound flow', async () => {
@@ -96,7 +166,40 @@ describe('AuthFlowListPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^delete$/i })[0]);
     const dialog = await screen.findByRole('alertdialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /confirm/i }));
-    expect(await screen.findByText(/still bound to realm test-realm, client web/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/still bound to realm test-realm, client web/i),
+    ).toBeInTheDocument();
+  });
+
+  it('confirms seeding and refreshes the empty list after a 204', async () => {
+    let calls = 0;
+    server.use(
+      http.get('/admin/realms/test-realm/auth-flows', () =>
+        HttpResponse.json(
+          calls ? [makeAuthFlow({ name: 'Simple Login' })] : [],
+        ),
+      ),
+      http.post('/admin/realms/test-realm/auth-flows/seed-defaults', () => {
+        calls++;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderPage();
+    await screen.findByText(/no authentication flows found/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Seed default flows' }));
+    expect(calls).toBe(0);
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm',
+      }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Simple Login' }),
+    ).toBeVisible();
+    expect(
+      await screen.findByText('Default flows are available.'),
+    ).toBeVisible();
+    expect(calls).toBe(1);
   });
 
   it('shows the step count for each flow', async () => {
@@ -110,8 +213,12 @@ describe('AuthFlowListPage', () => {
   it('renders Duplicate and Delete buttons for each flow', async () => {
     renderPage();
     await screen.findByText('Basic Login');
-    expect(screen.getAllByRole('button', { name: /duplicate/i }).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByRole('button', { name: /delete/i }).length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByRole('button', { name: /duplicate/i }).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getAllByRole('button', { name: /delete/i }).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('shows empty state when no flows exist', async () => {
@@ -140,7 +247,11 @@ describe('AuthFlowListPage', () => {
     server.use(
       http.get('/admin/realms/:name/auth-flows', () =>
         HttpResponse.json([
-          makeAuthFlow({ id: 'flow-1', name: 'My Flow', description: 'Custom description' }),
+          makeAuthFlow({
+            id: 'flow-1',
+            name: 'My Flow',
+            description: 'Custom description',
+          }),
         ]),
       ),
     );

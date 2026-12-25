@@ -72,11 +72,10 @@ export async function updateUser(
   return data;
 }
 
-export async function deleteUser(
-  realmName: string,
-  id: string,
-): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${id}`);
+export async function deleteUser(realmName: string, id: string): Promise<void> {
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/users/${id}`,
+  );
 }
 
 export async function resetPassword(
@@ -96,7 +95,25 @@ export async function unlockUser(
   userId: string,
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${encodeURIComponent(realmName)}/brute-force/users/${userId}/unlock`,
+    `/realms/${encodeURIComponent(realmName)}/brute-force/users/${encodeURIComponent(userId)}/unlock`,
+  );
+}
+
+export async function sendVerificationEmail(
+  realmName: string,
+  userId: string,
+): Promise<void> {
+  await apiClient.post(
+    `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/send-verification-email`,
+  );
+}
+
+export async function resetTotpMfa(
+  realmName: string,
+  userId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/mfa/totp`,
   );
 }
 
@@ -128,7 +145,9 @@ export async function resetSmsMfa(
   realmName: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/sms`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/sms`,
+  );
 }
 
 /** Turn off only the user's email codes (keeps the other factors). */
@@ -136,7 +155,9 @@ export async function resetEmailMfa(
   realmName: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/email`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa/email`,
+  );
 }
 
 /**
@@ -148,9 +169,12 @@ export async function resetMfa(
   userId: string,
   options: { keepPasskeys?: boolean } = {},
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa`, {
-    params: options.keepPasskeys ? { keepPasskeys: 'true' } : undefined,
-  });
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/mfa`,
+    {
+      params: options.keepPasskeys ? { keepPasskeys: 'true' } : undefined,
+    },
+  );
 }
 
 export interface UserPasskey {
@@ -253,7 +277,10 @@ export async function endImpersonation(
   realmName: string,
   impersonationSessionId: string,
 ): Promise<void> {
-  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/impersonation/end`, {
-    impersonationSessionId,
-  });
+  await apiClient.post(
+    `/realms/${encodeURIComponent(realmName)}/impersonation/end`,
+    {
+      impersonationSessionId,
+    },
+  );
 }

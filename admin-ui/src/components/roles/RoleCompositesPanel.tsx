@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getRealmRoles,
   getClientRoles,
@@ -9,8 +9,12 @@ import {
   type ContainedRole,
 } from '../../api/roles';
 import { getClients } from '../../api/clients';
-import { getErrorMessage } from '../../utils/getErrorMessage';
-import { Switch } from '../ui';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import ConfirmDialog from '../ConfirmDialog';
+import { Alert, Button, Icons, QueryState, Switch } from '../ui';
 import { useT } from '../../i18n';
 
 type RoleCompositesPanelProps = {
@@ -40,6 +44,8 @@ export default function RoleCompositesPanel({
 }: RoleCompositesPanelProps) {
   const { t } = useT('roles');
   const queryClient = useQueryClient();
+  const notify = useNotify();
+  const [target, setTarget] = useState<ContainedRole | null>(null);
   const [turnedOn, setTurnedOn] = useState(false);
   const [source, setSource] = useState('');
   const [selected, setSelected] = useState('');
@@ -50,24 +56,29 @@ export default function RoleCompositesPanel({
     roleName,
   ];
 
-  const { data: contained, isLoading } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: compositesKey,
     queryFn: () => getRoleComposites(realmName, roleName, owner?.id),
   });
+  const contained = query.data;
   const composite = (contained?.length ?? 0) > 0;
   const showPicker = composite || turnedOn;
 
-  const { data: realmRoles } = useQuery({
+  const realmRoles = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['roles', realmName],
     queryFn: () => getRealmRoles(realmName),
     enabled: showPicker && canWrite && !source,
   });
-  const { data: clients } = useQuery({
+  const clients = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clients', realmName],
     queryFn: () => getClients(realmName),
     enabled: showPicker && canWrite,
   });
-  const { data: clientRoles } = useQuery({
+  const clientRoles = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clientRoles', realmName, source],
     queryFn: () => getClientRoles(realmName, source),
     enabled: showPicker && canWrite && !!source,
@@ -75,6 +86,10 @@ export default function RoleCompositesPanel({
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: compositesKey });
+    queryClient.invalidateQueries({
+      queryKey: ['userEffectiveRoles', realmName],
+    });
+    queryClient.invalidateQueries({ queryKey: ['users', realmName] });
     queryClient.invalidateQueries({
       queryKey: owner ? ['clientRoles', realmName] : ['roles', realmName],
     });
@@ -85,15 +100,18 @@ export default function RoleCompositesPanel({
       ? { clientRoles: [{ clientId, roles: [name] }] }
       : { realmRoles: [name] };
 
-  const addMutation = useMutation({
+  const addMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: () =>
       addRoleComposites(realmName, roleName, body(selected, source), owner?.id),
     onSuccess: () => {
+      notify('success', ['roles', 'composites.added']);
       setSelected('');
       refresh();
     },
   });
-  const removeMutation = useMutation({
+  const removeMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: (role: ContainedRole) =>
       removeRoleComposites(
         realmName,
@@ -101,7 +119,10 @@ export default function RoleCompositesPanel({
         body(role.name, role.client?.clientId ?? ''),
         owner?.id,
       ),
-    onSuccess: refresh,
+    onSuccess: () => {
+      notify('success', ['roles', 'composites.removed']);
+      refresh();
+    },
   });
 
   const containedKeys = new Set(
@@ -109,143 +130,187 @@ export default function RoleCompositesPanel({
   );
   // Never the role itself.
   const ownSource = owner?.clientId ?? '';
-  const options = (source ? clientRoles : realmRoles)?.filter(
+  const roles = source ? clientRoles : realmRoles;
+  const options = roles.data?.filter(
     (r) =>
       !(source === ownSource && r.name === roleName) &&
       !containedKeys.has(`${source}/${r.name}`),
   );
 
-  if (isLoading)
-    return <p className="text-sm text-subtle">{t('composites.loading')}</p>;
-
+  const failure =
+    addMutation.isError && !isAuthInterruption(addMutation.error)
+      ? normalizeApiError(addMutation.error, {})
+      : null;
+  useEffect(() => {
+    if (addMutation.isError && !isAuthInterruption(addMutation.error))
+      document.getElementById('composite-role-' + roleName)?.focus();
+  }, [addMutation.isError, addMutation.error, roleName]);
   return (
-    <div className="space-y-4">
-      <Switch
-        checked={showPicker}
-        onChange={setTurnedOn}
-        disabled={!canWrite || composite}
-        label={t('composites.switch')}
-        hint={
-          composite
-            ? t('composites.hintOn', { role: roleName })
-            : t('composites.hintOff', { role: roleName })
-        }
-      />
+    <QueryState
+      query={query}
+      loading={t('composites.loading')}
+      failed={t('composites.loadFailed')}
+      notFound={t('users.notFound')}
+    >
+      <div className="space-y-4">
+        <Switch
+          checked={showPicker}
+          onChange={setTurnedOn}
+          disabled={!canWrite || composite || addMutation.isPending}
+          label={t('composites.switch')}
+          hint={
+            composite
+              ? t('composites.hintOn', { role: roleName })
+              : t('composites.hintOff', { role: roleName })
+          }
+        />
 
-      {showPicker && (
-        <>
-          <div>
-            <h3 className="mb-2 text-sm font-medium text-muted">
-              {t('associatedRoles')}
-            </h3>
-            {composite ? (
-              <div className="flex flex-wrap gap-2">
-                {contained!.map((role) => (
-                  <span
-                    key={role.id}
-                    className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-sm font-medium text-accent"
-                  >
-                    {label(role)}
-                    {canWrite && (
-                      <button
-                        type="button"
-                        aria-label={t('composites.remove', {
-                          role: label(role),
-                        })}
-                        onClick={() => removeMutation.mutate(role)}
-                        className="ms-1 text-accent hover:text-accent"
-                      >
-                        <svg
-                          className="h-3.5 w-3.5"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M6 18L18 6M6 6l12 12"
-                          />
-                        </svg>
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-subtle">{t('composites.none')}</p>
-            )}
-          </div>
-
-          {canWrite && (
-            <div className="grid grid-cols-1 items-end gap-3 border-t border-line pt-4 md:grid-cols-[1fr_1fr_auto]">
-              <div>
-                <label
-                  htmlFor={`composite-source-${roleName}`}
-                  className="mb-1.5 block text-sm font-medium text-muted"
-                >
-                  {t('composites.rolesOf')}
-                </label>
-                <select
-                  id={`composite-source-${roleName}`}
-                  value={source}
-                  onChange={(e) => {
-                    setSource(e.target.value);
-                    setSelected('');
-                  }}
-                  className={selectClass}
-                >
-                  <option value="">{t('composites.theRealm')}</option>
-                  {clients?.map((c) => (
-                    <option key={c.id} value={c.clientId}>
-                      {t('composites.clientOption', { clientId: c.clientId })}
-                    </option>
+        {showPicker && (
+          <>
+            <div>
+              <h3 className="mb-2 text-sm font-medium text-muted">
+                {t('associatedRoles')}
+              </h3>
+              {composite ? (
+                <div className="flex flex-wrap gap-2">
+                  {contained?.map((role) => (
+                    <span
+                      key={role.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-sm font-medium text-accent"
+                    >
+                      {label(role)}
+                      {canWrite && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          icon={Icons.X}
+                          aria-label={t('composites.remove', {
+                            role: label(role),
+                          })}
+                          loading={
+                            removeMutation.isPending && target?.id === role.id
+                          }
+                          onClick={() => setTarget(role)}
+                        />
+                      )}
+                    </span>
                   ))}
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor={`composite-role-${roleName}`}
-                  className="mb-1.5 block text-sm font-medium text-muted"
-                >
-                  {t('composites.roleToAdd')}
-                </label>
-                <select
-                  id={`composite-role-${roleName}`}
-                  value={selected}
-                  onChange={(e) => setSelected(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="">{t('composites.selectRole')}</option>
-                  {options?.map((r) => (
-                    <option key={r.id} value={r.name}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={() => addMutation.mutate()}
-                disabled={!selected || addMutation.isPending}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-              >
-                {t('common:actions.add')}
-              </button>
-            </div>
-          )}
-
-          {(addMutation.isError || removeMutation.isError) && (
-            <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(
-                addMutation.error ?? removeMutation.error,
-                t('composites.updateFailed'),
+                </div>
+              ) : (
+                <p className="text-sm text-subtle">{t('composites.none')}</p>
               )}
             </div>
-          )}
-        </>
-      )}
-    </div>
+
+            {canWrite && (
+              <div className="grid grid-cols-1 items-end gap-3 border-t border-line pt-4 md:grid-cols-[1fr_1fr_auto]">
+                <QueryState
+                  query={clients}
+                  loading={t('common:status.loading')}
+                  failed={t('composites.clientsFailed')}
+                >
+                  <div>
+                    <label
+                      htmlFor={`composite-source-${roleName}`}
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
+                      {t('composites.rolesOf')}
+                    </label>
+                    <select
+                      id={`composite-source-${roleName}`}
+                      disabled={addMutation.isPending}
+                      value={source}
+                      onChange={(e) => {
+                        addMutation.reset();
+                        setSource(e.target.value);
+                        setSelected('');
+                      }}
+                      className={selectClass}
+                    >
+                      <option value="">{t('composites.theRealm')}</option>
+                      {clients.data?.map((c) => (
+                        <option key={c.id} value={c.clientId}>
+                          {t('composites.clientOption', {
+                            clientId: c.clientId,
+                          })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </QueryState>
+                <QueryState
+                  query={roles}
+                  loading={t('list.loading')}
+                  failed={t('list.loadFailed')}
+                  empty={
+                    !options?.length && (
+                      <p className="text-sm text-muted">
+                        {t('composites.noOptions')}
+                      </p>
+                    )
+                  }
+                >
+                  <div>
+                    <label
+                      htmlFor={`composite-role-${roleName}`}
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
+                      {t('composites.roleToAdd')}
+                    </label>
+                    <select
+                      id={`composite-role-${roleName}`}
+                      value={selected}
+                      disabled={addMutation.isPending}
+                      aria-invalid={!!failure}
+                      aria-describedby={
+                        failure ? 'composite-error-' + roleName : undefined
+                      }
+                      onChange={(e) => {
+                        setSelected(e.target.value);
+                        addMutation.reset();
+                      }}
+                      className={selectClass}
+                    >
+                      <option value="">{t('composites.selectRole')}</option>
+                      {options?.map((r) => (
+                        <option key={r.id} value={r.name}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </QueryState>
+                <Button
+                  loading={addMutation.isPending}
+                  onClick={() => addMutation.mutate()}
+                  disabled={
+                    !roles.isSuccess ||
+                    !options?.some((role) => role.name === selected)
+                  }
+                >
+                  {t('common:actions.add')}
+                </Button>
+              </div>
+            )}
+            {failure && (
+              <Alert id={'composite-error-' + roleName}>
+                {failure.message}
+              </Alert>
+            )}
+          </>
+        )}
+        {canWrite && target && (
+          <ConfirmDialog
+            isOpen
+            title={t('composites.remove', { role: label(target) })}
+            message={t('composites.confirmRemove', {
+              role: label(target),
+              owner: roleName,
+            })}
+            onClose={() => setTarget(null)}
+            onConfirm={() => removeMutation.mutateAsync(target)}
+          />
+        )}
+      </div>
+    </QueryState>
   );
 }
