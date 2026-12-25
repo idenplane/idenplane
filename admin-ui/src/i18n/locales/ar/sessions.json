@@ -6,7 +6,7 @@
   "activeCount_few": "{{count}} جلسات نشطة",
   "activeCount_many": "{{count}} جلسة نشطة",
   "activeCount_other": "{{count}} جلسة نشطة",
-  "loadFailed": "تعذّر تحميل البيانات: {{message}}",
+  "loadFailed": "تعذّر تحميل الجلسات.",
   "loading": "جارٍ تحميل الجلسات...",
   "empty": "لا توجد جلسات نشطة.",
   "tableLabel": "الجلسات النشطة",
@@ -18,5 +18,11 @@
   "columns.expires": "الانتهاء",
   "columns.actions": "الإجراءات",
   "revoke": "إبطال",
-  "revokeLabel": "إبطال جلسة {{user}}"
+  "revokeLabel": "إبطال جلسة {{user}}",
+  "revokeAll": "إبطال الكل",
+  "confirm": "هل تريد إبطال جلسة {{type}} التي بدأها «{{user}}» في {{date}}؟",
+  "confirmAll": "هل تريد تسجيل خروج المستخدم من جميع الجلسات؟ سيؤدي ذلك أيضًا إلى إبطال الوصول دون اتصال.",
+  "confirmOffline": "هل تريد إبطال الوصول دون اتصال للجلسة التي بدأت في {{date}}؟",
+  "revoked": "تم إبطال الجلسة.",
+  "allRevoked": "تم إبطال جميع الجلسات."
 }

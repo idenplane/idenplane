@@ -1,9 +1,12 @@
+import { Button } from '../../components/ui';
 import { useState, type FormEvent } from 'react';
-import { Link, useParams, useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useParams, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { createOrganization } from '../../api/organizations';
 import { useT } from '../../i18n';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { markInlineFeedback } from '../../utils/getErrorMessage';
+import { useFormFeedback } from '../identity-providers/useFormFeedback';
 
 export default function OrganizationCreatePage() {
   const { t } = useT('organizations');
@@ -22,7 +25,9 @@ export default function OrganizationCreatePage() {
     enabled: true,
   });
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    success: ['organizations', 'create.success'],
+    onError: markInlineFeedback,
     mutationFn: () =>
       createOrganization(name!, {
         slug: form.slug,
@@ -40,6 +45,8 @@ export default function OrganizationCreatePage() {
     },
   });
 
+  const feedback = useFormFeedback(mutation.error, t('create.failed'));
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     mutation.mutate();
@@ -52,143 +59,184 @@ export default function OrganizationCreatePage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-fg">{t('form.general')}</h2>
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
+        <fieldset disabled={mutation.isPending} className="min-w-0 space-y-6">
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold text-fg">
+              {t('form.general')}
+            </h2>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.slugRequired')}
-              </label>
-              <input
-                id="field-org-slug"
-                type="text"
-                dir="ltr"
-                required
-                pattern="^[a-z0-9-]+$"
-                title={t('form.slugHint')}
-                placeholder="my-org"
-                value={form.slug}
-                onChange={(e) => set('slug', e.target.value)}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-              <p className="mt-1 text-xs text-subtle">{t('form.slugHint')}</p>
-            </div>
-            <div>
-              <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.nameRequired')}
-              </label>
-              <input
-                id="field-org-name"
-                type="text"
-                required
-                value={form.name}
-                onChange={(e) => set('name', e.target.value)}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.displayName')}
-              </label>
-              <input
-                id="field-org-displayName"
-                type="text"
-                value={form.displayName}
-                onChange={(e) => set('displayName', e.target.value)}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.logoUrl')}
-              </label>
-              <input
-                id="field-org-logoUrl"
-                type="url"
-                dir="ltr"
-                value={form.logoUrl}
-                onChange={(e) => set('logoUrl', e.target.value)}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('form.description')}
-            </label>
-            <textarea
-              id="field-org-description"
-              rows={3}
-              value={form.description}
-              onChange={(e) => set('description', e.target.value)}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.primaryColor')}
-              </label>
-              <input
-                id="field-org-primaryColor"
-                type="color"
-                value={form.primaryColor}
-                onChange={(e) => set('primaryColor', e.target.value)}
-                className="h-10 w-full cursor-pointer rounded-md border border-line-strong px-1 py-1"
-              />
-            </div>
-            <div className="space-y-3 pt-6">
-              <label className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="field-org-slug"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('form.slugRequired')}
+                </label>
                 <input
-                  type="checkbox"
-                  id="field-org-requireMfa"
-                  checked={form.requireMfa}
-                  onChange={(e) => set('requireMfa', e.target.checked)}
-                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  {...feedback.field('slug')}
+                  id="field-org-slug"
+                  type="text"
+                  dir="ltr"
+                  required
+                  pattern="^[a-z0-9-]+$"
+                  title={t('form.slugHint')}
+                  placeholder="my-org"
+                  value={form.slug}
+                  onChange={(e) => set('slug', e.target.value)}
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
-                <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
-              </label>
-              <label className="flex items-center gap-2">
+                {feedback.message('slug')}
+                <p className="mt-1 text-xs text-subtle">{t('form.slugHint')}</p>
+              </div>
+              <div>
+                <label
+                  htmlFor="field-org-name"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('form.nameRequired')}
+                </label>
                 <input
-                  type="checkbox"
-                  id="field-org-enabled"
-                  checked={form.enabled}
-                  onChange={(e) => set('enabled', e.target.checked)}
-                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  {...feedback.field('name')}
+                  id="field-org-name"
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={(e) => set('name', e.target.value)}
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
-                <span className="text-sm font-medium text-muted">{t('common:status.enabled')}</span>
+                {feedback.message('name')}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="field-org-displayName"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('form.displayName')}
+                </label>
+                <input
+                  {...feedback.field('displayName')}
+                  id="field-org-displayName"
+                  type="text"
+                  value={form.displayName}
+                  onChange={(e) => set('displayName', e.target.value)}
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                />
+                {feedback.message('displayName')}
+              </div>
+              <div>
+                <label
+                  htmlFor="field-org-logoUrl"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('form.logoUrl')}
+                </label>
+                <input
+                  {...feedback.field('logoUrl')}
+                  id="field-org-logoUrl"
+                  type="url"
+                  dir="ltr"
+                  value={form.logoUrl}
+                  onChange={(e) => set('logoUrl', e.target.value)}
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                />
+                {feedback.message('logoUrl')}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="field-org-description"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.description')}
               </label>
+              <textarea
+                {...feedback.field('description')}
+                id="field-org-description"
+                rows={3}
+                value={form.description}
+                onChange={(e) => set('description', e.target.value)}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+              {feedback.message('description')}
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="field-org-primaryColor"
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {t('form.primaryColor')}
+                </label>
+                <input
+                  {...feedback.field('primaryColor')}
+                  id="field-org-primaryColor"
+                  type="color"
+                  value={form.primaryColor}
+                  onChange={(e) => set('primaryColor', e.target.value)}
+                  className="h-10 w-full cursor-pointer rounded-md border border-line-strong px-1 py-1"
+                />
+                {feedback.message('primaryColor')}
+              </div>
+              <div className="space-y-3 pt-6">
+                <label className="flex items-center gap-2">
+                  <input
+                    {...feedback.field('requireMfa')}
+                    type="checkbox"
+                    id="field-org-requireMfa"
+                    checked={form.requireMfa}
+                    onChange={(e) => set('requireMfa', e.target.checked)}
+                    className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  {feedback.message('requireMfa')}
+                  <span className="text-sm font-medium text-muted">
+                    {t('form.requireMfa')}
+                  </span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    {...feedback.field('enabled')}
+                    type="checkbox"
+                    id="field-org-enabled"
+                    checked={form.enabled}
+                    onChange={(e) => set('enabled', e.target.checked)}
+                    className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  {feedback.message('enabled')}
+                  <span className="text-sm font-medium text-muted">
+                    {t('common:status.enabled')}
+                  </span>
+                </label>
+              </div>
             </div>
           </div>
-        </div>
-
-        {mutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(mutation.error, t('create.failed'))}
-          </div>
-        )}
+        </fieldset>
+        {feedback.summary}
 
         <div className="flex justify-end gap-3 border-t border-line pt-4">
-          <Link
-            to={`/console/realms/${name}/organizations`}
-            className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
+          <Button
+            variant="secondary"
+            disabled={mutation.isPending}
+            onClick={() => navigate(`/console/realms/${name}/organizations`)}
           >
             {t('common:actions.cancel')}
-          </Link>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={mutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            loading={mutation.isPending}
+            loadingLabel={t('create.creating')}
           >
-            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
-          </button>
+            {t('common:actions.create')}
+          </Button>
         </div>
       </form>
     </div>

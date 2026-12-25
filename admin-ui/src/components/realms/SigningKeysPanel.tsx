@@ -1,22 +1,33 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { SIGNING_ALGORITHMS, type Realm, type SigningAlgorithm } from '../../types';
-import { getSigningKeys, retireSigningKey, rotateSigningKey, type SigningKey } from '../../api/realms';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import ConfirmationReason from './ConfirmationReason';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  SIGNING_ALGORITHMS,
+  type Realm,
+  type SigningAlgorithm,
+} from '../../types';
+import {
+  getSigningKeys,
+  retireSigningKey,
+  rotateSigningKey,
+  type SigningKey,
+} from '../../api/realms';
 import ConfirmDialog from '../ConfirmDialog';
 import { SuperAdminOnly } from '../PermissionGate';
-import { Alert, Badge, Button } from '../ui';
+import { Alert, Badge, Button, QueryState, EmptyState } from '../ui';
 import SigningKeyRotationSettings from './SigningKeyRotationSettings';
-import { useT, useFormat, type Formatter, type TranslationKey, type Translator } from '../../i18n';
+import {
+  useT,
+  useFormat,
+  type Formatter,
+  type TranslationKey,
+  type Translator,
+} from '../../i18n';
 
 type T = Translator<'realms'>['t'];
 
 type Props = { realm: Realm };
-
-function errorMessage(err: unknown, fallback: string): string {
-  const e = err as { response?: { data?: { message?: string | string[] } }; message?: string };
-  const m = e?.response?.data?.message ?? e?.message ?? fallback;
-  return Array.isArray(m) ? m.join(', ') : m;
-}
 
 function keyStatus(k: SigningKey, t: T, format: Formatter) {
   if (k.status === 'next') {
@@ -28,7 +39,8 @@ function keyStatus(k: SigningKey, t: T, format: Formatter) {
       </Badge>
     );
   }
-  if (k.current) return <Badge variant="success">{t('keys.status.current')}</Badge>;
+  if (k.current)
+    return <Badge variant="success">{t('keys.status.current')}</Badge>;
   return (
     <Badge variant="neutral">
       {k.retiresAt
@@ -80,7 +92,12 @@ export default function SigningKeysPanel({ realm }: Props) {
   const format = useFormat();
   const queryClient = useQueryClient();
   const queryKey = ['realm-signing-keys', realm.name];
-  const { data: keys, isLoading, error } = useQuery({ queryKey, queryFn: () => getSigningKeys(realm.name) });
+  const query = useQuery({
+    queryKey,
+    queryFn: () => getSigningKeys(realm.name),
+    meta: { feedback: 'local' },
+  });
+  const keys = query.data ?? [];
 
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [retirePrevious, setRetirePrevious] = useState(false);
@@ -88,27 +105,36 @@ export default function SigningKeysPanel({ realm }: Props) {
   const [toRetire, setToRetire] = useState<SigningKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const rotate = useMutation({
-    mutationFn: () => rotateSigningKey(realm.name, { retirePrevious, algorithm }),
+  const rotate = useActionMutation({
+    feedback: 'local',
+    mutationFn: () =>
+      rotateSigningKey(realm.name, { retirePrevious, algorithm }),
     onSuccess: (r) => {
       queryClient.setQueryData(queryKey, r.keys);
+      queryClient.invalidateQueries({
+        queryKey: ['realm-signing-key-rotation', realm.name],
+      });
       setNotice(
         r.retired.length
-          ? t('keys.rotatedRetired', { algorithm, kid: r.current, count: r.retired.length })
+          ? t('keys.rotatedRetired', {
+              algorithm,
+              kid: r.current,
+              count: r.retired.length,
+            })
           : t('keys.rotated', { algorithm, kid: r.current }),
       );
-      setConfirmRotate(false);
-      setRetirePrevious(false);
-      setAlgorithm('RS256');
     },
   });
 
-  const retire = useMutation({
+  const retire = useActionMutation({
+    feedback: 'local',
     mutationFn: (kid: string) => retireSigningKey(realm.name, kid),
     onSuccess: (r) => {
       queryClient.setQueryData(queryKey, r.keys);
+      queryClient.invalidateQueries({
+        queryKey: ['realm-signing-key-rotation', realm.name],
+      });
       setNotice(t('keys.retired', { kid: r.retired }));
-      setToRetire(null);
     },
   });
 
@@ -118,27 +144,43 @@ export default function SigningKeysPanel({ realm }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-fg">{t('keys.title')}</h2>
           <p className="mt-1 text-sm text-subtle">
-            {t('keys.description', { algorithm: realm.defaultSigningAlg ?? 'RS256' })}
+            {t('keys.description', {
+              algorithm: realm.defaultSigningAlg ?? 'RS256',
+            })}
           </p>
         </div>
         <SuperAdminOnly>
-          <Button onClick={() => setConfirmRotate(true)} disabled={rotate.isPending}>
+          <Button
+            onClick={() => {
+              setNotice(null);
+              setConfirmRotate(true);
+            }}
+            loading={rotate.isPending}
+            disabled={retire.isPending}
+          >
             {t('keys.rotateOrAdd')}
           </Button>
         </SuperAdminOnly>
       </div>
 
-      {notice && <Alert variant="success">{notice}</Alert>}
-      {(rotate.error || retire.error) && <Alert variant="danger">{errorMessage(rotate.error ?? retire.error, t('keys.requestFailed'))}</Alert>}
-      {error && <Alert variant="danger">{t('keys.loadFailed', { message: errorMessage(error, t('keys.requestFailed')) })}</Alert>}
-      {isLoading && <div className="text-sm text-subtle">{t('keys.loading')}</div>}
-
-      {keys && (
+      {notice && (
+        <Alert variant="success" role="status">
+          {notice}
+        </Alert>
+      )}
+      <QueryState
+        query={query}
+        loading={t('keys.loading')}
+        failed={t('keys.loadFailed')}
+        empty={!keys.length && <EmptyState title={t('keys.empty')} />}
+      >
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-line text-start text-subtle">
               <th className="py-2 font-medium">{t('keys.columns.kid')}</th>
-              <th className="py-2 font-medium">{t('keys.columns.algorithm')}</th>
+              <th className="py-2 font-medium">
+                {t('keys.columns.algorithm')}
+              </th>
               <th className="py-2 font-medium">{t('keys.columns.created')}</th>
               <th className="py-2 font-medium">{t('keys.columns.status')}</th>
               <th className="py-2" />
@@ -149,12 +191,23 @@ export default function SigningKeysPanel({ realm }: Props) {
               <tr key={k.kid} className="border-b border-line last:border-0">
                 <td className="py-2 font-mono text-xs text-fg">{k.kid}</td>
                 <td className="py-2 text-muted">{k.algorithm}</td>
-                <td className="py-2 text-muted">{format.dateTime(k.createdAt)}</td>
+                <td className="py-2 text-muted">
+                  {format.dateTime(k.createdAt)}
+                </td>
                 <td className="py-2">{keyStatus(k, t, format)}</td>
                 <td className="py-2 text-end">
                   {canRetire(k) && (
                     <SuperAdminOnly>
-                      <Button variant="danger" size="sm" onClick={() => setToRetire(k)} disabled={retire.isPending}>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          setNotice(null);
+                          setToRetire(k);
+                        }}
+                        disabled={rotate.isPending || retire.isPending}
+                        loading={retire.isPending && retire.variables === k.kid}
+                      >
                         {t('keys.retire')}
                       </Button>
                     </SuperAdminOnly>
@@ -164,31 +217,41 @@ export default function SigningKeysPanel({ realm }: Props) {
             ))}
           </tbody>
         </table>
-      )}
+      </QueryState>
 
       <SigningKeyRotationSettings realm={realm} />
 
       <ConfirmDialog
         isOpen={confirmRotate}
         title={t('keys.rotateDialog.title')}
-        confirmText={retirePrevious ? t('keys.rotateDialog.confirmRetire') : t('keys.rotateDialog.confirm')}
-        confirmDisabled={rotate.isPending}
-        onConfirm={() => rotate.mutate()}
-        onCancel={() => {
+        confirmText={
+          retirePrevious
+            ? t('keys.rotateDialog.confirmRetire')
+            : t('keys.rotateDialog.confirm')
+        }
+        onConfirm={() => rotate.mutateAsync()}
+        onClose={() => {
+          rotate.reset();
           setConfirmRotate(false);
           setRetirePrevious(false);
           setAlgorithm('RS256');
         }}
         message={
-          <div className="space-y-3">
-            <div>
-              <label htmlFor="signing-key-algorithm" className="mb-1.5 block text-sm font-medium text-muted">
+          <span className="block space-y-3">
+            <span className="block">
+              <label
+                htmlFor="signing-key-algorithm"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('keys.rotateDialog.algorithm')}
               </label>
               <select
                 id="signing-key-algorithm"
+                disabled={rotate.isPending}
                 value={algorithm}
-                onChange={(e) => setAlgorithm(e.target.value as SigningAlgorithm)}
+                onChange={(e) =>
+                  setAlgorithm(e.target.value as SigningAlgorithm)
+                }
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
                 {SIGNING_ALGORITHMS.map((alg) => (
@@ -197,18 +260,24 @@ export default function SigningKeysPanel({ realm }: Props) {
                   </option>
                 ))}
               </select>
-            </div>
-            <p>{t('keys.rotateDialog.description', { algorithm })}</p>
+            </span>
+            <span className="block">
+              {t('keys.rotateDialog.description', { algorithm })}
+            </span>
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
                 checked={retirePrevious}
+                disabled={rotate.isPending}
                 onChange={(e) => setRetirePrevious(e.target.checked)}
                 aria-label={t('keys.rotateDialog.retirePreviousLabel')}
               />
-              <span>{t('keys.rotateDialog.retirePrevious', { algorithm })}</span>
+              <span>
+                {t('keys.rotateDialog.retirePrevious', { algorithm })}
+              </span>
             </label>
-          </div>
+            <ConfirmationReason error={rotate.error} />
+          </span>
         }
       />
 
@@ -216,18 +285,27 @@ export default function SigningKeysPanel({ realm }: Props) {
         isOpen={toRetire !== null}
         title={t('keys.retireDialog.title')}
         confirmText={t('keys.retire')}
-        confirmDisabled={retire.isPending}
-        onConfirm={() => toRetire && retire.mutate(toRetire.kid)}
-        onCancel={() => setToRetire(null)}
+        onConfirm={() => retire.mutateAsync(toRetire!.kid)}
+        onClose={() => {
+          retire.reset();
+          setToRetire(null);
+        }}
         message={
-          <div className="space-y-2">
-            <p>
-              {rich('keys.retireDialog.description', { kid: <span className="font-mono">{toRetire?.kid}</span> })}
-            </p>
+          <span className="block space-y-2">
+            <span className="block">
+              {rich('keys.retireDialog.description', {
+                kid: <span className="font-mono">{toRetire?.kid}</span>,
+              })}
+            </span>
             {toRetire?.current && (
-              <p>{t('keys.retireDialog.current', { algorithm: toRetire.algorithm })}</p>
+              <span className="block">
+                {t('keys.retireDialog.current', {
+                  algorithm: toRetire.algorithm,
+                })}
+              </span>
             )}
-          </div>
+            <ConfirmationReason error={retire.error} />
+          </span>
         }
       />
     </div>

@@ -36,5 +36,10 @@
   "summary.errors": "Errors ({{n}})",
   "errors.invalidJson": "That file is not valid JSON.",
   "errors.previewFailed": "Failed to preview the import.",
-  "errors.importFailed": "Failed to run the import."
+  "upload.file": "Export file",
+  "upload.memberships": "Add group memberships to existing users",
+  "upload.membershipsHint": "For each matching username, add missing groups from the file and keep current memberships. Groups can grant new roles. Check that each username belongs to the same person in both systems.",
+  "done.issues": "Import finished with warnings or errors",
+  "done.downloading": "Report download started.",
+  "errors.download": "Could not download the report."
 }

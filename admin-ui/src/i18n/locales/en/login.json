@@ -38,5 +38,7 @@
   "errors.invalidCredentials": "Invalid username or password. Please try again.",
   "errors.secondFactorRejected": "That code or passkey was not accepted. Try again.",
   "errors.tooManyAttempts": "Too many attempts. Wait a few minutes and try again.",
-  "errors.tooManyAttemptsRestart": "Too many attempts. Wait a few minutes and sign in again."
+  "errors.tooManyAttemptsRestart": "Too many attempts. Wait a few minutes and sign in again.",
+  "signedIn": "Signed in.",
+  "demo.failed": "Could not check for demo settings. You can still sign in."
 }

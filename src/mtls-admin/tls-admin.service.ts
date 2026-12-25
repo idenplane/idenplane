@@ -59,6 +59,18 @@ function readCertificate(pem: unknown): CertificateSummary {
   }
 }
 
+// Only detail reads need fields that are not stored in the database.
+function certificateDetails(pem: string) {
+  try {
+    const { issuer, notBefore, serialNumber } = readCertificate(pem);
+    return { issuer, notBefore, serialNumber };
+  } catch (err) {
+    // Keep the original record inspectable even if its PEM no longer parses.
+    if (err instanceof BadRequestException) return {};
+    throw err;
+  }
+}
+
 function isUniqueViolation(err: unknown): boolean {
   return (err as { code?: string })?.code === 'P2002';
 }
@@ -111,7 +123,7 @@ export class TlsAdminService {
       select: { ...CLIENT_CERT_SELECT, certificatePem: true },
     });
     if (!row) throw new NotFoundException('Certificate not found');
-    return row;
+    return { ...certificateDetails(row.certificatePem), ...row };
   }
 
   async addClientCertificate(
@@ -184,7 +196,7 @@ export class TlsAdminService {
       select: { ...ANCHOR_SELECT, certificatePem: true },
     });
     if (!row) throw new NotFoundException('Trust anchor not found');
-    return row;
+    return { ...certificateDetails(row.certificatePem), ...row };
   }
 
   async addTrustAnchor(realm: Realm, pem: string) {

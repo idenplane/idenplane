@@ -81,5 +81,16 @@
   "detail.enable": "تفعيل",
   "detail.revoking": "جارٍ الإبطال...",
   "detail.revokeAll": "إبطال كل الجلسات",
-  "detail.deleteConfirm": "حذف «{{name}}»؟ ستُحذف جلساته النشطة معه، وسيبدأ الوكيل لديك في تلقي الرمز 404 من {{url}}."
+  "detail.deleteConfirm": "حذف «{{name}}»؟ ستُحذف جلساته النشطة معه، وسيبدأ الوكيل لديك في تلقي الرمز 404 من {{url}}.",
+  "create.created": "أُنشئ تطبيق الوكيل.",
+  "form.cookieTtl": "مدة الجلسة بالثواني (60–86400)",
+  "form.clientsEmpty": "أنشئ عميل OAuth أولًا.",
+  "form.cookieHint": "يجب أن يشمل نطاق ملف تعريف الارتباط كل مضيفي إعادة التوجيه.",
+  "detail.edit": "تعديل الإعدادات",
+  "detail.save": "حفظ الإعدادات",
+  "detail.saved": "حُفظت إعدادات الوكيل.",
+  "detail.deleted": "حُذف تطبيق الوكيل.",
+  "detail.enabled": "فُعّل تطبيق الوكيل.",
+  "detail.disabled": "عُطّل تطبيق الوكيل.",
+  "detail.revokeConfirm": "هل تريد إبطال كل جلسات {{name}}؟ سيحتاج المستخدمون إلى تسجيل الدخول مجددًا."
 }

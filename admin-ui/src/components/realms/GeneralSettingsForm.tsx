@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useFormSeed } from '../../hooks/useFormSeed';
+import { useRealmSettings } from './useRealmSettings';
+import { QueryState } from '../ui';
 import { Link } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { Realm } from '../../types';
-import { updateRealm } from '../../api/realms';
 import { getUsers } from '../../api/users';
 import { getClients } from '../../api/clients';
 import { getRealmRoles } from '../../api/roles';
@@ -10,7 +11,6 @@ import { getGroups } from '../../api/groups';
 import { getClientScopes } from '../../api/clientScopes';
 import { getRealmSessions } from '../../api/sessions';
 import { getIdentityProviders } from '../../api/identityProviders';
-import { usePermissions } from '../../hooks/usePermissions';
 import { useT, useFormat } from '../../i18n';
 
 type GeneralSettingsFormProps = {
@@ -25,84 +25,106 @@ function seedFromRealm(realm: Realm) {
   };
 }
 
-export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps) {
+export default function GeneralSettingsForm({
+  realm,
+}: GeneralSettingsFormProps) {
   const { t } = useT('realms');
   const format = useFormat();
-  const { canManageServer } = usePermissions();
-  const queryClient = useQueryClient();
   const name = realm.name;
 
-  const { data: users } = useQuery({
+  const users = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['users', name],
     queryFn: () => getUsers(name),
   });
 
-  const { data: clients } = useQuery({
+  const clients = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clients', name],
     queryFn: () => getClients(name),
   });
 
-  const { data: roles } = useQuery({
+  const roles = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['roles', name],
     queryFn: () => getRealmRoles(name),
   });
 
-  const { data: groups } = useQuery({
+  const groups = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['groups', name],
     queryFn: () => getGroups(name),
   });
 
-  const { data: clientScopes } = useQuery({
+  const clientScopes = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clientScopes', name],
     queryFn: () => getClientScopes(name),
   });
 
-  const { data: sessions } = useQuery({
+  const sessions = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['sessions', name],
     queryFn: () => getRealmSessions(name),
   });
 
-  const { data: identityProviders } = useQuery({
+  const identityProviders = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['identity-providers', name],
     queryFn: () => getIdentityProviders(name),
   });
 
-  const [form, setForm] = useState(() => seedFromRealm(realm));
+  const [form, setForm] = useFormSeed(realm, seedFromRealm);
 
-  // Reseed the editable form when the realm prop changes (e.g. after a refetch).
-  // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededRealm, setSeededRealm] = useState(realm);
-  if (realm !== seededRealm) {
-    setSeededRealm(realm);
-    setForm(seedFromRealm(realm));
-  }
-
-  const updateMutation = useMutation({
-    mutationFn: () =>
-      updateRealm(realm.name, {
-        displayName: form.displayName,
-        enabled: form.enabled,
-        registrationAllowed: form.registrationAllowed,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
-      queryClient.invalidateQueries({ queryKey: ['realms'] });
-    },
-  });
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    updateMutation.mutate();
-  }
+  const { formProps, field, footer } = useRealmSettings(
+    realm.name,
+    'general',
+    form,
+  );
 
   const quickLinks = [
-    { to: `/console/realms/${name}/users`, label: t('general.links.users'), count: users?.total },
-    { to: `/console/realms/${name}/clients`, label: t('general.links.clients'), count: clients?.length },
-    { to: `/console/realms/${name}/roles`, label: t('general.links.roles'), count: roles?.length },
-    { to: `/console/realms/${name}/groups`, label: t('general.links.groups'), count: groups?.length },
-    { to: `/console/realms/${name}/client-scopes`, label: t('general.links.clientScopes'), count: clientScopes?.length },
-    { to: `/console/realms/${name}/sessions`, label: t('general.links.sessions'), count: sessions?.length },
-    { to: `/console/realms/${name}/identity-providers`, label: t('general.links.identityProviders'), count: identityProviders?.length },
+    {
+      to: `/console/realms/${name}/users`,
+      label: t('general.links.users'),
+      query: users,
+      count: users.data?.total,
+    },
+    {
+      to: `/console/realms/${name}/clients`,
+      label: t('general.links.clients'),
+      query: clients,
+      count: clients.data?.length,
+    },
+    {
+      to: `/console/realms/${name}/roles`,
+      label: t('general.links.roles'),
+      query: roles,
+      count: roles.data?.length,
+    },
+    {
+      to: `/console/realms/${name}/groups`,
+      label: t('general.links.groups'),
+      query: groups,
+      count: groups.data?.length,
+    },
+    {
+      to: `/console/realms/${name}/client-scopes`,
+      label: t('general.links.clientScopes'),
+      query: clientScopes,
+      count: clientScopes.data?.length,
+    },
+    {
+      to: `/console/realms/${name}/sessions`,
+      label: t('general.links.sessions'),
+      query: sessions,
+      count: sessions.data?.length,
+    },
+    {
+      to: `/console/realms/${name}/identity-providers`,
+      label: t('general.links.identityProviders'),
+      query: identityProviders,
+      count: identityProviders.data?.length,
+    },
   ];
 
   return (
@@ -110,30 +132,56 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
       {/* Quick links */}
       <div className="grid gap-4 sm:grid-cols-3">
         {quickLinks.map((link) => (
-          <Link
+          <div
             key={link.to}
-            to={link.to}
-            className="flex items-center justify-between rounded-lg border border-line bg-surface p-4 shadow-sm hover:shadow-md transition-shadow"
+            className="relative [&_[role=status]]:py-2 [&_button]:relative rounded-lg border border-line bg-surface p-4 shadow-sm transition-shadow hover:shadow-md"
           >
-            <div>
-              <p className="text-sm font-medium text-subtle">{link.label}</p>
+            <Link
+              to={link.to}
+              className="flex items-center justify-between gap-2 text-sm font-medium text-muted hover:text-accent after:absolute after:inset-0"
+            >
+              {link.label}
+              <svg
+                className="h-5 w-5 text-subtle rtl:-scale-x-100"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M9 5l7 7-7 7"
+                />
+              </svg>
+            </Link>
+            <QueryState
+              query={link.query}
+              loading={t('general.countLoading', { label: link.label })}
+              failed={t('general.countFailed')}
+            >
               <p className="text-2xl font-bold text-fg">
-                {link.count !== undefined ? format.number(link.count) : '-'}
+                {format.number(link.count ?? 0)}
               </p>
-            </div>
-            <svg className="h-5 w-5 text-subtle rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </Link>
+            </QueryState>
+          </div>
         ))}
       </div>
 
       {/* General settings form */}
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        {...formProps}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <h2 className="text-lg font-semibold text-fg">{t('general.title')}</h2>
 
         <div>
-          <label htmlFor="realm-name" className="mb-1.5 block text-sm font-medium text-muted">{t('general.name')}</label>
+          <label
+            htmlFor="realm-name"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            {t('general.name')}
+          </label>
           <input
             id="realm-name"
             type="text"
@@ -146,10 +194,16 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
         </div>
 
         <div>
-          <label htmlFor="realm-display-name" className="mb-1.5 block text-sm font-medium text-muted">{t('general.displayName')}</label>
+          <label
+            htmlFor="realm-display-name"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            {t('general.displayName')}
+          </label>
           <input
             id="realm-display-name"
             type="text"
+            {...field('displayName')}
             value={form.displayName}
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -160,6 +214,7 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
           <input
             type="checkbox"
             id="enabled"
+            {...field('enabled')}
             checked={form.enabled}
             onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
@@ -174,40 +229,26 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
             <input
               type="checkbox"
               id="registrationAllowed"
+              {...field('registrationAllowed')}
               checked={form.registrationAllowed}
-              onChange={(e) => setForm({ ...form, registrationAllowed: e.target.checked })}
+              onChange={(e) =>
+                setForm({ ...form, registrationAllowed: e.target.checked })
+              }
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="registrationAllowed" className="text-sm font-medium text-muted">
+            <label
+              htmlFor="registrationAllowed"
+              className="text-sm font-medium text-muted"
+            >
               {t('general.registration')}
             </label>
           </div>
-          <p className="mt-1 ms-6 text-xs text-subtle">{t('general.registrationHint')}</p>
+          <p className="mt-1 ms-6 text-xs text-subtle">
+            {t('general.registrationHint')}
+          </p>
         </div>
 
-        {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('general.saved')}
-          </div>
-        )}
-        {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('general.saveFailed')}
-          </div>
-        )}
-
-        {!canManageServer && (
-          <p className="text-xs text-subtle">{t('readOnly')}</p>
-        )}
-        <div className="flex justify-end border-t border-line pt-4">
-          <button
-            type="submit"
-            disabled={!canManageServer || updateMutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
-          </button>
-        </div>
+        {footer}
       </form>
     </div>
   );

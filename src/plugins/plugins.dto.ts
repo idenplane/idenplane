@@ -1,4 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { Prisma } from '@prisma/client';
+import { IsObject } from 'class-validator';
+
+export const MAX_PLUGIN_CONFIG_BYTES = 16 * 1024;
+
+export class PluginConfigDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    description: `Non-secret settings. Replacements may contain at most ${MAX_PLUGIN_CONFIG_BYTES} UTF-8 bytes of compact JSON. An empty object clears the settings.`,
+    example: { logLevel: 'info' },
+  })
+  @IsObject()
+  config!: Prisma.InputJsonObject;
+}
 
 export class PluginSummaryDto {
   @ApiProperty({ example: 'example-event-logger' })

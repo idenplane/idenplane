@@ -1,7 +1,7 @@
 {
   "list.title": "Webhooks",
   "list.add": "Add Webhook",
-  "list.loadFailed": "Failed to load data: {{message}}",
+  "list.loadFailed": "Could not load webhooks.",
   "list.loading": "Loading webhooks...",
   "list.empty": "No webhooks configured.",
   "list.url": "URL",
@@ -26,8 +26,8 @@
   "detail.notFound": "Webhook not found.",
   "detail.test": "Test Webhook",
   "detail.testing": "Testing...",
-  "detail.testSent": "Test delivery sent successfully.",
-  "detail.testFailed": "Test delivery failed. Check deliveries below for details.",
+  "detail.testSent": "Test delivery queued. Refresh the page to check Recent Deliveries.",
+  "detail.testFailed": "Could not queue the test delivery.",
   "detail.updated": "Webhook updated successfully.",
   "detail.updateFailed": "Failed to update webhook.",
   "detail.readOnly": "Read-only: your admin role can't change this realm.",
@@ -109,5 +109,14 @@
   "event.client.updated": "An admin changed a client",
   "event.client.deleted": "An admin deleted a client",
   "event.realm.updated": "An admin changed the realm's settings",
-  "event.nhi.credential.rotation_due": "A non-human identity's credential reached its rotation threshold"
+  "event.nhi.credential.rotation_due": "A non-human identity's credential reached its rotation threshold",
+  "create.success": "Webhook created.",
+  "detail.loadFailed": "Could not load the webhook.",
+  "detail.deleted": "Webhook deleted.",
+  "deliveries.loadFailed": "Could not load recent deliveries.",
+  "deliveries.empty": "No deliveries yet.",
+  "picker.empty": "No event types available.",
+  "detail.confirmUpdate": "Save these webhook changes?",
+  "detail.replaceSecret": "The new signing secret replaces the current one immediately. Update the receiver to match.",
+  "detail.disable": "Disabling the webhook stops new deliveries."
 }

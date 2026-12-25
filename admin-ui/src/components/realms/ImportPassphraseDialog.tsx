@@ -29,16 +29,25 @@ export default function ImportPassphraseDialog({
     if (open) document.getElementById('import-passphrase')?.focus();
   }, [open]);
 
+  useEffect(() => {
+    if (error) document.getElementById('import-passphrase')?.focus();
+  }, [error]);
+
   if (!open) return null;
 
   const cancel = () => {
+    if (busy) return;
     setPassphrase('');
     onCancel();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/50" onClick={cancel} aria-hidden="true" />
+      <div
+        className="fixed inset-0 bg-black/50"
+        onClick={cancel}
+        aria-hidden="true"
+      />
       <form
         role="dialog"
         aria-modal="true"
@@ -48,39 +57,58 @@ export default function ImportPassphraseDialog({
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (passphrase) onSubmit(passphrase);
+          if (passphrase && !busy) onSubmit(passphrase);
         }}
         className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-lift"
       >
-        <h3 id="import-passphrase-title" className="text-lg font-semibold text-fg">
+        <h3
+          id="import-passphrase-title"
+          className="text-lg font-semibold text-fg"
+        >
           {t('importPassphrase.title')}
         </h3>
         <p className="mt-2 text-sm text-muted">
           {t('importPassphrase.description')}
         </p>
         <div className="mt-4">
-          <label htmlFor="import-passphrase" className="mb-1 block text-sm font-medium text-fg">
+          <label
+            htmlFor="import-passphrase"
+            className="mb-1 block text-sm font-medium text-fg"
+          >
             {t('importPassphrase.label')}
           </label>
           <PasswordInput
             id="import-passphrase"
             autoComplete="off"
+            disabled={busy}
+            aria-invalid={!!error}
+            aria-describedby={error ? 'import-error' : undefined}
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             className="w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
           />
         </div>
         {error && (
-          <Alert variant="danger" aria-live="assertive" className="mt-3">
+          <Alert id="import-error" variant="danger" className="mt-3">
             {error}
           </Alert>
         )}
         <div className="mt-6 flex justify-end gap-3">
-          <Button type="button" variant="secondary" onClick={cancel}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={cancel}
+          >
             {t('common:actions.cancel')}
           </Button>
-          <Button type="submit" disabled={busy || !passphrase}>
-            {busy ? t('importPassphrase.importing') : t('importPassphrase.submit')}
+          <Button
+            type="submit"
+            loading={busy}
+            loadingLabel={t('importPassphrase.importing')}
+            disabled={!passphrase}
+          >
+            {t('importPassphrase.submit')}
           </Button>
         </div>
       </form>

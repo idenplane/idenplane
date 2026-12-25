@@ -253,7 +253,10 @@ test('SCIM / Token status', async ({ page, realm }) => {
       // The console refetches the list after the PUT. Wait for that row to
       // change before reloading, then verify the persisted token by id too.
       await consoleMutation(page, 'PUT', `${tokens}/${id}/${enabled ? 'enable' : 'disable'}`,
-        () => button(row, action).click());
+        async () => {
+          await button(row, action).click();
+          if (!enabled) await button(page.getByRole('alertdialog'), action).click();
+        });
       await expect(status).toBeVisible();
       await page.reload();
       await expect(status).toBeVisible();
@@ -382,13 +385,13 @@ test('Authentication flow step / Condition', async ({ page, realm }) => {
 });
 
 test('Authentication flow step / Config', async ({ page, realm }) => {
-  const { url, api } = await flowWithOtp(realm, { config: { issuer: 'Original' } });
+  const { url, api } = await flowWithOtp(realm);
   await editAndClear(page, url, api, {
     reopen: async () => {
-      await page.getByTestId('flow-step-node-otp').click();
+      await page.getByTestId('flow-step-node-backup').click();
       await page.getByRole('button', { name: /^config$/i }).click();
     },
-    field: page.getByPlaceholder('e.g. MyApp', { exact: true }), initial: 'Original', changed: 'Updated',
+    field: page.getByRole('spinbutton'), initial: '300', changed: '420', reset: '300',
     save: button(page, 'Save'),
   });
 });
@@ -765,7 +768,8 @@ for (const type of ['Default', 'Optional']) {
     const mapping = expect.objectContaining({ clientScopeId: scope.id });
     expect(await reloadAssignments(page, api)).toContainEqual(mapping);
     await expect(assigned).toBeVisible();
-    await consoleMutation(page, 'DELETE', api + '/' + scope.id, () => assigned.click());
+    await assigned.click();
+    await consoleMutation(page, 'DELETE', api + '/' + scope.id, () => button(page.getByRole('alertdialog'), 'Confirm').click());
     expect(await reloadAssignments(page, api)).not.toContainEqual(mapping);
     await expect(picker.locator(`option[value="${scope.id}"]`)).toHaveText('reports');
     await expect(assigned).toHaveCount(0);
@@ -795,10 +799,10 @@ for (const owner of ['user', 'group'] as const) {
       expect(await reloadAssignments(page, api, reopen)).toContainEqual(expect.objectContaining({ id: role.id }));
       const removeRole = page.locator('span').filter({ hasText: /^report-reader$/ }).getByRole('button');
       await expect(removeRole).toBeVisible();
-      if (owner === 'group') await removeRole.click();
-      await consoleMutation(page, 'DELETE', api, () => owner === 'group'
-        ? button(page.getByRole('alertdialog'), 'Remove').click()
-        : removeRole.click());
+      await consoleMutation(page, 'DELETE', api, async () => {
+        await removeRole.click();
+        await button(page.getByRole('alertdialog'), owner === 'group' ? 'Remove' : 'Confirm').click();
+      });
       expect(await reloadAssignments(page, api, reopen)).not.toContainEqual(expect.objectContaining({ id: role.id }));
       await expect(picker.locator('option[value="report-reader"]')).toHaveText('report-reader');
       await expect(removeRole).toHaveCount(0);
@@ -822,7 +826,10 @@ for (const owner of ['Realm', 'Client']) {
     await consoleMutation(page, 'POST', api, () => button(page, 'Add').click());
     await reloadAssignments(page, api, reopen);
     await expect(composite).toHaveAttribute('aria-checked', 'true');
-    await consoleMutation(page, 'DELETE', api, () => button(page, 'Remove reader').click());
+    await button(page, 'Remove reader').click();
+    await consoleMutation(page, 'DELETE', api, () =>
+      button(page.getByRole('alertdialog'), 'Confirm').click(),
+    );
     expect(await reloadAssignments(page, api, reopen)).toEqual([]);
     await expect(composite).toHaveAttribute('aria-checked', 'false');
   });
@@ -840,7 +847,10 @@ test('User / Groups', async ({ page, realm }) => {
   await reloadAssignments(page, api);
   const leave = button(page, 'Remove from Readers');
   await expect(leave).toBeVisible();
-  await consoleMutation(page, 'DELETE', api + '/' + group.id, () => leave.click());
+  await leave.click();
+  await consoleMutation(page, 'DELETE', api + '/' + group.id, () =>
+    button(page.getByRole('alertdialog'), 'Confirm').click(),
+  );
   expect(await reloadAssignments(page, api)).toEqual([]);
   await expect(picker.locator(`option[value="${group.id}"]`)).toHaveText('Readers');
 });
@@ -906,7 +916,10 @@ test('User / Password and security', async ({ page, realm }) => {
   await page.goto(realm.ui + path);
   const next = 'Changed-' + suffix() + '-42!';
   await page.locator('#field-user-newPassword').fill(next);
-  await consoleMutation(page, 'PUT', realm.api + path + '/reset-password', () => button(page, 'Reset Password').click());
+  await button(page, 'Reset Password').click();
+  await consoleMutation(page, 'PUT', realm.api + path + '/reset-password', () =>
+    button(page.getByRole('alertdialog'), 'Confirm').click(),
+  );
   await loadWithQueries(page, () => page.reload(), realm.api + path + '/mfa/status');
   await expect(page.getByRole('heading', { name: username })).toBeVisible();
   await expect(page.locator('#field-user-newPassword')).toHaveValue('');
@@ -1044,7 +1057,10 @@ test('Admin accounts / MFA requirement', async ({ page }) => {
   }
   try {
     for (const required of [!policy.required, policy.required]) {
-      await consoleMutation(page, 'PUT', api, () => setting.click());
+      await consoleMutation(page, 'PUT', api, async () => {
+        await setting.click();
+        if (!required) await button(page.getByRole('alertdialog'), 'Confirm').click();
+      });
       await page.reload();
       await expect(setting).toBeEnabled();
       await expect(setting).toHaveAttribute('aria-checked', String(required));
@@ -1093,7 +1109,8 @@ test('Installed plugins', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-checked', String(enabled));
   try {
     for (const on of [!enabled, enabled]) {
-      await consoleMutation(page, 'POST', api(on), () => toggle.click());
+      await toggle.click();
+      await consoleMutation(page, 'POST', api(on), () => button(page.getByRole('alertdialog'), 'Confirm').click());
       await page.reload();
       await expect(toggle).toHaveAttribute('aria-checked', String(on));
     }

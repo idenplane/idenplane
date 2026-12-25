@@ -184,7 +184,7 @@ The importer works in this order: groups (parents before their sub-groups), then
 
 ### Using the Admin Console
 
-Super-admins can run the same import from **Migration Wizard** in the realm's menu (`/console/realms/{realm}/migration`): choose **Authentik**, upload `authentik-export.json`, review the dry-run report, then run the import. The wizard imports into the realm you opened it from, and always does a dry run first. It has no switch for `addMembershipsToExistingUsers`; use the API or the CLI for that.
+Super-admins can run the same import from **Migration Wizard** in the realm's menu (`/console/realms/{realm}/migration`): choose **Authentik**, upload `authentik-export.json`, review the dry-run report, then run the import. The wizard imports into the realm you opened it from, and always does a dry run first. To add missing memberships to existing users, select **Add group memberships to existing users** before the preview. It is off by default. The importer matches by username alone, so check that each match is the same person before granting access through a group. See [Cut-Over](#8-cut-over).
 
 ### Request Size Limit
 

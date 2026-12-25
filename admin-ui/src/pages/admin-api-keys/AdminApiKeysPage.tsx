@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   PERMISSION_RESOURCES,
   READ_ONLY_PRESET,
@@ -14,9 +15,22 @@ import {
   type PermissionResource,
 } from '../../api/adminApiKeys';
 import { getAllRealms } from '../../api/realms';
-import { Alert, Badge, Button, Card, Input, Ltr } from '../../components/ui';
+import { normalizeApiError } from '../../api/errors';
+import { isAuthInterruption } from '../../api/client';
+import { useNotify } from '../../hooks/useNotify';
+import {
+  QueryState,
+  EmptyState,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Input,
+  Ltr,
+} from '../../components/ui';
 import { useFormat, useT, type TranslationKey } from '../../i18n';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import StepUpConfirmDialog from '../mfa/StepUpConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { withStepUp } from '../../utils/stepUp';
 
@@ -58,6 +72,15 @@ function useDateOrNever() {
     value ? format.dateTime(value) : t('never');
 }
 
+function useKeyFields(error: Error | null) {
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (error)
+      ref.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [error]);
+  return { ref, errors: normalizeApiError(error).fieldErrors };
+}
+
 /**
  * Edits a key: name, description, addresses, an earlier expiry. The
  * permissions and realms are not editable (create another key).
@@ -76,7 +99,11 @@ function EditKeyForm({
   const [ips, setIps] = useState(apiKey.allowedIps.join(', '));
   const [expires, setExpires] = useState(dateInput(apiKey.expiresAt));
 
-  const save = useMutation({
+  const notify = useNotify();
+  const [confirmExpiry, setConfirmExpiry] = useState(false);
+  const changingExpiry = !!expires && expires !== dateInput(apiKey.expiresAt);
+  const save = useActionMutation({
+    feedback: 'local',
     mutationFn: () => {
       const body: Parameters<typeof updateAdminApiKey>[1] = {};
       if (name.trim() !== apiKey.name) body.name = name.trim();
@@ -87,24 +114,29 @@ function EditKeyForm({
       if (list.join(',') !== apiKey.allowedIps.join(',')) {
         body.allowedIps = list;
       }
-      if (expires && expires !== dateInput(apiKey.expiresAt)) {
+      if (changingExpiry) {
         body.expiresAt = new Date(`${expires}T23:59:59`).toISOString();
       }
       return withStepUp(() => updateAdminApiKey(apiKey.id, body));
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-api-keys'] });
+      notify('success', ['admin-api-keys', 'edit.saved']);
       onDone();
     },
   });
 
+  const { ref, errors } = useKeyFields(confirmExpiry ? null : save.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim()) save.mutate();
+    if (!name.trim()) return;
+    if (changingExpiry) setConfirmExpiry(true);
+    else save.mutate();
   };
 
   return (
     <form
+      ref={ref}
       onSubmit={submit}
       className="mt-3 space-y-3 border-t border-line pt-3"
       data-testid={`edit-admin-api-key-${apiKey.name}`}
@@ -112,18 +144,21 @@ function EditKeyForm({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Input
           label={t('form.name')}
+          error={errors.name?.join(' ')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={100}
         />
         <Input
           label={t('form.description')}
+          error={errors.description?.join(' ')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           maxLength={500}
         />
         <Input
           label={t('form.addresses')}
+          error={errors.allowedIps?.join(' ')}
           value={ips}
           onChange={(e) => setIps(e.target.value)}
           placeholder={IP_EXAMPLE}
@@ -132,6 +167,7 @@ function EditKeyForm({
         />
         <Input
           label={t('form.expires')}
+          error={errors.expiresAt?.join(' ')}
           type="date"
           value={expires}
           onChange={(e) => setExpires(e.target.value)}
@@ -140,20 +176,35 @@ function EditKeyForm({
         />
       </div>
       <p className="text-xs text-subtle">{t('edit.fixedAccess')}</p>
-      {save.isError && (
+      {confirmExpiry && (
+        <StepUpConfirmDialog
+          open
+          title={t('edit.expiryTitle')}
+          message={t('edit.expiryConfirm', { date: expires })}
+          onConfirm={() => save.mutateAsync()}
+          onClose={() => setConfirmExpiry(false)}
+        />
+      )}
+      {!confirmExpiry && save.isError && !isAuthInterruption(save.error) && (
         <Alert>{getErrorMessage(save.error, t('edit.saveFailed'))}</Alert>
       )}
       <div className="flex gap-2">
         <Button
           type="submit"
           size="sm"
-          disabled={!name.trim() || save.isPending}
+          disabled={!name.trim()}
+          loading={save.isPending}
+          loadingLabel={t('common:status.saving')}
         >
-          {save.isPending
-            ? t('common:status.saving')
-            : t('common:actions.save')}
+          {t('common:actions.save')}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={save.isPending}
+          onClick={onDone}
+        >
           {t('common:actions.cancel')}
         </Button>
       </div>
@@ -174,7 +225,10 @@ function RotateKeyForm({
   const { t } = useT('admin-api-keys');
   const queryClient = useQueryClient();
   const [grace, setGrace] = useState(0);
-  const rotate = useMutation({
+  const [confirming, setConfirming] = useState(false);
+  const rotate = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () => withStepUp(() => rotateAdminApiKey(apiKey.id, grace)),
     onSuccess: (rotated) => {
       void queryClient.invalidateQueries({ queryKey: ['admin-api-keys'] });
@@ -192,6 +246,7 @@ function RotateKeyForm({
         {t('rotate.currentSecret')}
         <select
           aria-label={t('rotate.graceLabel')}
+          disabled={rotate.isPending}
           value={grace}
           onChange={(e) => setGrace(Number(e.target.value))}
           className="rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-fg"
@@ -203,18 +258,33 @@ function RotateKeyForm({
           ))}
         </select>
       </label>
-      {rotate.isError && (
-        <Alert>{getErrorMessage(rotate.error, t('rotate.failed'))}</Alert>
-      )}
+      <StepUpConfirmDialog
+        open={confirming}
+        title={t('rotate.title', { name: apiKey.name })}
+        message={
+          <>
+            {t('rotate.description')} {t('rotate.currentSecret')}{' '}
+            {t(GRACE_OPTIONS.find((o) => o.seconds === grace)!.label)}
+          </>
+        }
+        confirmText={t('rotate.submit')}
+        onConfirm={() => rotate.mutateAsync()}
+        onClose={() => setConfirming(false)}
+      />
       <div className="flex gap-2">
         <Button
           size="sm"
-          onClick={() => rotate.mutate()}
+          onClick={() => setConfirming(true)}
           disabled={rotate.isPending}
         >
-          {rotate.isPending ? t('rotate.rotating') : t('rotate.submit')}
+          {t('rotate.submit')}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={rotate.isPending}
+          onClick={onDone}
+        >
           {t('common:actions.cancel')}
         </Button>
       </div>
@@ -237,13 +307,19 @@ function CreateKeyForm({
   const [realms, setRealms] = useState<Set<string>>(new Set());
   const [expires, setExpires] = useState('');
   const [ips, setIps] = useState('');
-  const realmList = useQuery({ queryKey: ['realms'], queryFn: getAllRealms });
+  const realmList = useQuery({
+    meta: { feedback: 'local' },
+    queryKey: ['realms'],
+    queryFn: getAllRealms,
+  });
   const realmNames = (realmList.data ?? [])
     .map((r) => r.name)
     .filter((n) => n !== MASTER)
     .sort();
 
-  const create = useMutation({
+  const create = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () =>
       withStepUp(() =>
         createAdminApiKey({
@@ -260,6 +336,7 @@ function CreateKeyForm({
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: ['admin-api-keys'] });
       onCreated(created.name, created.key);
+      create.reset();
       setName('');
       setDescription('');
       setLevels({});
@@ -270,6 +347,7 @@ function CreateKeyForm({
     },
   });
 
+  const { ref, errors } = useKeyFields(create.error);
   const toggleRealm = (realm: string) =>
     setRealms((prev) => {
       const next = new Set(prev);
@@ -282,7 +360,7 @@ function CreateKeyForm({
   const ready =
     name.trim().length > 0 &&
     permissions.length > 0 &&
-    (allRealms || realms.size > 0);
+    (allRealms || (realmList.isSuccess && realms.size > 0));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -291,10 +369,11 @@ function CreateKeyForm({
 
   return (
     <Card padding="sm" data-testid="create-admin-api-key">
-      <form onSubmit={submit} className="space-y-4">
+      <form ref={ref} onSubmit={submit} className="space-y-4">
         <h2 className="text-sm font-semibold text-fg">{t('create.title')}</h2>
         <Input
           label={t('form.name')}
+          error={errors.name?.join(' ')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="mcp-support-agent"
@@ -303,6 +382,7 @@ function CreateKeyForm({
         />
         <Input
           label={t('create.description')}
+          error={errors.description?.join(' ')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder={t('create.descriptionPlaceholder')}
@@ -349,6 +429,8 @@ function CreateKeyForm({
                   aria-label={t('create.permissionLabel', {
                     resource: t(`resources.${r.id}`),
                   })}
+                  aria-invalid={!!errors.permissions}
+                  aria-description={errors.permissions?.join(' ')}
                   value={levels[r.id] ?? 'none'}
                   onChange={(e) =>
                     setLevels((prev) => ({
@@ -374,36 +456,47 @@ function CreateKeyForm({
           <label className="mb-2 flex items-center gap-2 text-sm text-fg">
             <input
               type="checkbox"
+              aria-invalid={!!errors.realms}
+              aria-description={errors.realms?.join(' ')}
               checked={allRealms}
               onChange={(e) => setAllRealms(e.target.checked)}
             />
             {t('create.allRealms')}
           </label>
           {!allRealms && (
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-              {realmNames.map((realm) => (
-                <label
-                  key={realm}
-                  className="flex items-center gap-2 font-mono text-[12.5px] text-fg"
-                >
-                  <input
-                    type="checkbox"
-                    checked={realms.has(realm)}
-                    onChange={() => toggleRealm(realm)}
-                  />
-                  <Ltr>{realm}</Ltr>
-                </label>
-              ))}
-              {realmNames.length === 0 && (
-                <p className="text-sm text-subtle">{t('create.noRealms')}</p>
-              )}
-            </div>
+            <QueryState
+              query={realmList}
+              loading={t('common:status.loading')}
+              failed={t('create.realmsFailed')}
+              empty={
+                realmNames.length === 0 && (
+                  <EmptyState title={t('create.noRealms')} />
+                )
+              }
+            >
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {realmNames.map((realm) => (
+                  <label
+                    key={realm}
+                    className="flex items-center gap-2 font-mono text-[12.5px] text-fg"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={realms.has(realm)}
+                      onChange={() => toggleRealm(realm)}
+                    />
+                    <Ltr>{realm}</Ltr>
+                  </label>
+                ))}
+              </div>
+            </QueryState>
           )}
         </fieldset>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Input
             label={t('create.expires')}
+            error={errors.expiresAt?.join(' ')}
             type="date"
             value={expires}
             onChange={(e) => setExpires(e.target.value)}
@@ -411,6 +504,7 @@ function CreateKeyForm({
           />
           <Input
             label={t('create.addresses')}
+            error={errors.allowedIps?.join(' ')}
             value={ips}
             onChange={(e) => setIps(e.target.value)}
             placeholder={IP_EXAMPLE}
@@ -419,11 +513,16 @@ function CreateKeyForm({
           />
         </div>
 
-        {create.isError && (
+        {create.isError && !isAuthInterruption(create.error) && (
           <Alert>{getErrorMessage(create.error, t('create.failed'))}</Alert>
         )}
-        <Button type="submit" disabled={!ready || create.isPending}>
-          {create.isPending ? t('create.creating') : t('create.submit')}
+        <Button
+          type="submit"
+          disabled={!ready}
+          loading={create.isPending}
+          loadingLabel={t('create.creating')}
+        >
+          {t('create.submit')}
         </Button>
       </form>
     </Card>
@@ -463,6 +562,7 @@ export default function AdminApiKeysPage() {
   const formatDate = useDateOrNever();
   const queryClient = useQueryClient();
   const keys = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['admin-api-keys'],
     queryFn: listAdminApiKeys,
   });
@@ -476,24 +576,23 @@ export default function AdminApiKeysPage() {
     id: string;
     mode: 'edit' | 'rotate';
   } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const notify = useNotify();
   const [revoking, setRevoking] = useState<AdminApiKey | null>(null);
-  const revoke = useMutation({
+  const revoke = useActionMutation({
+    feedback: 'local',
     mutationFn: (key: AdminApiKey) => revokeAdminApiKey(key.id),
     onSuccess: () => {
-      setRevoking(null);
+      notify('success', ['admin-api-keys', 'revoke.done']);
       void queryClient.invalidateQueries({ queryKey: ['admin-api-keys'] });
     },
-    onError: () => setRevoking(null),
   });
 
-  const copy = () => {
-    if (!created) return;
-    void navigator.clipboard.writeText(created.key).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
+  const copy = useActionMutation({
+    networkMode: 'always',
+    gcTime: 0,
+    feedback: 'local',
+    mutationFn: () => navigator.clipboard.writeText(created!.key),
+  });
 
   return (
     <div className="space-y-5">
@@ -507,11 +606,15 @@ export default function AdminApiKeysPage() {
       {created && (
         <Alert
           variant="success"
+          role="region"
+          aria-label={t('shown.copyNow')}
           title={t(created.rotated ? 'shown.rotated' : 'shown.created', {
             name: created.name,
           })}
         >
-          <p>{t('shown.copyNow')}</p>
+          <p role="status">{t('shown.copyNow')}</p>
+          {copy.isError && <Alert>{t('shown.copyFailed')}</Alert>}
+          {copy.isSuccess && <p role="status">{t('common:status.copied')}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code
               data-testid="created-admin-api-key"
@@ -519,10 +622,22 @@ export default function AdminApiKeysPage() {
             >
               {created.key}
             </code>
-            <Button size="sm" variant="secondary" onClick={copy}>
-              {copied ? t('common:status.copied') : t('common:actions.copy')}
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => copy.mutate()}
+              loading={copy.isPending}
+            >
+              {t('common:actions.copy')}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                copy.reset();
+                setCreated(null);
+              }}
+            >
               {t('shown.done')}
             </Button>
           </div>
@@ -531,151 +646,153 @@ export default function AdminApiKeysPage() {
 
       <CreateKeyForm
         onCreated={(name, key) => {
-          setCopied(false);
+          copy.reset();
           setCreated({ name, key });
         }}
       />
 
-      {keys.isError && (
-        <Alert>{getErrorMessage(keys.error, t('loadFailed'))}</Alert>
-      )}
-      {revoke.isError && (
-        <Alert>{getErrorMessage(revoke.error, t('revoke.failed'))}</Alert>
-      )}
-      {keys.isLoading && (
-        <p className="text-sm text-subtle">{t('common:status.loading')}</p>
-      )}
-
-      <div className="space-y-3">
-        {keys.data?.map((key) => (
-          <Card
-            key={key.id}
-            padding="sm"
-            data-testid={`admin-api-key-${key.name}`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Ltr className="font-medium text-fg">{key.name}</Ltr>
-                  <StatusBadge status={key.status} />
-                  <Ltr className="font-mono text-xs text-subtle">
-                    {key.keyPrefix}…
-                  </Ltr>
-                </div>
-                {key.description && (
-                  <p className="text-sm text-fg">{key.description}</p>
-                )}
-                <p className="text-sm text-muted">
-                  {t('key.permissions')}{' '}
-                  <Ltr className="font-mono text-[12.5px] text-fg">
-                    {key.permissions.join(', ')}
-                  </Ltr>
-                </p>
-                <p className="text-sm text-muted">
-                  {t('key.realms')}{' '}
-                  {key.allRealms ? (
-                    <span className="text-[12.5px] text-fg">
-                      {t('key.allRealms')}
-                    </span>
-                  ) : key.realms.length > 0 ? (
-                    <Ltr className="font-mono text-[12.5px] text-fg">
-                      {key.realms.join(', ')}
+      <QueryState
+        query={keys}
+        loading={t('common:status.loading')}
+        failed={t('loadFailed')}
+        empty={keys.data?.length === 0 && <EmptyState title={t('empty')} />}
+      >
+        <div className="space-y-3">
+          {keys.data?.map((key) => (
+            <Card
+              key={key.id}
+              padding="sm"
+              data-testid={`admin-api-key-${key.name}`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Ltr className="font-medium text-fg">{key.name}</Ltr>
+                    <StatusBadge status={key.status} />
+                    <Ltr className="font-mono text-xs text-subtle">
+                      {key.keyPrefix}…
                     </Ltr>
-                  ) : (
-                    <span className="text-[12.5px] text-fg">
-                      {t('key.noRealmsLeft')}
-                    </span>
+                  </div>
+                  {key.description && (
+                    <p className="text-sm text-fg">{key.description}</p>
                   )}
-                </p>
-                {key.allowedIps.length > 0 && (
                   <p className="text-sm text-muted">
-                    {t('key.addresses')}{' '}
+                    {t('key.permissions')}{' '}
                     <Ltr className="font-mono text-[12.5px] text-fg">
-                      {key.allowedIps.join(', ')}
+                      {key.permissions.join(', ')}
                     </Ltr>
                   </p>
-                )}
-                <p className="text-xs text-subtle">
-                  {[
-                    t('key.expires', { date: formatDate(key.expiresAt) }),
-                    t('key.lastUsed', { date: formatDate(key.lastUsedAt) }),
-                    t('key.created', {
-                      date: formatDate(key.createdAt),
-                      user: key.createdBy,
-                    }),
-                    ...(key.revokedAt
-                      ? [t('key.revoked', { date: formatDate(key.revokedAt) })]
-                      : []),
-                    ...(key.rotatedAt
-                      ? [t('key.rotated', { date: formatDate(key.rotatedAt) })]
-                      : []),
-                  ].join(' · ')}
-                </p>
-                {key.previousKeyValidUntil && (
-                  <p className="text-xs text-warning-fg">
-                    {t('key.previousValidUntil', {
-                      date: formatDate(key.previousKeyValidUntil),
-                    })}
+                  <p className="text-sm text-muted">
+                    {t('key.realms')}{' '}
+                    {key.allRealms ? (
+                      <span className="text-[12.5px] text-fg">
+                        {t('key.allRealms')}
+                      </span>
+                    ) : key.realms.length > 0 ? (
+                      <Ltr className="font-mono text-[12.5px] text-fg">
+                        {key.realms.join(', ')}
+                      </Ltr>
+                    ) : (
+                      <span className="text-[12.5px] text-fg">
+                        {t('key.noRealmsLeft')}
+                      </span>
+                    )}
                   </p>
-                )}
-              </div>
-              {key.status !== 'revoked' && (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setOpen({ id: key.id, mode: 'edit' })}
-                  >
-                    {t('common:actions.edit')}
-                  </Button>
-                  {key.status === 'active' && (
+                  {key.allowedIps.length > 0 && (
+                    <p className="text-sm text-muted">
+                      {t('key.addresses')}{' '}
+                      <Ltr className="font-mono text-[12.5px] text-fg">
+                        {key.allowedIps.join(', ')}
+                      </Ltr>
+                    </p>
+                  )}
+                  <p className="text-xs text-subtle">
+                    {[
+                      t('key.expires', { date: formatDate(key.expiresAt) }),
+                      t('key.lastUsed', { date: formatDate(key.lastUsedAt) }),
+                      t('key.created', {
+                        date: formatDate(key.createdAt),
+                        user: key.createdBy,
+                      }),
+                      ...(key.revokedAt
+                        ? [
+                            t('key.revoked', {
+                              date: formatDate(key.revokedAt),
+                            }),
+                          ]
+                        : []),
+                      ...(key.rotatedAt
+                        ? [
+                            t('key.rotated', {
+                              date: formatDate(key.rotatedAt),
+                            }),
+                          ]
+                        : []),
+                    ].join(' · ')}
+                  </p>
+                  {key.previousKeyValidUntil && (
+                    <p className="text-xs text-warning-fg">
+                      {t('key.previousValidUntil', {
+                        date: formatDate(key.previousKeyValidUntil),
+                      })}
+                    </p>
+                  )}
+                </div>
+                {key.status !== 'revoked' && (
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => setOpen({ id: key.id, mode: 'rotate' })}
+                      onClick={() => setOpen({ id: key.id, mode: 'edit' })}
                     >
-                      {t('rotate.button')}
+                      {t('common:actions.edit')}
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => setRevoking(key)}
-                  >
-                    {t('revoke.button')}
-                  </Button>
-                </div>
+                    {key.status === 'active' && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setOpen({ id: key.id, mode: 'rotate' })}
+                      >
+                        {t('rotate.button')}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => setRevoking(key)}
+                    >
+                      {t('revoke.button')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {open?.id === key.id && open.mode === 'edit' && (
+                <EditKeyForm apiKey={key} onDone={() => setOpen(null)} />
               )}
-            </div>
-            {open?.id === key.id && open.mode === 'edit' && (
-              <EditKeyForm apiKey={key} onDone={() => setOpen(null)} />
-            )}
-            {open?.id === key.id && open.mode === 'rotate' && (
-              <RotateKeyForm
-                apiKey={key}
-                onRotated={(name, value) => {
-                  setCopied(false);
-                  setCreated({ name, key: value, rotated: true });
-                }}
-                onDone={() => setOpen(null)}
-              />
-            )}
-          </Card>
-        ))}
-        {keys.data?.length === 0 && (
-          <p className="text-sm text-subtle">{t('empty')}</p>
+              {open?.id === key.id && open.mode === 'rotate' && (
+                <RotateKeyForm
+                  apiKey={key}
+                  onRotated={(name, value) => {
+                    copy.reset();
+                    setCreated({ name, key: value, rotated: true });
+                  }}
+                  onDone={() => setOpen(null)}
+                />
+              )}
+            </Card>
+          ))}
+        </div>
+        {revoking && (
+          <ConfirmDialog
+            open
+            title={t('revoke.title', { name: revoking.name })}
+            message={t('revoke.message')}
+            confirmText={t('revoke.button')}
+            onConfirm={() => revoke.mutateAsync(revoking)}
+            onClose={() => setRevoking(null)}
+          />
         )}
-      </div>
-
-      <ConfirmDialog
-        isOpen={revoking !== null}
-        title={t('revoke.title', { name: revoking?.name ?? '' })}
-        message={t('revoke.message')}
-        confirmText={t('revoke.button')}
-        confirmDisabled={revoke.isPending}
-        onConfirm={() => revoking && revoke.mutate(revoking)}
-        onCancel={() => setRevoking(null)}
-      />
+      </QueryState>
     </div>
   );
 }

@@ -100,6 +100,18 @@ export async function getUserConsents(
   return data;
 }
 
+export async function revokeUserConsents(
+  realmName: string,
+  userId: string,
+  clientId: string | null,
+): Promise<{ revoked: number }> {
+  const path = `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/consents`;
+  const { data } = await apiClient.delete<{ revoked: number }>(
+    clientId === null ? path : `${path}/${encodeURIComponent(clientId)}`,
+  );
+  return data;
+}
+
 export interface UserConsentHistoryResponse {
   history: UserConsentHistoryEntry[];
   total: number;

@@ -205,7 +205,9 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
 
     expect(screen.getByLabelText('SLO Binding')).toHaveValue('post');
     expect(screen.getByLabelText(/Front-channel logout/)).not.toBeChecked();
-    expect(screen.getByLabelText('Signature Algorithm')).toHaveValue('rsa-sha512');
+    expect(screen.getByLabelText('Signature Algorithm')).toHaveValue(
+      'rsa-sha512',
+    );
     expect(screen.getByLabelText('Allow IdP-initiated SSO')).toBeChecked();
     expect(screen.getByLabelText('Default RelayState')).toHaveValue('/home');
     expect(screen.getByLabelText('IdP-initiated SSO Link')).toHaveValue(
@@ -243,7 +245,9 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
 
     await user.click(screen.getByLabelText('Allow IdP-initiated SSO'));
     await user.clear(screen.getByLabelText(/IdP-initiated SSO URL Name/));
-    expect(screen.queryByLabelText('IdP-initiated SSO Link')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('IdP-initiated SSO Link'),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(saved).not.toBeNull());
@@ -255,11 +259,16 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
 
   it('updates the form from metadata, shows the warnings, and saves only on Save', async () => {
     let metadataBody: Record<string, unknown> | null = null;
+    let finishImport!: () => void;
+    const importing = new Promise<void>((resolve) => {
+      finishImport = resolve;
+    });
     server.use(
       http.post(
         '/admin/realms/:name/saml-service-providers/metadata',
         async ({ request }) => {
           metadataBody = (await request.json()) as Record<string, unknown>;
+          await importing;
           return HttpResponse.json({
             fields: {
               entityId: 'https://app.example/saml2',
@@ -268,10 +277,13 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
               sloUrl: 'https://app.example/saml2/slo',
               sloBinding: 'redirect',
               certificate: 'MIIBCERT',
-              nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+              nameIdFormat:
+                'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
               signAssertions: false,
             },
-            warnings: ['The metadata lists 2 ACS endpoints; the first is used.'],
+            warnings: [
+              'The metadata lists 2 ACS endpoints; the first is used.',
+            ],
           });
         },
       ),
@@ -280,21 +292,41 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
     renderDetail();
     await screen.findByRole('heading', { name: 'App' });
 
-    await user.click(screen.getByRole('button', { name: 'Update from metadata' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Update from metadata' }),
+    );
     await user.click(screen.getByLabelText('Metadata XML'));
-    await user.paste('<EntityDescriptor entityID="https://app.example/saml2"/>');
+    await user.paste(
+      '<EntityDescriptor entityID="https://app.example/saml2"/>',
+    );
     await user.click(screen.getByRole('button', { name: 'Import metadata' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Save Changes' }),
+      ).toBeDisabled(),
+    );
+    expect(screen.getByLabelText('Entity ID *')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    finishImport();
 
-    expect(await screen.findByText(/Filled from the metadata/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Filled from the metadata/),
+    ).toBeInTheDocument();
     expect(metadataBody).toEqual({
       xml: '<EntityDescriptor entityID="https://app.example/saml2"/>',
     });
     expect(screen.getByText(/the first is used/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Entity ID *')).toHaveValue('https://app.example/saml2');
-    expect(screen.getByLabelText('ACS URL *')).toHaveValue('https://app.example/saml2/acs');
+    expect(screen.getByLabelText('Entity ID *')).toHaveValue(
+      'https://app.example/saml2',
+    );
+    expect(screen.getByLabelText('ACS URL *')).toHaveValue(
+      'https://app.example/saml2/acs',
+    );
     expect(screen.getByLabelText('SLO Binding')).toHaveValue('redirect');
     expect(screen.getByLabelText('Certificate')).toHaveValue('MIIBCERT');
-    expect(screen.getByLabelText('Valid Redirect URIs')).toHaveValue('https://app.example/*');
+    expect(screen.getByLabelText('Valid Redirect URIs')).toHaveValue(
+      'https://app.example/*',
+    );
     expect(saved).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
@@ -330,12 +362,80 @@ describe('SAML service provider logout, signing and IdP-initiated SSO settings',
     renderDetail();
     await screen.findByRole('heading', { name: 'App' });
 
-    await user.click(screen.getByRole('button', { name: 'Update from metadata' }));
-    await user.type(screen.getByLabelText('…or metadata URL'), 'https://app.example/metadata');
+    await user.click(
+      screen.getByRole('button', { name: 'Update from metadata' }),
+    );
+    await user.type(
+      screen.getByLabelText('…or metadata URL'),
+      'https://app.example/metadata',
+    );
     await user.click(screen.getByRole('button', { name: 'Import metadata' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The metadata has no SPSSODescriptor',
     );
-    expect(screen.getByLabelText('Entity ID *')).toHaveValue('https://app.example/saml');
+    expect(screen.getByLabelText('Entity ID *')).toHaveValue(
+      'https://app.example/saml',
+    );
+  });
+  it('distinguishes retryable failure from a missing provider', async () => {
+    server.use(
+      http.get(BASE, () => HttpResponse.json({}, { status: 500 }), {
+        once: true,
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load the SAML service provider.',
+    );
+    expect(
+      screen.queryByText('SAML service provider not found.'),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'App' })).toBeVisible();
+  });
+
+  it('reports a genuine 404 and hides settings', async () => {
+    server.use(http.get(BASE, () => HttpResponse.json({}, { status: 404 })));
+    renderDetail();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'SAML service provider not found.',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Save Changes' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('holds a destructive confirmation while deleting and keeps a refusal in the dialog', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let deletes = 0;
+    server.use(
+      http.delete(BASE, async () => {
+        deletes++;
+        await pending;
+        return HttpResponse.json({}, { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    await user.dblClick(confirm);
+    expect(confirm).toBeDisabled();
+    expect(screen.getByRole('alertdialog')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+    finish();
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.getByRole('alertdialog')).toContainElement(
+      screen.getByRole('alert'),
+    );
+    expect(deletes).toBe(1);
   });
 });

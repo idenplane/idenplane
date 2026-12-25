@@ -145,7 +145,7 @@ The setting is exported and imported with the realm. Existing clients keep `DISA
 
 ## Testing decisions
 
-`POST /admin/realms/{realm}/policies/decide` (admin credentials) decides for a stored user the way the decision API does, without token claims, and returns the subject it built:
+`POST /admin/realms/{realm}/policies/decide` (admin credentials) decides for a stored user the way the decision API does, without token claims, and returns the reason, deciding policy IDs and the subject it built.
 
 ```bash
 curl -X POST "https://idp.example.com/admin/realms/my-realm/policies/decide" \
@@ -153,9 +153,11 @@ curl -X POST "https://idp.example.com/admin/realms/my-realm/policies/decide" \
   -d '{ "user": "alice", "clientId": "helpdesk", "action": "token", "resource": { "type": "client", "id": "helpdesk" } }'
 ```
 
-The admin console's _Authorization Policies_ page has a _Test a decision_ form that calls it.
+On the admin console's **Authorization Policies** page, use **Test a decision** with **Stored user** to call this endpoint. **Advanced context** lets you set the resource owner ID, resource attributes, IP address, time and extra environment attributes. Enter attributes as JSON objects. The server uses the request time if you leave the time blank. When no policy matches, the result is `NOT_APPLICABLE`. Applications still receive only the decision and policy IDs.
 
-The older `POST /admin/realms/{realm}/policies/evaluate` and `/policies/{id}/test` are different: the caller supplies the whole subject, which is useful to try a policy against attributes no user has yet, but means their answer says nothing about a real user. They answer `ALLOW` or `DENY` (no matching policy is a `DENY`).
+Choose **Hypothetical subject** to supply a subject with any user ID, roles, groups and attributes. **Evaluate all policies** calls `POST /admin/realms/{realm}/policies/evaluate` and shows `ALLOW` or `DENY` with the reason. No match means `DENY`. This test accepts IP and time but no extra environment attributes. In both modes, the server evaluates enabled global policies and, if you enter a client ID, that client's policies.
+
+To test just one policy, open it and use **Test Policy** (`/policies/{id}/test`). It reports whether the policy matched, its effect and the condition results.
 
 ## Coming from Keycloak
 

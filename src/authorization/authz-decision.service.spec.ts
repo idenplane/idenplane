@@ -3,6 +3,8 @@ import {
   decisionRequest,
 } from './authz-decision.service.js';
 import { AuthorizationService } from './authorization.service.js';
+import { AuthorizationController } from './authorization.controller.js';
+import type { Realm } from '@prisma/client';
 import type { DecisionSubject } from './subject-attributes.js';
 import type { RawPolicy } from './policy-engine.js';
 
@@ -121,6 +123,26 @@ describe('AuthzDecisionService', () => {
       { decision: 'PERMIT', policies: ['allow-viewers-read'] },
       { decision: 'NOT_APPLICABLE', policies: [] },
     ]);
+  });
+
+  it.each([
+    ['read', 'PERMIT', 'Permitted by policy "p"'],
+    ['delete', 'NOT_APPLICABLE', 'No matching policy'],
+  ])('explains the admin decision for %s', async (action, decision, reason) => {
+    const svc = make(jest.fn().mockResolvedValue(subject));
+    jest.spyOn(svc, 'findUserId').mockResolvedValue('u1');
+    const controller = new AuthorizationController(
+      {} as AuthorizationService,
+      svc,
+    );
+    const realm = { id: 'r', name: 'r' } as Realm;
+    await expect(
+      controller.decide(realm, { user: 'alice', action }),
+    ).resolves.toMatchObject({
+      decision,
+      reason,
+      subject,
+    });
   });
 
   it("applies another client's scoped policies only to that client", async () => {

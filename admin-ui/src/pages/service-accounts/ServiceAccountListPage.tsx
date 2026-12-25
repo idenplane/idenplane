@@ -3,19 +3,21 @@ import { useQuery } from '@tanstack/react-query';
 import { getServiceAccounts } from '../../api/serviceAccounts';
 import { CanWrite } from '../../components/PermissionGate';
 import { useFormat, useT } from '../../i18n';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { EmptyState, QueryState } from '../../components/ui';
 
 export default function ServiceAccountListPage() {
   const { t } = useT('service-accounts');
   const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
-  const { data: accounts, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['service-accounts', name],
     queryFn: () => getServiceAccounts(name!),
     enabled: !!name,
   });
 
+  const accounts = query.data;
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -30,31 +32,32 @@ export default function ServiceAccountListPage() {
         </CanWrite>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: getErrorMessage(error) })}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : !accounts || accounts.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={accounts?.length === 0 && <EmptyState title={t('list.empty')} />}
+      >
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.name')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.description')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.created')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.description')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.status')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.created')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {accounts.map((account) => (
+              {accounts?.map((account) => (
                 <tr key={account.id} className="hover:bg-hover">
                   <td className="whitespace-nowrap px-6 py-4">
                     <Link
@@ -75,7 +78,9 @@ export default function ServiceAccountListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {account.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+                      {account.enabled
+                        ? t('common:status.enabled')
+                        : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
@@ -86,7 +91,7 @@ export default function ServiceAccountListPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
     </div>
   );
 }

@@ -25,7 +25,8 @@ describe('RealmExportDialog', () => {
     vi.restoreAllMocks();
   });
 
-  const open = () => render(<RealmExportDialog realmName="test-realm" open onClose={onClose} />);
+  const open = () =>
+    render(<RealmExportDialog realmName="test-realm" open onClose={onClose} />);
 
   it('exports with users through GET by default, without credentials', async () => {
     let query = '';
@@ -55,10 +56,18 @@ describe('RealmExportDialog', () => {
     );
     const user = userEvent.setup();
     open();
-    await user.click(screen.getByRole('checkbox', { name: /include user credentials/i }));
+    await user.click(
+      screen.getByRole('checkbox', { name: /include user credentials/i }),
+    );
     expect(screen.getByText(/guess the users/i)).toBeInTheDocument();
-    await user.type(screen.getByLabelText('Passphrase'), 'correct horse battery');
-    await user.type(screen.getByLabelText('Repeat passphrase'), 'correct horse battery');
+    await user.type(
+      screen.getByLabelText('Passphrase'),
+      'correct horse battery',
+    );
+    await user.type(
+      screen.getByLabelText('Repeat passphrase'),
+      'correct horse battery',
+    );
     await user.click(screen.getByRole('button', { name: 'Export' }));
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -81,16 +90,58 @@ describe('RealmExportDialog', () => {
     );
     const user = userEvent.setup();
     open();
-    await user.click(screen.getByRole('checkbox', { name: /include user credentials/i }));
+    await user.click(
+      screen.getByRole('checkbox', { name: /include user credentials/i }),
+    );
     await user.type(screen.getByLabelText('Passphrase'), 'short');
     await user.click(screen.getByRole('button', { name: 'Export' }));
-    expect(await screen.findByText(/needs at least 12 characters/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/needs at least 12 characters/i),
+    ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Passphrase'), ' but longer now');
-    await user.type(screen.getByLabelText('Repeat passphrase'), 'something else');
+    await user.type(
+      screen.getByLabelText('Repeat passphrase'),
+      'something else',
+    );
     await user.click(screen.getByRole('button', { name: 'Export' }));
     expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
     expect(called).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps an export refusal visible and allows retry without announcing the passphrase', async () => {
+    server.use(
+      http.post(
+        '/admin/realms/test-realm/export',
+        () =>
+          HttpResponse.json({ message: 'Export unavailable' }, { status: 400 }),
+        { once: true },
+      ),
+      http.post('/admin/realms/test-realm/export', () =>
+        HttpResponse.json({ version: 2 }),
+      ),
+    );
+    const user = userEvent.setup();
+    open();
+    await user.click(
+      screen.getByRole('checkbox', { name: /include user credentials/i }),
+    );
+    await user.type(screen.getByLabelText('Passphrase'), 'example phrase');
+    await user.type(
+      screen.getByLabelText('Repeat passphrase'),
+      'example phrase',
+    );
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByText('Export unavailable')).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByText('Realm download started.')).toBeVisible();
+    expect(screen.getByLabelText('Passphrase')).toHaveValue('');
+    for (const notice of document.querySelectorAll(
+      '[aria-live], [role="alert"], [role="status"]',
+    )) {
+      expect(notice).not.toHaveTextContent('example phrase');
+    }
   });
 });

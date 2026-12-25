@@ -70,12 +70,20 @@ export async function deleteCustomAttribute(
   );
 }
 
+export interface UserAttribute {
+  attributeId: string;
+  name: string;
+  displayName: string;
+  type: AttributeType;
+  value: string;
+}
+
 export async function getUserAttributes(
   realmName: string,
   userId: string,
-): Promise<Record<string, unknown>> {
-  const { data } = await apiClient.get<Record<string, unknown>>(
-    `/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`,
+): Promise<UserAttribute[]> {
+  const { data } = await apiClient.get<UserAttribute[]>(
+    `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/attributes`,
   );
   return data;
 }
@@ -83,12 +91,11 @@ export async function getUserAttributes(
 export async function updateUserAttributes(
   realmName: string,
   userId: string,
-  attrs: Record<string, unknown>,
-): Promise<void> {
-  await apiClient.put(
-    `/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`,
-    {
-      attributes: attrs,
-    },
+  attributes: Record<string, string>,
+): Promise<UserAttribute[]> {
+  const { data } = await apiClient.put<UserAttribute[]>(
+    `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/attributes`,
+    { attributes },
   );
+  return data;
 }
