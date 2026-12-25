@@ -7,7 +7,7 @@ import {
   type SessionRiskProfile,
 } from '../../api/continuousVerification';
 import { useT, useFormat } from '../../i18n';
-import { Ltr } from '../../components/ui';
+import { EmptyState, Ltr, QueryState } from '../../components/ui';
 import { RiskLevelBadge } from './RiskBadges';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
@@ -24,7 +24,9 @@ function StatCard({ label, value, sublabel, colorClass, icon }: StatCardProps) {
   return (
     <div className="rounded-lg border border-line bg-surface p-5 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${colorClass}`}>
+        <div
+          className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${colorClass}`}
+        >
           {icon}
         </div>
         <div className="min-w-0 flex-1">
@@ -47,7 +49,11 @@ interface DistributionBarProps {
 function DistributionBar({ distribution, total }: DistributionBarProps) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
-  const levels: Array<{ key: keyof typeof distribution; label: string; color: string }> = [
+  const levels: Array<{
+    key: keyof typeof distribution;
+    label: string;
+    color: string;
+  }> = [
     { key: 'LOW', label: t('riskLevel.low'), color: 'bg-success' },
     { key: 'MEDIUM', label: t('riskLevel.medium'), color: 'bg-warning' },
     { key: 'HIGH', label: t('riskLevel.high'), color: 'bg-warning' },
@@ -76,7 +82,9 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
               title={t('distribution.segmentTitle', {
                 level: label,
                 count: format.number(count),
-                percent: format.percent(count / total, { maximumFractionDigits: 1 }),
+                percent: format.percent(count / total, {
+                  maximumFractionDigits: 1,
+                }),
               })}
             />
           );
@@ -85,11 +93,17 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
       <div className="flex justify-between text-xs">
         {levels.map(({ key, label }) => {
           const count = distribution[key];
-          const percent = format.percent(total > 0 ? count / total : 0, { maximumFractionDigits: 0 });
+          const percent = format.percent(total > 0 ? count / total : 0, {
+            maximumFractionDigits: 0,
+          });
           return (
             <div key={key} className="flex items-center gap-1">
-              <span className="font-medium text-muted">{format.number(count)}</span>
-              <span className="text-subtle">{t('distribution.legend', { level: label, percent })}</span>
+              <span className="font-medium text-muted">
+                {format.number(count)}
+              </span>
+              <span className="text-subtle">
+                {t('distribution.legend', { level: label, percent })}
+              </span>
             </div>
           );
         })}
@@ -100,14 +114,20 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
 
 // ─── Trend Row ────────────────────────────────────────────────────────────────
 
-function TrendRow({ trend }: { trend: { date: string; total: number; stepUp: number; terminate: number } }) {
+function TrendRow({
+  trend,
+}: {
+  trend: { date: string; total: number; stepUp: number; terminate: number };
+}) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
   return (
     <div className="flex items-center justify-between border-b border-line py-2 text-sm">
       <span className="text-subtle">{format.date(trend.date)}</span>
       <div className="flex items-center gap-4">
-        <span className="text-muted">{t('trend.events', { count: trend.total })}</span>
+        <span className="text-muted">
+          {t('trend.events', { count: trend.total })}
+        </span>
         {trend.stepUp > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
             {t('trend.stepUp', { count: trend.stepUp })}
@@ -125,7 +145,13 @@ function TrendRow({ trend }: { trend: { date: string; total: number; stepUp: num
 
 // ─── High Risk Session Row ────────────────────────────────────────────────────
 
-function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; realmName: string }) {
+function HighRiskRow({
+  profile,
+  realmName,
+}: {
+  profile: SessionRiskProfile;
+  realmName: string;
+}) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
   return (
@@ -145,12 +171,20 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
         <RiskLevelBadge level={profile.riskLevel} />
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
-        <span className={profile.riskScore >= 70 ? 'font-bold text-danger' : 'text-muted'}>
+        <span
+          className={
+            profile.riskScore >= 70 ? 'font-bold text-danger' : 'text-muted'
+          }
+        >
           {format.number(profile.riskScore, { maximumFractionDigits: 0 })}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
-        <span className={profile.trustScore <= 30 ? 'font-bold text-danger' : 'text-muted'}>
+        <span
+          className={
+            profile.trustScore <= 30 ? 'font-bold text-danger' : 'text-muted'
+          }
+        >
           {format.number(profile.trustScore, { maximumFractionDigits: 0 })}
         </span>
       </td>
@@ -168,7 +202,9 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
         )}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-        {profile.lastEvaluatedAt ? format.dateTime(profile.lastEvaluatedAt) : '—'}
+        {profile.lastEvaluatedAt
+          ? format.dateTime(profile.lastEvaluatedAt)
+          : '—'}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-end">
         <Link
@@ -190,22 +226,29 @@ export default function ContinuousRiskDashboard() {
   const { name: realmName } = useParams<{ name: string }>();
   const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
-  const { data: dashboard, isLoading: dashboardLoading } = useQuery<DashboardData>({
+  const dashboardQuery = useQuery<DashboardData>({
+    meta: { feedback: 'local' },
     queryKey: ['continuousRiskDashboard', realmName],
     queryFn: () => getContinuousRiskDashboard(realmName!),
     enabled: !!realmName,
     refetchInterval: 60_000,
   });
 
-  const { data: profiles, isLoading: profilesLoading } = useQuery({
+  const profilesQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['sessionRiskProfiles', realmName],
     queryFn: () => listSessionProfiles(realmName!, { max: 10 }),
     enabled: !!realmName,
     refetchInterval: 60_000,
   });
 
-  const highRiskProfiles = profiles?.items.filter(
-    (p) => p.riskLevel === 'HIGH' || p.riskLevel === 'CRITICAL' || p.stepUpRequired || p.terminateSession,
+  const dashboard = dashboardQuery.data;
+  const highRiskProfiles = profilesQuery.data?.items.filter(
+    (p) =>
+      p.riskLevel === 'HIGH' ||
+      p.riskLevel === 'CRITICAL' ||
+      p.stepUpRequired ||
+      p.terminateSession,
   );
 
   const totalDistribution = dashboard
@@ -215,7 +258,8 @@ export default function ContinuousRiskDashboard() {
       dashboard.distribution.CRITICAL
     : 0;
 
-  const thClass = 'px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle';
+  const thClass =
+    'px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle';
 
   return (
     <div className="space-y-6">
@@ -224,7 +268,9 @@ export default function ContinuousRiskDashboard() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('dashboard.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('dashboard.subtitle', { realm: <Ltr className="font-medium">{realmName}</Ltr> })}
+            {rich('dashboard.subtitle', {
+              realm: <Ltr className="font-medium">{realmName}</Ltr>,
+            })}
           </p>
         </div>
         <div className="flex gap-2">
@@ -237,150 +283,216 @@ export default function ContinuousRiskDashboard() {
         </div>
       </div>
 
-      {/* Loading state */}
-      {dashboardLoading && (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-subtle">{t('dashboard.loading')}</div>
-        </div>
-      )}
-
-      {/* Stats grid */}
-      {!dashboardLoading && dashboard && (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              label={t('dashboard.activeSessions')}
-              value={format.number(dashboard.activeSessions)}
-              sublabel={t('dashboard.evaluatedTimes', { count: dashboard.totalEvaluations })}
-              colorClass="bg-accent-soft"
-              icon={
-                <svg className="h-5 w-5 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg>
-              }
-            />
-            <StatCard
-              label={t('dashboard.stepUpTriggered')}
-              value={format.number(dashboard.stepUpTriggered)}
-              sublabel={t('dashboard.stepUpTriggeredHint')}
-              colorClass="bg-warning-soft"
-              icon={
-                <svg className="h-5 w-5 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-              }
-            />
-            <StatCard
-              label={t('dashboard.sessionsTerminated')}
-              value={format.number(dashboard.sessionsTerminated)}
-              sublabel={t('dashboard.sessionsTerminatedHint')}
-              colorClass="bg-danger-soft"
-              icon={
-                <svg className="h-5 w-5 text-danger" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                </svg>
-              }
-            />
-            <StatCard
-              label={t('dashboard.avgRiskScore')}
-              value={format.number(dashboard.avgRiskScore, oneDecimal)}
-              sublabel={t('dashboard.avgTrust', { score: format.number(dashboard.avgTrustScore, oneDecimal) })}
-              colorClass="bg-purple-100"
-              icon={
-                <svg className="h-5 w-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                </svg>
-              }
-            />
-          </div>
-
-          {/* Risk Distribution */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-semibold text-fg">{t('dashboard.riskDistribution')}</h2>
-              <DistributionBar distribution={dashboard.distribution} total={totalDistribution} />
-              <p className="mt-2 text-xs text-subtle">
-                {t('dashboard.period', {
-                  from: format.date(dashboard.period.from),
-                  to: format.date(dashboard.period.to),
+      <QueryState
+        query={dashboardQuery}
+        loading={t('dashboard.loading')}
+        failed={t('dashboard.failed')}
+      >
+        {dashboard && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                label={t('dashboard.activeSessions')}
+                value={format.number(dashboard.activeSessions)}
+                sublabel={t('dashboard.evaluatedTimes', {
+                  count: dashboard.totalEvaluations,
                 })}
-              </p>
+                colorClass="bg-accent-soft"
+                icon={
+                  <svg
+                    className="h-5 w-5 text-accent"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+                    />
+                  </svg>
+                }
+              />
+              <StatCard
+                label={t('dashboard.stepUpTriggered')}
+                value={format.number(dashboard.stepUpTriggered)}
+                sublabel={t('dashboard.stepUpTriggeredHint')}
+                colorClass="bg-warning-soft"
+                icon={
+                  <svg
+                    className="h-5 w-5 text-warning"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+                    />
+                  </svg>
+                }
+              />
+              <StatCard
+                label={t('dashboard.sessionsTerminated')}
+                value={format.number(dashboard.sessionsTerminated)}
+                sublabel={t('dashboard.sessionsTerminatedHint')}
+                colorClass="bg-danger-soft"
+                icon={
+                  <svg
+                    className="h-5 w-5 text-danger"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
+                    />
+                  </svg>
+                }
+              />
+              <StatCard
+                label={t('dashboard.avgRiskScore')}
+                value={format.number(dashboard.avgRiskScore, oneDecimal)}
+                sublabel={t('dashboard.avgTrust', {
+                  score: format.number(dashboard.avgTrustScore, oneDecimal),
+                })}
+                colorClass="bg-purple-100"
+                icon={
+                  <svg
+                    className="h-5 w-5 text-purple-600"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+                    />
+                  </svg>
+                }
+              />
             </div>
 
-            {/* Trend */}
-            <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-              <h2 className="mb-3 text-base font-semibold text-fg">{t('dashboard.dailyTrend')}</h2>
-              {dashboard.trend.length > 0 ? (
-                <div className="space-y-0">
-                  {dashboard.trend.slice(-7).map((day) => (
-                    <TrendRow key={day.date} trend={day} />
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-subtle">{t('dashboard.noTrend')}</p>
-              )}
-            </div>
-          </div>
-
-          {/* High Risk Sessions */}
-          <div className="rounded-lg border border-line bg-surface shadow-sm">
-            <div className="border-b border-line px-6 py-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-fg">{t('highRisk.title')}</h2>
-                <span className="text-sm text-subtle">
-                  {t('highRisk.requiringAttention', { count: highRiskProfiles?.length ?? 0 })}
-                </span>
+            {/* Risk Distribution */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+                <h2 className="mb-4 text-base font-semibold text-fg">
+                  {t('dashboard.riskDistribution')}
+                </h2>
+                <DistributionBar
+                  distribution={dashboard.distribution}
+                  total={totalDistribution}
+                />
+                <p className="mt-2 text-xs text-subtle">
+                  {t('dashboard.period', {
+                    from: format.date(dashboard.period.from),
+                    to: format.date(dashboard.period.to),
+                  })}
+                </p>
               </div>
-            </div>
 
-            {profilesLoading ? (
-              <div className="px-6 py-8 text-center text-sm text-subtle">{t('highRisk.loading')}</div>
-            ) : !highRiskProfiles || highRiskProfiles.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-subtle">{t('highRisk.empty')}</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-line text-sm">
-                  <thead className="bg-sunken">
-                    <tr>
-                      <th scope="col" className={thClass}>
-                        {t('highRisk.col.user')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('highRisk.col.session')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('col.riskLevel')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('col.riskScore')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('col.trustScore')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('highRisk.col.status')}
-                      </th>
-                      <th scope="col" className={thClass}>
-                        {t('col.lastEvaluated')}
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                        {t('col.actions')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {highRiskProfiles.map((profile) => (
-                      <HighRiskRow key={profile.id} profile={profile} realmName={realmName!} />
+              {/* Trend */}
+              <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+                <h2 className="mb-3 text-base font-semibold text-fg">
+                  {t('dashboard.dailyTrend')}
+                </h2>
+                {dashboard.trend.length > 0 ? (
+                  <div className="space-y-0">
+                    {dashboard.trend.slice(-7).map((day) => (
+                      <TrendRow key={day.date} trend={day} />
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                ) : (
+                  <p className="text-sm text-subtle">
+                    {t('dashboard.noTrend')}
+                  </p>
+                )}
               </div>
-            )}
-
-            <div className="border-t border-line px-6 py-3 text-xs text-subtle">{t('dashboard.autoRefresh')}</div>
+            </div>
+          </>
+        )}
+      </QueryState>
+      {/* High Risk Sessions */}
+      <div className="rounded-lg border border-line bg-surface shadow-sm">
+        <div className="border-b border-line px-6 py-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-fg">
+              {t('highRisk.title')}
+            </h2>
           </div>
-        </>
-      )}
+        </div>
+        <QueryState
+          query={profilesQuery}
+          loading={t('highRisk.loading')}
+          failed={t('highRisk.failed')}
+          empty={
+            !highRiskProfiles?.length && (
+              <EmptyState title={t('highRisk.empty')} />
+            )
+          }
+        >
+          <p className="px-6 py-3 text-sm text-subtle">
+            {t('highRisk.requiringAttention', {
+              count: highRiskProfiles?.length ?? 0,
+            })}
+          </p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-line text-sm">
+              <thead className="bg-sunken">
+                <tr>
+                  <th scope="col" className={thClass}>
+                    {t('highRisk.col.user')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('highRisk.col.session')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('col.riskLevel')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('col.riskScore')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('col.trustScore')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('highRisk.col.status')}
+                  </th>
+                  <th scope="col" className={thClass}>
+                    {t('col.lastEvaluated')}
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle"
+                  >
+                    {t('col.actions')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {highRiskProfiles?.map((profile) => (
+                  <HighRiskRow
+                    key={profile.id}
+                    profile={profile}
+                    realmName={realmName!}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </QueryState>
+        <div className="border-t border-line px-6 py-3 text-xs text-subtle">
+          {t('dashboard.autoRefresh')}
+        </div>
+      </div>
     </div>
   );
 }

@@ -135,4 +135,40 @@ describe('RoleCompositesPanel', () => {
       screen.queryByRole('button', { name: /remove viewer/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('retries a failed read and confirms removal of the specific client role', async () => {
+    const path = BASE + '/roles/:role/composites';
+    let removed: unknown;
+    server.use(
+      http.get(path, () => new HttpResponse(null, { status: 503 }), {
+        once: true,
+      }),
+      http.get(path, () =>
+        HttpResponse.json(removed ? [] : [role('read', 'billing')]),
+      ),
+      http.get(BASE + '/clients', () => HttpResponse.json([])),
+      http.get(BASE + '/roles', () => HttpResponse.json([])),
+      http.delete(path, async ({ request }) => {
+        removed = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    render(
+      <RoleCompositesPanel realmName="acme" roleName="manager" canWrite />,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load associated roles.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove billing / read' }),
+    );
+    expect(removed).toBeUndefined();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('manager');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByText('Associated role removed.');
+    expect(removed).toEqual({
+      clientRoles: [{ clientId: 'billing', roles: ['read'] }],
+    });
+  });
 });

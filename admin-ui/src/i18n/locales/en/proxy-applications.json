@@ -73,5 +73,16 @@
   "detail.enable": "Enable",
   "detail.revoking": "Revoking...",
   "detail.revokeAll": "Revoke all sessions",
-  "detail.deleteConfirm": "Delete \"{{name}}\"? Its live sessions are deleted with it, and your proxy will start getting 404s from {{url}}."
+  "detail.deleteConfirm": "Delete \"{{name}}\"? Its live sessions are deleted with it, and your proxy will start getting 404s from {{url}}.",
+  "create.created": "Proxy application created.",
+  "form.cookieTtl": "Session lifetime in seconds (60–86400)",
+  "form.clientsEmpty": "Create an OAuth client first.",
+  "form.cookieHint": "The cookie domain must cover every redirect host.",
+  "detail.edit": "Edit configuration",
+  "detail.save": "Save configuration",
+  "detail.saved": "Proxy configuration saved.",
+  "detail.deleted": "Proxy application deleted.",
+  "detail.enabled": "Proxy application enabled.",
+  "detail.disabled": "Proxy application disabled.",
+  "detail.revokeConfirm": "Revoke all sessions for {{name}}? Users will need to sign in again."
 }

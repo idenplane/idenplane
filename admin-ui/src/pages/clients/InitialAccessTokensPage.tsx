@@ -1,18 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createInitialAccessToken,
   deleteInitialAccessToken,
   getInitialAccessTokens,
-  type CreatedInitialAccessToken,
   type InitialAccessToken,
 } from '../../api/initialAccessTokens';
 import { getRealmByName } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { Alert, Button, EmptyState, QueryState } from '../../components/ui';
+import { useFormError } from './useFormError';
+import CopyValue from './CopyValue';
 
 const EXPIRATION_OPTIONS = [3600, 86400, 7 * 86400, 30 * 86400];
 
@@ -26,56 +29,61 @@ const inputClass =
  */
 export default function InitialAccessTokensPage() {
   const { name } = useParams<{ name: string }>();
+  return name ? <InitialAccessTokens key={name} name={name} /> : null;
+}
+
+function InitialAccessTokens({ name }: { name: string }) {
   const { t, rich } = useT('clients');
   const format = useFormat();
   const canWrite = useCanWriteRealm();
   const queryClient = useQueryClient();
   const [expiration, setExpiration] = useState(86400);
   const [count, setCount] = useState(1);
-  const [created, setCreated] = useState<CreatedInitialAccessToken | null>(null);
-  const [copied, setCopied] = useState(false);
+  const notify = useNotify();
   const [revoking, setRevoking] = useState<InitialAccessToken | null>(null);
 
-  const { data: realm } = useQuery({
+  const realmQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['realm', name],
-    queryFn: () => getRealmByName(name!),
-    enabled: !!name,
+    queryFn: () => getRealmByName(name),
   });
 
-  const { data: tokens, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['initial-access-tokens', name],
-    queryFn: () => getInitialAccessTokens(name!),
-    enabled: !!name,
+    queryFn: () => getInitialAccessTokens(name),
   });
 
-  const createMutation = useMutation({
-    mutationFn: () => createInitialAccessToken(name!, { expiration, count }),
-    onSuccess: (token) => {
-      setCreated(token);
-      setCopied(false);
-      queryClient.invalidateQueries({ queryKey: ['initial-access-tokens', name] });
+  const createMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: () => createInitialAccessToken(name, { expiration, count }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['initial-access-tokens', name],
+      });
     },
   });
 
-  const revokeMutation = useMutation({
-    mutationFn: (id: string) => deleteInitialAccessToken(name!, id),
-    onSuccess: () => {
-      setRevoking(null);
-      queryClient.invalidateQueries({ queryKey: ['initial-access-tokens', name] });
+  const feedback = useFormError(createMutation.error);
+  const created = createMutation.data;
+  const realm = realmQuery.data;
+  const tokens = query.data ?? [];
+  const revokeMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: (id: string) => deleteInitialAccessToken(name, id),
+    onSuccess: (_, id) => {
+      if (created?.id === id) createMutation.reset();
+      notify('success', ['clients', 'iat.revoked']);
+      queryClient.invalidateQueries({
+        queryKey: ['initial-access-tokens', name],
+      });
     },
   });
 
   function handleCreate(e: FormEvent) {
     e.preventDefault();
-    createMutation.mutate();
-  }
-
-  function handleCopy() {
-    if (!created) return;
-    navigator.clipboard.writeText(created.token).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
+    if (canWrite && !created) createMutation.mutate();
   }
 
   return (
@@ -83,33 +91,50 @@ export default function InitialAccessTokensPage() {
       <div>
         <h1 className="text-2xl font-bold text-fg">{t('iat.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          {rich('iat.description', { header: <code>Authorization: Bearer &lt;token&gt;</code> })}
+          {rich('iat.description', {
+            header: <code>Authorization: Bearer &lt;token&gt;</code>,
+          })}
         </p>
       </div>
 
-      {realm && !realm.clientRegistrationEnabled && (
-        <div role="status" className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg">
-          {rich('iat.registrationOff', {
-            link: (chunks) => (
-              <Link to={`/console/realms/${name}`} className="underline">
-                {chunks}
-              </Link>
-            ),
-          })}
-        </div>
-      )}
-
+      <QueryState
+        query={realmQuery}
+        loading={t('common:status.loading')}
+        failed={t('common:errors.loadFailed')}
+        notFound={t('common:errors.realmMissing')}
+      >
+        {realm && !realm.clientRegistrationEnabled && (
+          <div
+            role="status"
+            className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg"
+          >
+            {rich('iat.registrationOff', {
+              link: (chunks) => (
+                <Link to={`/console/realms/${name}`} className="underline">
+                  {chunks}
+                </Link>
+              ),
+            })}
+          </div>
+        )}
+      </QueryState>
       {canWrite && (
         <form
+          id={feedback.formId}
           onSubmit={handleCreate}
           className="flex flex-wrap items-end gap-4 rounded-lg border border-line bg-surface p-4 shadow-sm"
         >
           <div>
-            <label htmlFor="iat-expiration" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="iat-expiration"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('iat.expiresAfter')}
             </label>
             <select
               id="iat-expiration"
+              {...feedback.field('expiration')}
+              disabled={createMutation.isPending}
               value={expiration}
               onChange={(e) => setExpiration(Number(e.target.value))}
               className={inputClass}
@@ -122,11 +147,16 @@ export default function InitialAccessTokensPage() {
             </select>
           </div>
           <div>
-            <label htmlFor="iat-count" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="iat-count"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('iat.registrations')}
             </label>
             <input
               id="iat-count"
+              {...feedback.field('count')}
+              disabled={createMutation.isPending}
               type="number"
               min={1}
               max={1000}
@@ -135,24 +165,24 @@ export default function InitialAccessTokensPage() {
               className={inputClass}
             />
           </div>
-          <button
+          <Button
             type="submit"
-            disabled={createMutation.isPending || count < 1 || count > 1000}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            loading={createMutation.isPending}
+            disabled={!!created || count < 1 || count > 1000}
           >
-            {createMutation.isPending ? t('iat.creating') : t('iat.create')}
-          </button>
-          {createMutation.isError && (
-            <p role="alert" className="w-full text-sm text-danger-fg">
-              {t('iat.createFailed')}
-            </p>
+            {t('iat.create')}
+          </Button>
+          {feedback.error && (
+            <Alert id={feedback.id} title={t('iat.createFailed')}>
+              {feedback.error.message}
+            </Alert>
           )}
         </form>
       )}
 
       {created && (
         <div className="space-y-2 rounded-lg border border-warning-soft bg-warning-soft p-4">
-          <p className="text-sm font-semibold text-warning-fg">
+          <p role="status" className="text-sm font-semibold text-warning-fg">
             {t('iat.copyNow')}
           </p>
           <div className="flex items-center gap-2">
@@ -163,41 +193,40 @@ export default function InitialAccessTokensPage() {
               value={created.token}
               className="flex-1 rounded-md border border-warning-soft bg-surface px-3 py-2 font-mono text-sm text-fg focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="rounded-md border border-warning-soft bg-surface px-3 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft"
-            >
-              {copied ? t('iat.copied') : t('common:actions.copy')}
-            </button>
+            <CopyValue value={created.token} />
           </div>
-          <button type="button" onClick={() => setCreated(null)} className="text-xs text-warning-fg underline">
+          <button
+            type="button"
+            onClick={createMutation.reset}
+            className="text-xs text-warning-fg underline"
+          >
             {t('common:actions.dismiss')}
           </button>
         </div>
       )}
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('iat.loadFailed', { message: getErrorMessage(error) })}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('iat.loading')}</div>
-      ) : !tokens || tokens.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('iat.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={query}
+        loading={t('iat.loading')}
+        failed={t('iat.failed')}
+        empty={!tokens.length && <EmptyState title={t('iat.empty')} />}
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.created')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.expires')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.remaining')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('iat.columns.created')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('iat.columns.expires')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('iat.columns.remaining')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('iat.columns.status')}
+                </th>
                 <th className="px-6 py-3" />
               </tr>
             </thead>
@@ -221,7 +250,9 @@ export default function InitialAccessTokensPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          usable ? 'bg-success-soft text-success-fg' : 'bg-sunken text-muted'
+                          usable
+                            ? 'bg-success-soft text-success-fg'
+                            : 'bg-sunken text-muted'
                         }`}
                       >
                         {token.expired
@@ -248,7 +279,7 @@ export default function InitialAccessTokensPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
 
       <ConfirmDialog
         isOpen={revoking !== null}
@@ -256,9 +287,8 @@ export default function InitialAccessTokensPage() {
         message={t('iat.revokeDialog.message')}
         confirmText={t('iat.revoke')}
 
-        confirmDisabled={revokeMutation.isPending}
-        onConfirm={() => revoking && revokeMutation.mutate(revoking.id)}
-        onCancel={() => setRevoking(null)}
+        onConfirm={() => revokeMutation.mutateAsync(revoking!.id)}
+        onClose={() => setRevoking(null)}
       />
     </div>
   );

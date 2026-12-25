@@ -51,6 +51,32 @@ describe('TlsAdminService', () => {
   });
 
   describe('client certificates', () => {
+    it('reads the issuer and serial from the selected client certificate', async () => {
+      const issued = await issue({
+        issuer: ca,
+        cn: 'device',
+        serialNumber: '00ab',
+      });
+      prisma.clientTlsCertificate.findFirst.mockResolvedValueOnce({
+        id: 'cert',
+        certificatePem: issued.pem,
+        subject: 'CN=device',
+      });
+      await expect(
+        service.getClientCertificate(realm, 'device', 'cert'),
+      ).resolves.toMatchObject({
+        subject: 'CN=device',
+        issuer: 'CN=Acme CA',
+        serialNumber: 'ab',
+        certificatePem: issued.pem,
+      });
+      expect(prisma.clientTlsCertificate.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cert', realmId: realm.id, clientId: 'c-1' },
+        }),
+      );
+    });
+
     it("refuses a certificate for an NHI-backed client: those are the identity's credentials", async () => {
       prisma.client.findUnique.mockResolvedValueOnce({
         nhiIdentityId: 'nhi-1',
@@ -127,6 +153,27 @@ describe('TlsAdminService', () => {
   });
 
   describe('trust anchors', () => {
+    it('includes the issuer and full validity window on an anchor detail read', async () => {
+      prisma.realmTlsTrustAnchor.findFirst.mockResolvedValueOnce({
+        certificatePem: ca.pem,
+        notAfter: ca.certificate.validToDate,
+      });
+      await expect(service.getTrustAnchor(realm, 'ca')).resolves.toMatchObject({
+        issuer: 'CN=Acme CA',
+        notBefore: ca.certificate.validFromDate,
+        notAfter: ca.certificate.validToDate,
+        certificatePem: ca.pem,
+      });
+    });
+
+    it('still returns the stored details if a legacy PEM cannot be parsed', async () => {
+      const stored = { subject: 'CN=Legacy CA', certificatePem: 'invalid' };
+      prisma.realmTlsTrustAnchor.findFirst.mockResolvedValueOnce(stored);
+      await expect(service.getTrustAnchor(realm, 'ca')).resolves.toEqual(
+        stored,
+      );
+    });
+
     it('accepts a CA certificate', async () => {
       await expect(
         service.addTrustAnchor(realm, ca.pem),

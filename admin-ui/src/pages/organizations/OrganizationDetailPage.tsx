@@ -1,6 +1,9 @@
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { markInlineFeedback } from '../../utils/getErrorMessage';
+import { useFormFeedback } from '../identity-providers/useFormFeedback';
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getOrganization,
   updateOrganization,
@@ -13,13 +16,15 @@ import {
   createOrgInvitation,
   revokeOrgInvitation,
 } from '../../api/organizations';
-import type { OrgMemberWithUser } from '../../api/organizations';
+import type { Organization, OrgMemberWithUser } from '../../api/organizations';
 import { getUsers, type UserListFilters } from '../../api/users';
 import UserSearchFilters from '../../components/users/UserSearchFilters';
-import ConfirmDialog from '../../components/ConfirmDialog';
+import ActionConfirmDialog from '../identity-providers/ActionConfirmDialog';
 import OrganizationSsoCard from './OrganizationSsoCard';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { Ltr } from '../../components/ui';
+import { useNotify } from '../../hooks/useNotify';
+import CopyValueButton from '../identity-providers/CopyValueButton';
+import { Button, EmptyState, Ltr, QueryState } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
 type OrgRole = 'owner' | 'admin' | 'member';
@@ -32,7 +37,9 @@ function RoleBadge({ role }: { role: OrgRole }) {
     member: 'bg-sunken text-muted',
   };
   return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classes[role]}`}>
+    <span
+      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classes[role]}`}
+    >
       {t(`roles.${role}` as const)}
     </span>
   );
@@ -45,202 +52,212 @@ const ROLE_SELECT_CLS =
   'rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
 
 export default function OrganizationDetailPage() {
-  const { t, rich } = useT('organizations');
-  const format = useFormat();
-  const canWrite = useCanWriteRealm();
+  const { t } = useT('organizations');
   const { name, slug } = useParams<{ name: string; slug: string }>();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
-  const [showDelete, setShowDelete] = useState(false);
-  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
-  const [pendingRoles, setPendingRoles] = useState<Record<string, OrgRole>>({});
-  const [addForm, setAddForm] = useState({ userId: '', role: 'member' as OrgRole });
-  const [memberFilters, setMemberFilters] = useState<UserListFilters | null>(null);
-  const [inviteForm, setInviteForm] = useState({ email: '', role: 'member' as OrgRole });
-
-  const { data: org, isLoading } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['organization', name, slug],
     queryFn: () => getOrganization(name!, slug!),
     enabled: !!name && !!slug,
   });
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {name && slug && query.data && (
+        <OrganizationDetails
+          key={`${name}/${slug}`}
+          name={name}
+          slug={slug}
+          org={query.data}
+        />
+      )}
+    </QueryState>
+  );
+}
 
-  const { data: members } = useQuery({
-    queryKey: ['org-members', name, slug],
-    queryFn: () => getOrgMembers(name!, slug!),
-    enabled: !!name && !!slug,
+function OrganizationDetails({
+  name,
+  slug,
+  org,
+}: {
+  name: string;
+  slug: string;
+  org: Organization;
+}) {
+  const notify = useNotify();
+  const { t, rich } = useT('organizations');
+  const format = useFormat();
+  const canWrite = useCanWriteRealm();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const [showDelete, setShowDelete] = useState(false);
+  const [addForm, setAddForm] = useState({
+    userId: '',
+    role: 'member' as OrgRole,
+  });
+  const [memberFilters, setMemberFilters] = useState<UserListFilters | null>(
+    null,
+  );
+  const [inviteForm, setInviteForm] = useState({
+    email: '',
+    role: 'member' as OrgRole,
   });
 
-  const { data: userResults } = useQuery({
+  const membersQuery = useQuery({
+    meta: { feedback: 'local' },
+    queryKey: ['org-members', name, slug],
+    queryFn: () => getOrgMembers(name, slug),
+  });
+  const members = membersQuery.data ?? [];
+
+  const userResultsQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['org-member-users', name, memberFilters],
-    queryFn: () => getUsers(name!, 1, 20, memberFilters ?? {}),
+    queryFn: () => getUsers(name, 1, 20, memberFilters ?? {}),
     enabled: !!name && canWrite && memberFilters !== null,
   });
+  const userResults =
+    userResultsQuery.data?.users.filter(
+      (user) => !members.some((member) => member.userId === user.id),
+    ) ?? [];
 
-  const { data: invitations } = useQuery({
+  const invitationsQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['org-invitations', name, slug],
-    queryFn: () => getOrgInvitations(name!, slug!),
-    enabled: !!name && !!slug,
+    queryFn: () => getOrgInvitations(name, slug),
   });
+  const invitations = invitationsQuery.data ?? [];
 
-  const [form, setForm] = useState({
-    name: '',
-    displayName: '',
-    description: '',
-    logoUrl: '',
-    primaryColor: '',
-    requireMfa: false,
-    enabled: true,
-  });
+  const initialForm = {
+    name: org.name,
+    displayName: org.displayName ?? '',
+    description: org.description ?? '',
+    logoUrl: org.logoUrl ?? '',
+    primaryColor: org.primaryColor ?? '',
+    requireMfa: org.requireMfa,
+    enabled: org.enabled,
+  };
+  const [draft, setDraft] = useState<typeof initialForm>();
+  const form = draft ?? initialForm;
 
-  const [seededOrg, setSeededOrg] = useState(org);
-  if (org && org !== seededOrg) {
-    setSeededOrg(org);
-    setForm({
-      name: org.name,
-      displayName: org.displayName ?? '',
-      description: org.description ?? '',
-      logoUrl: org.logoUrl ?? '',
-      primaryColor: org.primaryColor ?? '',
-      requireMfa: org.requireMfa,
-      enabled: org.enabled,
-    });
-  }
-
-  const [seededMembers, setSeededMembers] = useState<OrgMemberWithUser[] | undefined>(members);
-  if (members && members !== seededMembers) {
-    setSeededMembers(members);
-    const roles: Record<string, OrgRole> = {};
-    for (const m of members) {
-      roles[m.userId] = m.role;
-    }
-    setPendingRoles(roles);
-  }
-
-  const updateMutation = useMutation({
+  const updateMutation = useActionMutation({
+    success: ['organizations', 'detail.updated'],
+    onError: markInlineFeedback,
     mutationFn: () =>
-      updateOrganization(name!, slug!, {
+      updateOrganization(name, slug, {
         name: form.name,
         displayName: form.displayName || null,
         description: form.description || null,
         logoUrl: form.logoUrl || null,
-        ...((org?.primaryColor ?? '') !== form.primaryColor
+        ...((org.primaryColor ?? '') !== form.primaryColor
           ? { primaryColor: form.primaryColor || null }
           : {}),
         requireMfa: form.requireMfa,
         enabled: form.enabled,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['organization', name, slug] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ['organization', name, slug],
+      });
+      setDraft(undefined);
+
       queryClient.invalidateQueries({ queryKey: ['organizations', name] });
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteOrganization(name!, slug!),
+  const feedback = useFormFeedback(
+    updateMutation.error,
+    t('detail.updateFailed'),
+  );
+
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteOrganization(name, slug),
     onSuccess: () => {
+      notify('success', ['organizations', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['organizations', name] });
       navigate(`/console/realms/${name}/organizations`);
     },
   });
 
-  const addMemberMutation = useMutation({
+  const addMemberMutation = useActionMutation({
+    success: ['organizations', 'members.added'],
+    onError: markInlineFeedback,
     mutationFn: () =>
-      addOrgMember(name!, slug!, { userId: addForm.userId, role: addForm.role }),
+      addOrgMember(name, slug, { userId: addForm.userId, role: addForm.role }),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizations', name] });
       queryClient.invalidateQueries({ queryKey: ['org-members', name, slug] });
       setAddForm({ userId: '', role: 'member' });
     },
   });
 
-  const updateMemberMutation = useMutation({
-    mutationFn: ({ userId, role }: { userId: string; role: OrgRole }) =>
-      updateOrgMember(name!, slug!, userId, { role }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-members', name, slug] });
+  const memberFeedback = useFormFeedback(
+    addMemberMutation.error,
+    t('members.addFailed'),
+  );
+
+  const inviteMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: async (invite: typeof inviteForm) => {
+      const { id, acceptUrl, expiresAt, emailSent } = await createOrgInvitation(
+        name,
+        slug,
+        invite,
+      );
+      return { id, email: invite.email, acceptUrl, expiresAt, emailSent };
     },
-  });
-
-  const removeMemberMutation = useMutation({
-    mutationFn: (userId: string) => removeOrgMember(name!, slug!, userId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-members', name, slug] });
-      setRemovingMemberId(null);
-    },
-  });
-
-  // The token is returned once, by the create call; the server keeps only its
-  // hash. Keep it on screen until the admin dismisses it.
-  const [createdInvite, setCreatedInvite] = useState<{
-    email: string;
-    token: string;
-    acceptUrl: string;
-    expiresAt: string;
-    emailSent: boolean;
-  } | null>(null);
-  const [revokingInvitationId, setRevokingInvitationId] = useState<string | null>(null);
-
-  const revokeInvitationMutation = useMutation({
-    mutationFn: (invitationId: string) => revokeOrgInvitation(name!, slug!, invitationId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['org-invitations', name, slug] });
-      setRevokingInvitationId(null);
-    },
-  });
-  const [inviteCopied, setInviteCopied] = useState(false);
-
-  const inviteMutation = useMutation({
-    mutationFn: () =>
-      createOrgInvitation(name!, slug!, { email: inviteForm.email, role: inviteForm.role }),
-    onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['org-invitations', name, slug] });
-      setCreatedInvite({ email: inviteForm.email, ...created });
-      setInviteCopied(false);
+      queryClient.invalidateQueries({
+        queryKey: ['org-invitations', name, slug],
+      });
       setInviteForm({ email: '', role: 'member' });
     },
   });
-
-  async function copyInviteToken() {
-    if (!createdInvite) return;
-    try {
-      await navigator.clipboard.writeText(createdInvite.acceptUrl);
-      setInviteCopied(true);
-    } catch {
-      setInviteCopied(false);
-    }
-  }
+  const createdInvite = inviteMutation.data;
+  const inviteFeedback = useFormFeedback(
+    inviteMutation.error,
+    t('invitations.createFailed'),
+  );
+  const [revokingInvitationId, setRevokingInvitationId] = useState<
+    string | null
+  >(null);
+  const revokeInvitationMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: (invitationId: string) =>
+      revokeOrgInvitation(name, slug, invitationId),
+    onSuccess: (_, id) => {
+      if (createdInvite?.id === id) inviteMutation.reset();
+      notify('success', ['organizations', 'invitations.revoked']);
+      queryClient.invalidateQueries({
+        queryKey: ['org-invitations', name, slug],
+      });
+    },
+  });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    updateMutation.mutate();
+    if (canWrite) updateMutation.mutate();
   }
 
   function handleAddMember(e: FormEvent) {
     e.preventDefault();
-    if (addForm.userId) addMemberMutation.mutate();
+    if (canWrite && addForm.userId) addMemberMutation.mutate();
   }
 
   function handleInvite(e: FormEvent) {
     e.preventDefault();
-    inviteMutation.mutate();
+    if (canWrite && !createdInvite) inviteMutation.mutate(inviteForm);
   }
 
   const set = (field: string, value: string | boolean) =>
-    setForm((f) => ({ ...f, [field]: value }));
-
-  if (isLoading) {
-    return <div className="text-subtle">{t('detail.loading')}</div>;
-  }
-
-  if (!org) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('detail.notFound')}
-      </div>
-    );
-  }
-
-  const memberToRemove = members?.find((m) => m.userId === removingMemberId);
+    setDraft({ ...form, [field]: value });
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -253,6 +270,7 @@ export default function OrganizationDetailPage() {
         </div>
         {canWrite && (
           <button
+            disabled={updateMutation.isPending}
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
@@ -262,152 +280,227 @@ export default function OrganizationDetailPage() {
       </div>
 
       {/* Settings */}
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
+        <fieldset
+          disabled={!canWrite || updateMutation.isPending}
+          className="min-w-0 space-y-6"
+        >
+          <h2 className="text-lg font-semibold text-fg">
+            {t('detail.settings')}
+          </h2>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">{t('form.slug')}</label>
-            <input
-              id="field-org-slug"
-              dir="ltr"
-              type="text"
-              value={org.slug}
-              disabled
-              className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
-            />
-          </div>
-          <div>
-            <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">{t('form.nameRequired')}</label>
-            <input
-              id="field-org-name"
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              className={INPUT_CLS}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">{t('form.displayName')}</label>
-            <input
-              id="field-org-displayName"
-              type="text"
-              value={form.displayName}
-              onChange={(e) => set('displayName', e.target.value)}
-              className={INPUT_CLS}
-            />
-          </div>
-          <div>
-            <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.logoUrl')}</label>
-            <input
-              id="field-org-logoUrl"
-              dir="ltr"
-              type="url"
-              value={form.logoUrl}
-              onChange={(e) => set('logoUrl', e.target.value)}
-              className={INPUT_CLS}
-            />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">{t('form.description')}</label>
-          <textarea
-            id="field-org-description"
-            rows={3}
-            value={form.description}
-            onChange={(e) => set('description', e.target.value)}
-            className={INPUT_CLS}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">{t('form.primaryColor')}</label>
-            <input
-              id="field-org-primaryColor"
-              type="text"
-              dir="ltr"
-              pattern={form.primaryColor === org.primaryColor
-                ? undefined
-                : '#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})'}
-              placeholder={t('form.primaryColorPlaceholder')}
-              value={form.primaryColor}
-              onChange={(e) => set('primaryColor', e.target.value)}
-              className={INPUT_CLS}
-            />
-          </div>
-          <div className="space-y-3 pt-6">
-            <label className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="field-org-slug"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.slug')}
+              </label>
               <input
-                type="checkbox"
-                id="field-org-requireMfa"
-                checked={form.requireMfa}
-                onChange={(e) => set('requireMfa', e.target.checked)}
-                className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                id="field-org-slug"
+                dir="ltr"
+                type="text"
+                value={org.slug}
+                disabled
+                className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
               />
-              <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
-            </label>
-            <label className="flex items-center gap-2">
+            </div>
+            <div>
+              <label
+                htmlFor="field-org-name"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.nameRequired')}
+              </label>
               <input
-                type="checkbox"
-                id="field-org-enabled"
-                checked={form.enabled}
-                onChange={(e) => set('enabled', e.target.checked)}
-                className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                {...feedback.field('name')}
+                id="field-org-name"
+                type="text"
+                required
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                className={INPUT_CLS}
               />
-              <span className="text-sm font-medium text-muted">{t('common:status.enabled')}</span>
-            </label>
+              {feedback.message('name')}
+            </div>
           </div>
-        </div>
 
-        {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('detail.updated')}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="field-org-displayName"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.displayName')}
+              </label>
+              <input
+                {...feedback.field('displayName')}
+                id="field-org-displayName"
+                type="text"
+                value={form.displayName}
+                onChange={(e) => set('displayName', e.target.value)}
+                className={INPUT_CLS}
+              />
+              {feedback.message('displayName')}
+            </div>
+            <div>
+              <label
+                htmlFor="field-org-logoUrl"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.logoUrl')}
+              </label>
+              <input
+                {...feedback.field('logoUrl')}
+                id="field-org-logoUrl"
+                dir="ltr"
+                type="url"
+                value={form.logoUrl}
+                onChange={(e) => set('logoUrl', e.target.value)}
+                className={INPUT_CLS}
+              />
+              {feedback.message('logoUrl')}
+            </div>
           </div>
-        )}
-        {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('detail.updateFailed')}
+
+          <div>
+            <label
+              htmlFor="field-org-description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('form.description')}
+            </label>
+            <textarea
+              {...feedback.field('description')}
+              id="field-org-description"
+              rows={3}
+              value={form.description}
+              onChange={(e) => set('description', e.target.value)}
+              className={INPUT_CLS}
+            />
+            {feedback.message('description')}
           </div>
-        )}
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="field-org-primaryColor"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('form.primaryColor')}
+              </label>
+              <input
+                {...feedback.field('primaryColor')}
+                id="field-org-primaryColor"
+                type="text"
+                dir="ltr"
+                pattern={
+                  form.primaryColor === org.primaryColor
+                    ? undefined
+                    : '#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})'
+                }
+                placeholder={t('form.primaryColorPlaceholder')}
+                value={form.primaryColor}
+                onChange={(e) => set('primaryColor', e.target.value)}
+                className={INPUT_CLS}
+              />
+              {feedback.message('primaryColor')}
+            </div>
+            <div className="space-y-3 pt-6">
+              <label className="flex items-center gap-2">
+                <input
+                  {...feedback.field('requireMfa')}
+                  type="checkbox"
+                  id="field-org-requireMfa"
+                  checked={form.requireMfa}
+                  onChange={(e) => set('requireMfa', e.target.checked)}
+                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                />
+                {feedback.message('requireMfa')}
+                <span className="text-sm font-medium text-muted">
+                  {t('form.requireMfa')}
+                </span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  {...feedback.field('enabled')}
+                  type="checkbox"
+                  id="field-org-enabled"
+                  checked={form.enabled}
+                  onChange={(e) => set('enabled', e.target.checked)}
+                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                />
+                {feedback.message('enabled')}
+                <span className="text-sm font-medium text-muted">
+                  {t('common:status.enabled')}
+                </span>
+              </label>
+            </div>
+          </div>
+        </fieldset>
+        {feedback.summary}
 
         {!canWrite && (
           <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
-          <button
+          <Button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            disabled={!canWrite}
+            loading={updateMutation.isPending}
+            loadingLabel={t('detail.saving')}
           >
-            {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
-          </button>
+            {t('common:actions.saveChanges')}
+          </Button>
         </div>
       </form>
 
-      <OrganizationSsoCard realmName={name!} slug={slug!} org={org} canWrite={canWrite} />
+      <OrganizationSsoCard
+        realmName={name}
+        slug={slug}
+        org={org}
+        canWrite={canWrite}
+      />
 
       {/* Members */}
       <div className="rounded-lg border border-line bg-surface shadow-sm">
         <div className="border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold text-fg">{t('members.title')}</h2>
+          <h2 className="text-lg font-semibold text-fg">
+            {t('members.title')}
+          </h2>
         </div>
 
-        {members && members.length > 0 ? (
+        <QueryState
+          query={membersQuery}
+          loading={t('common:status.loading')}
+          failed={t('members.loadFailed')}
+          empty={
+            members.length === 0 && <EmptyState title={t('members.empty')} />
+          }
+        >
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.username')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.email')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.role')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.joinedAt')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.actions')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('members.columns.username')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.email')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.role')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('members.columns.joinedAt')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.actions')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -417,7 +510,11 @@ export default function OrganizationDetailPage() {
                       <Ltr>{member.user?.username ?? member.userId}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {member.user?.email ? <Ltr>{member.user.email}</Ltr> : '-'}
+                      {member.user?.email ? (
+                        <Ltr>{member.user.email}</Ltr>
+                      ) : (
+                        '-'
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={member.role} />
@@ -426,109 +523,122 @@ export default function OrganizationDetailPage() {
                       {format.date(member.joinedAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={pendingRoles[member.userId] ?? member.role}
-                          onChange={(e) =>
-                            setPendingRoles((r) => ({
-                              ...r,
-                              [member.userId]: e.target.value as OrgRole,
-                            }))
-                          }
-                          className={ROLE_SELECT_CLS}
-                        >
-                          <option value="member">{t('roles.member')}</option>
-                          <option value="admin">{t('roles.admin')}</option>
-                          <option value="owner">{t('roles.owner')}</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateMemberMutation.mutate({
-                              userId: member.userId,
-                              role: pendingRoles[member.userId] ?? member.role,
-                            })
-                          }
-                          disabled={!canWrite || updateMemberMutation.isPending}
-                          className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-                        >
-                          {t('members.update')}
-                        </button>
-                        {canWrite && (
-                          <button
-                            type="button"
-                            onClick={() => setRemovingMemberId(member.userId)}
-                            className="rounded-md border border-danger-soft px-2 py-1 text-xs font-medium text-danger-fg hover:bg-danger-soft"
-                          >
-                            {t('common:actions.remove')}
-                          </button>
-                        )}
-                      </div>
+                      <MemberActions
+                        name={name}
+                        slug={slug}
+                        member={member}
+                        canWrite={canWrite}
+                      />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">{t('members.empty')}</div>
-        )}
+        </QueryState>
 
         {canWrite && (
           <div className="border-t border-line px-6 py-4">
-            <h3 className="mb-3 text-sm font-semibold text-muted">{t('members.addTitle')}</h3>
-            <UserSearchFilters realmName={name!} onApply={(filters) => {
-              setMemberFilters(filters);
-              setAddForm((f) => ({ ...f, userId: '' }));
-            }} />
-            <form onSubmit={handleAddMember} className="flex items-end gap-3">
-              <div className="flex-1">
-                <label htmlFor="field-add-userId" className="mb-1 block text-xs font-medium text-muted">
-                  {t('members.columns.username')}
-                </label>
-                <select
-                  id="field-add-userId"
-                  dir="ltr"
-                  required
-                  value={addForm.userId}
-                  onChange={(e) => setAddForm((f) => ({ ...f, userId: e.target.value }))}
-                  className={INPUT_CLS}
-                >
-                  <option value="">{t('members.selectUser')}</option>
-                  {userResults?.users.filter((user) => !members?.some((member) => member.userId === user.id)).map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.email ? `${user.username} (${user.email})` : user.username}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="field-add-role" className="mb-1 block text-xs font-medium text-muted">
-                  {t('columns.role')}
-                </label>
-                <select
-                  id="field-add-role"
-                  value={addForm.role}
-                  onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
-                  className={ROLE_SELECT_CLS}
-                >
-                  <option value="member">{t('roles.member')}</option>
-                  <option value="admin">{t('roles.admin')}</option>
-                  <option value="owner">{t('roles.owner')}</option>
-                </select>
-              </div>
-              <button
-                type="submit"
-                disabled={!addForm.userId || addMemberMutation.isPending}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            <h3 className="mb-3 text-sm font-semibold text-muted">
+              {t('members.addTitle')}
+            </h3>
+            <fieldset
+              aria-busy={userResultsQuery.isFetching}
+              disabled={
+                userResultsQuery.isFetching || addMemberMutation.isPending
+              }
+            >
+              <UserSearchFilters
+                realmName={name}
+                onApply={(filters) => {
+                  addMemberMutation.reset();
+                  setMemberFilters(filters);
+                  setAddForm((f) => ({ ...f, userId: '' }));
+                }}
+              />
+            </fieldset>
+            {memberFilters && (
+              <QueryState
+                query={userResultsQuery}
+                loading={t('common:status.loading')}
+                failed={t('members.searchFailed')}
+                empty={
+                  userResults.length === 0 && (
+                    <EmptyState title={t('members.noResults')} />
+                  )
+                }
               >
-                {addMemberMutation.isPending ? t('members.adding') : t('common:actions.add')}
-              </button>
-            </form>
-            {addMemberMutation.isError && (
-              <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-                {t('members.addFailed')}
-              </div>
+                <form onSubmit={handleAddMember}>
+                  <fieldset
+                    disabled={addMemberMutation.isPending}
+                    className="flex flex-wrap items-end gap-3"
+                  >
+                    <div className="flex-1">
+                      <label
+                        htmlFor="field-add-userId"
+                        className="mb-1 block text-xs font-medium text-muted"
+                      >
+                        {t('members.columns.username')}
+                      </label>
+                      <select
+                        {...memberFeedback.field('userId')}
+                        id="field-add-userId"
+                        dir="ltr"
+                        required
+                        value={addForm.userId}
+                        onChange={(e) =>
+                          setAddForm((f) => ({ ...f, userId: e.target.value }))
+                        }
+                        className={INPUT_CLS}
+                      >
+                        <option value="">{t('members.selectUser')}</option>
+                        {userResults.map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.email
+                              ? `${user.username} (${user.email})`
+                              : user.username}
+                          </option>
+                        ))}
+                      </select>
+                      {memberFeedback.message('userId')}
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="field-add-role"
+                        className="mb-1 block text-xs font-medium text-muted"
+                      >
+                        {t('columns.role')}
+                      </label>
+                      <select
+                        {...memberFeedback.field('role')}
+                        id="field-add-role"
+                        value={addForm.role}
+                        onChange={(e) =>
+                          setAddForm((f) => ({
+                            ...f,
+                            role: e.target.value as OrgRole,
+                          }))
+                        }
+                        className={ROLE_SELECT_CLS}
+                      >
+                        <option value="member">{t('roles.member')}</option>
+                        <option value="admin">{t('roles.admin')}</option>
+                        <option value="owner">{t('roles.owner')}</option>
+                      </select>
+                      {memberFeedback.message('role')}
+                    </div>
+                    <Button
+                      type="submit"
+                      disabled={!addForm.userId}
+                      loading={addMemberMutation.isPending}
+                      loadingLabel={t('members.adding')}
+                    >
+                      {t('common:actions.add')}
+                    </Button>
+                  </fieldset>
+                </form>
+                {memberFeedback.summary}
+              </QueryState>
             )}
           </div>
         )}
@@ -537,18 +647,37 @@ export default function OrganizationDetailPage() {
       {/* Invitations */}
       <div className="rounded-lg border border-line bg-surface shadow-sm">
         <div className="border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold text-fg">{t('invitations.title')}</h2>
+          <h2 className="text-lg font-semibold text-fg">
+            {t('invitations.title')}
+          </h2>
         </div>
 
-        {invitations && invitations.length > 0 ? (
+        <QueryState
+          query={invitationsQuery}
+          loading={t('common:status.loading')}
+          failed={t('invitations.loadFailed')}
+          empty={
+            invitations.length === 0 && (
+              <EmptyState title={t('invitations.empty')} />
+            )
+          }
+        >
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.email')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.role')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.status')}</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.created')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.email')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.role')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.status')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('columns.created')}
+                  </th>
                   <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                     <span className="sr-only">{t('columns.actions')}</span>
                   </th>
@@ -557,7 +686,9 @@ export default function OrganizationDetailPage() {
               <tbody className="divide-y divide-line">
                 {invitations.map((inv) => (
                   <tr key={inv.id} className="hover:bg-hover">
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg"><Ltr>{inv.email}</Ltr></td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg">
+                      <Ltr>{inv.email}</Ltr>
+                    </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={inv.role} />
                     </td>
@@ -581,7 +712,9 @@ export default function OrganizationDetailPage() {
                           type="button"
                           disabled={!canWrite}
                           onClick={() => setRevokingInvitationId(inv.id)}
-                          aria-label={t('invitations.revokeLabel', { email: inv.email })}
+                          aria-label={t('invitations.revokeLabel', {
+                            email: inv.email,
+                          })}
                           className="text-xs font-medium text-danger-fg hover:underline disabled:opacity-50"
                         >
                           {t('invitations.revoke')}
@@ -593,69 +726,94 @@ export default function OrganizationDetailPage() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">{t('invitations.empty')}</div>
-        )}
+        </QueryState>
 
         <div className="border-t border-line px-6 py-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted">{t('invitations.inviteTitle')}</h3>
-          <form onSubmit={handleInvite} className="flex items-end gap-3">
-            <div className="flex-1">
-              <label htmlFor="field-invite-email" className="mb-1 block text-xs font-medium text-muted">
-                {t('columns.email')}
-              </label>
-              <input
-                id="field-invite-email"
-                dir="ltr"
-                type="email"
-                required
-                value={inviteForm.email}
-                onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))}
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label htmlFor="field-invite-role" className="mb-1 block text-xs font-medium text-muted">
-                {t('columns.role')}
-              </label>
-              <select
-                id="field-invite-role"
-                value={inviteForm.role}
-                onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
-                className={ROLE_SELECT_CLS}
-              >
-                <option value="member">{t('roles.member')}</option>
-                <option value="admin">{t('roles.admin')}</option>
-                <option value="owner">{t('roles.owner')}</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              disabled={!canWrite || inviteMutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          <h3 className="mb-3 text-sm font-semibold text-muted">
+            {t('invitations.inviteTitle')}
+          </h3>
+          <form onSubmit={handleInvite}>
+            <fieldset
+              disabled={
+                !canWrite || inviteMutation.isPending || !!createdInvite
+              }
+              className="flex flex-wrap items-end gap-3"
             >
-              {inviteMutation.isPending ? t('invitations.creating') : t('invitations.create')}
-            </button>
+              <div className="flex-1">
+                <label
+                  htmlFor="field-invite-email"
+                  className="mb-1 block text-xs font-medium text-muted"
+                >
+                  {t('columns.email')}
+                </label>
+                <input
+                  {...inviteFeedback.field('email')}
+                  id="field-invite-email"
+                  dir="ltr"
+                  type="email"
+                  required
+                  value={inviteForm.email}
+                  onChange={(e) =>
+                    setInviteForm((f) => ({ ...f, email: e.target.value }))
+                  }
+                  className={INPUT_CLS}
+                />
+                {inviteFeedback.message('email')}
+              </div>
+              <div>
+                <label
+                  htmlFor="field-invite-role"
+                  className="mb-1 block text-xs font-medium text-muted"
+                >
+                  {t('columns.role')}
+                </label>
+                <select
+                  {...inviteFeedback.field('role')}
+                  id="field-invite-role"
+                  value={inviteForm.role}
+                  onChange={(e) =>
+                    setInviteForm((f) => ({
+                      ...f,
+                      role: e.target.value as OrgRole,
+                    }))
+                  }
+                  className={ROLE_SELECT_CLS}
+                >
+                  <option value="member">{t('roles.member')}</option>
+                  <option value="admin">{t('roles.admin')}</option>
+                  <option value="owner">{t('roles.owner')}</option>
+                </select>
+                {inviteFeedback.message('role')}
+              </div>
+              <Button
+                type="submit"
+                loading={inviteMutation.isPending}
+                loadingLabel={t('invitations.creating')}
+              >
+                {t('invitations.create')}
+              </Button>
+            </fieldset>
           </form>
-          {inviteMutation.isError && (
-            <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              {t('invitations.createFailed')}
-            </div>
-          )}
-          {createdInvite && (
+          {inviteFeedback.summary}
+          {canWrite && createdInvite && (
             <div
-              role="status"
               data-testid="created-invitation"
               className="mt-3 space-y-2 rounded-md border border-line bg-hover p-3 text-sm"
             >
-              <p className="font-medium text-fg">
-                {rich('invitations.createdFor', { email: <Ltr>{createdInvite.email}</Ltr> })}
+              <p role="status" className="font-medium text-fg">
+                {rich('invitations.createdFor', {
+                  email: <Ltr>{createdInvite.email}</Ltr>,
+                })}
               </p>
               <p className="text-xs text-muted">
                 {createdInvite.emailSent
-                  ? rich('invitations.emailSent', { email: <Ltr>{createdInvite.email}</Ltr> })
+                  ? rich('invitations.emailSent', {
+                      email: <Ltr>{createdInvite.email}</Ltr>,
+                    })
                   : t('invitations.noEmailSent')}{' '}
-                {t('invitations.createdHint', { expires: format.dateTime(createdInvite.expiresAt) })}
+                {t('invitations.createdHint', {
+                  expires: format.dateTime(createdInvite.expiresAt),
+                })}
               </p>
               <div className="flex items-center gap-2">
                 <input
@@ -667,52 +825,130 @@ export default function OrganizationDetailPage() {
                   onFocus={(e) => e.currentTarget.select()}
                   className={`${INPUT_CLS} font-mono text-xs`}
                 />
-                <button
-                  type="button"
-                  onClick={copyInviteToken}
-                  className="rounded-md border border-line px-3 py-2 text-xs font-medium text-fg hover:bg-surface"
-                >
-                  {inviteCopied ? t('common:status.copied') : t('common:actions.copy')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreatedInvite(null)}
-                  className="rounded-md px-3 py-2 text-xs text-muted hover:text-fg"
+                <CopyValueButton
+                  value={createdInvite.acceptUrl}
+                  failed={t('copyFailed')}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={inviteMutation.reset}
                 >
                   {t('invitations.done')}
-                </button>
+                </Button>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      <ConfirmDialog
+      <ActionConfirmDialog
         isOpen={!!revokingInvitationId}
         title={t('invitations.revokeTitle')}
         confirmText={t('invitations.revoke')}
         message={t('invitations.revokeMessage')}
-        onConfirm={() => revokingInvitationId && revokeInvitationMutation.mutate(revokingInvitationId)}
-        onCancel={() => setRevokingInvitationId(null)}
+        onConfirm={() =>
+          revokeInvitationMutation.mutateAsync(revokingInvitationId!)
+        }
+        onClose={() => setRevokingInvitationId(null)}
       />
 
-      <ConfirmDialog
+      <ActionConfirmDialog
         isOpen={showDelete}
         title={t('detail.deleteTitle')}
         message={t('detail.deleteMessage', { name: org.name })}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
-      />
-
-      <ConfirmDialog
-        isOpen={!!removingMemberId}
-        title={t('members.removeTitle')}
-        message={t('members.removeMessage', { name: memberToRemove?.user?.username ?? removingMemberId ?? '' })}
-        onConfirm={() => {
-          if (removingMemberId) removeMemberMutation.mutate(removingMemberId);
-        }}
-        onCancel={() => setRemovingMemberId(null)}
+        onConfirm={() => deleteMutation.mutateAsync()}
+        onClose={() => setShowDelete(false)}
       />
     </div>
+  );
+}
+
+function MemberActions({
+  name,
+  slug,
+  member,
+  canWrite,
+}: {
+  name: string;
+  slug: string;
+  member: OrgMemberWithUser;
+  canWrite: boolean;
+}) {
+  const { t } = useT('organizations');
+  const client = useQueryClient();
+  const notify = useNotify();
+  const [removing, setRemoving] = useState(false);
+  const [draft, setDraft] = useState<OrgRole>();
+  const role = draft ?? member.role;
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: ['org-members', name, slug] });
+  const update = useActionMutation({
+    success: ['organizations', 'members.updated'],
+    onError: markInlineFeedback,
+    mutationFn: () => updateOrgMember(name, slug, member.userId, { role }),
+    onSuccess: async () => {
+      await refresh();
+      setDraft(undefined);
+    },
+  });
+  const feedback = useFormFeedback(update.error);
+  const remove = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => removeOrgMember(name, slug, member.userId),
+    onSuccess: () => {
+      notify('success', ['organizations', 'members.removed']);
+      client.invalidateQueries({ queryKey: ['organizations', name] });
+      return refresh();
+    },
+  });
+
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <select
+          className={ROLE_SELECT_CLS}
+          aria-label={t('columns.role')}
+          value={role}
+          disabled={!canWrite || update.isPending || remove.isPending}
+          {...feedback.field('role')}
+          onChange={(e) => setDraft(e.target.value as OrgRole)}
+        >
+          <option value="member">{t('roles.member')}</option>
+          <option value="admin">{t('roles.admin')}</option>
+          <option value="owner">{t('roles.owner')}</option>
+        </select>
+        <Button
+          size="xs"
+          disabled={!canWrite || member.role === role || remove.isPending}
+          loading={update.isPending}
+          onClick={() => update.mutate()}
+        >
+          {t('members.update')}
+        </Button>
+        {canWrite && (
+          <Button
+            size="xs"
+            variant="danger"
+            disabled={update.isPending}
+            loading={remove.isPending}
+            onClick={() => setRemoving(true)}
+          >
+            {t('common:actions.remove')}
+          </Button>
+        )}
+      </div>
+      {feedback.message('role')}
+      {feedback.summary}
+      <ActionConfirmDialog
+        isOpen={removing}
+        title={t('members.removeTitle')}
+        message={t('members.removeMessage', {
+          name: member.user?.username ?? member.userId,
+        })}
+        onConfirm={() => remove.mutateAsync()}
+        onClose={() => setRemoving(false)}
+      />
+    </>
   );
 }

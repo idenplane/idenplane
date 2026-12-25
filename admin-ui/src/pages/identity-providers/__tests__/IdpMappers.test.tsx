@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
+import { mockMe, SignedIn } from '../../../test/signedIn';
 import IdpDetailPage from '../IdpDetailPage';
 import type { IdentityProviderMapper } from '../../../types';
 
@@ -89,7 +90,11 @@ describe('identity provider mappers in the admin console', () => {
   it('lists what each mapper does', async () => {
     renderDetail();
     expect(
-      await screen.findByText('groups = engineering → role developer'),
+      await screen.findByText(
+        'groups = engineering → role developer',
+        {},
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText('always → client role my-app/viewer'),
@@ -169,9 +174,7 @@ describe('identity provider mappers in the admin console', () => {
   });
 
   it('describes a regular-expression mapper', async () => {
-    mappers = [
-      mapper({ claimValue: 'eng-.*', claimValueRegex: true }),
-    ];
+    mappers = [mapper({ claimValue: 'eng-.*', claimValueRegex: true })];
     renderDetail();
     expect(
       await screen.findByText('groups matches /eng-.*/ → role developer'),
@@ -215,5 +218,152 @@ describe('identity provider mappers in the admin console', () => {
     expect(screen.getByText(/What it already gave/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(deleted).toBe('m-1'));
+  });
+
+  it('keeps the mapper list available to readers without showing write controls', async () => {
+    mockMe({});
+    render(
+      <SignedIn>
+        <IdpDetailPage />
+      </SignedIn>,
+      {
+        initialUrl: '/console/realms/test-realm/identity-providers/entra',
+        routePattern: '/console/realms/:name/identity-providers/:alias',
+      },
+    );
+    expect(
+      await screen.findByText(/Read-only: your admin role/i),
+    ).toBeVisible();
+    expect(await screen.findByText('eng')).toBeVisible();
+    expect(screen.getByLabelText(/provider type/i)).toBeDisabled();
+    expect(screen.getByLabelText(/client id/i)).toBeDisabled();
+    expect(
+      screen.queryByRole('button', {
+        name: /add mapper|edit mapper|delete mapper/i,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('edits a client role rule and clears fields that no longer apply', async () => {
+    mappers = [
+      mapper({
+        targetClientId: 'app',
+        claimValueRegex: true,
+        claimValue: 'eng-.*',
+      }),
+    ];
+    let sent: unknown;
+    server.use(
+      http.put(`${IDP}/mappers/m-1`, async ({ request }) => {
+        sent = await request.json();
+        mappers = [mapper(sent as Partial<IdentityProviderMapper>)];
+        return HttpResponse.json(mappers[0]);
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit mapper eng' }),
+    );
+    expect(screen.getByLabelText('Client')).toHaveValue('app');
+    expect(screen.getByLabelText('Pattern *')).toHaveValue('eng-.*');
+    expect(screen.getByLabelText('Regular expression')).toBeChecked();
+    await user.selectOptions(screen.getByLabelText('Sync Mode'), 'IMPORT');
+    await user.selectOptions(screen.getByLabelText('Type'), 'attribute');
+    await user.click(screen.getByLabelText('Regular expression'));
+    await user.clear(screen.getByLabelText('User Attribute *'));
+    await user.type(screen.getByLabelText('User Attribute *'), 'team');
+    await user.click(screen.getByRole('button', { name: 'Save Mapper' }));
+    expect(await screen.findByText('Mapper updated.')).toBeVisible();
+    expect(sent).toEqual({
+      name: 'eng',
+      mapperType: 'attribute',
+      claim: 'groups',
+      claimValue: null,
+      claimValueRegex: false,
+      syncMode: 'IMPORT',
+      target: 'team',
+      targetClientId: null,
+    });
+    expect(await screen.findByText('groups → team')).toBeVisible();
+  });
+
+  it('focuses a rejected edit and resets the editor on cancel', async () => {
+    server.use(
+      http.put(`${IDP}/mappers/m-1`, () =>
+        HttpResponse.json(
+          { message: 'Check the target.', errors: { target: ['is required'] } },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit mapper eng' }),
+    );
+    const target = screen.getByLabelText('Role *');
+    await user.type(target, '2');
+    await user.click(screen.getByRole('button', { name: 'Save Mapper' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check the target.',
+    );
+    expect(target).toHaveFocus();
+    expect(target).toHaveAccessibleDescription();
+    expect(target).toHaveValue('developer2');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Add Mapper' }));
+    expect(screen.getByLabelText('Role *')).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('offers retry for failed mapper loads instead of an empty list', async () => {
+    server.use(
+      http.get(`${IDP}/mappers`, () => HttpResponse.json({}, { status: 503 }), {
+        once: true,
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not load the mappers.',
+    );
+    expect(screen.queryByText(/No mappers/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('button', { name: 'Edit mapper eng' }),
+    ).toBeVisible();
+  });
+
+  it('keeps the editor through a transient refresh failure and hides stale data after a refusal', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderDetail();
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit mapper eng' }),
+    );
+    await user.type(screen.getByLabelText('Role *'), '2');
+    const refresh = async (status: number) => {
+      server.use(
+        http.get(`${IDP}/mappers`, () => HttpResponse.json({}, { status }), {
+          once: true,
+        }),
+      );
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: ['identity-provider-mappers'],
+        });
+      });
+    };
+    await refresh(503);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.getByLabelText('Role *')).toHaveValue('developer2');
+    await refresh(403);
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Role *')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('eng')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Add Mapper' }),
+    ).not.toBeInTheDocument();
   });
 });

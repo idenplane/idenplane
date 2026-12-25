@@ -27,6 +27,7 @@ const ClientListPage = lazy(() => import('./pages/clients/ClientListPage'));
 const ClientCreatePage = lazy(() => import('./pages/clients/ClientCreatePage'));
 const ClientDetailPage = lazy(() => import('./pages/clients/ClientDetailPage'));
 const ClientRolesPage = lazy(() => import('./pages/clients/ClientRolesPage'));
+const MtlsPage = lazy(() => import('./pages/mtls/MtlsPage'));
 const ProxyApplicationListPage = lazy(
   () => import('./pages/proxy-applications/ProxyApplicationListPage'),
 );
@@ -82,6 +83,16 @@ const SamlSpCreatePage = lazy(() => import('./pages/saml/SamlSpCreatePage'));
 const SamlSpDetailPage = lazy(() => import('./pages/saml/SamlSpDetailPage'));
 const LoginEventsPage = lazy(() => import('./pages/events/LoginEventsPage'));
 const AdminEventsPage = lazy(() => import('./pages/events/AdminEventsPage'));
+const AuditStreamsPage = lazy(
+  () => import('./pages/audit-streams/AuditStreamsPage'),
+);
+const AuditStreamPage = lazy(
+  () => import('./pages/audit-streams/AuditStreamPage'),
+);
+const LoginRiskPage = lazy(() => import('./pages/login-risk/LoginRiskPage'));
+const LoginRiskDetailPage = lazy(
+  () => import('./pages/login-risk/LoginRiskDetailPage'),
+);
 const AuthFlowListPage = lazy(
   () => import('./pages/auth-flows/AuthFlowListPage'),
 );
@@ -303,6 +314,7 @@ export default function App() {
                 path="/console/realms/:name/clients/:id/roles"
                 element={<ClientRolesPage />}
               />
+              <Route path="/console/realms/:name/mtls" element={<MtlsPage />} />
               <Route
                 path="/console/realms/:name/initial-access-tokens"
                 element={<InitialAccessTokensPage />}
@@ -398,6 +410,30 @@ export default function App() {
               <Route
                 path="/console/realms/:name/admin-events"
                 element={<AdminEventsPage />}
+              />
+              <Route
+                path="/console/realms/:name/audit-streams"
+                element={<AuditStreamsPage />}
+              />
+              <Route
+                path="/console/realms/:name/audit-streams/new"
+                element={
+                  <RequireRealmWrite>
+                    <AuditStreamPage />
+                  </RequireRealmWrite>
+                }
+              />
+              <Route
+                path="/console/realms/:name/audit-streams/:id"
+                element={<AuditStreamPage />}
+              />
+              <Route
+                path="/console/realms/:name/login-risk"
+                element={<LoginRiskPage />}
+              />
+              <Route
+                path="/console/realms/:name/login-risk/:id"
+                element={<LoginRiskDetailPage />}
               />
               <Route
                 path="/console/realms/:name/user-federation"

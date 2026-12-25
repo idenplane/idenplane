@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -6,6 +6,10 @@ import { Route, Routes } from 'react-router';
 import { render } from '../../test/utils';
 import { server } from '../../test/mocks/server';
 import LoginPage from '../LoginPage';
+
+// The shared client distinguishes a rejected login from an expired session by pathname.
+beforeEach(() => window.history.replaceState(null, '', '/console/login'));
+afterEach(() => window.history.replaceState(null, '', '/'));
 
 /** Renders the login page with landing spots for where it navigates. */
 function renderLogin() {
@@ -21,7 +25,10 @@ function renderLogin() {
 async function signInWithPassword() {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText(/^username$/i), 'admin');
-  await user.type(screen.getByPlaceholderText(/enter your password/i), 'password');
+  await user.type(
+    screen.getByPlaceholderText(/enter your password/i),
+    'password',
+  );
   await user.click(screen.getByRole('button', { name: /^sign in$/i }));
   return user;
 }
@@ -50,7 +57,42 @@ describe('LoginPage – second factor', () => {
     await user.click(screen.getByRole('button', { name: /^verify$/i }));
 
     expect(await screen.findByText('console home')).toBeInTheDocument();
-    expect(sent).toEqual({ mfa_token: 'mfa-dummy', method: 'totp', code: '123456' });
+    expect(await screen.findByText('Signed in.')).toBeVisible();
+    expect(sent).toEqual({
+      mfa_token: 'mfa-dummy',
+      method: 'totp',
+      code: '123456',
+    });
+  });
+
+  it('shows busy feedback on the passkey control during the challenge', async () => {
+    vi.stubGlobal('PublicKeyCredential', class {});
+    const pending = Promise.withResolvers<void>();
+    try {
+      server.use(
+        challenge(['totp', 'passkey']),
+        http.post('/admin/auth/login/passkey/options', async () => {
+          await pending.promise;
+          return HttpResponse.json({}, { status: 503 });
+        }),
+      );
+      renderLogin();
+      const user = await signInWithPassword();
+      const button = await screen.findByRole('button', {
+        name: 'Use a passkey',
+      });
+      await user.click(button);
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByRole('button', { name: 'Start over' })).toBeDisabled();
+      pending.resolve();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /server returned an error/,
+      );
+      expect(button).toBeEnabled();
+    } finally {
+      pending.resolve();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('switches to a recovery code', async () => {
@@ -64,8 +106,13 @@ describe('LoginPage – second factor', () => {
     );
     renderLogin();
     const user = await signInWithPassword();
-    await user.click(await screen.findByRole('button', { name: /use a recovery code/i }));
-    await user.type(screen.getByLabelText('Recovery code'), 'abcdef-ghijkl-mnopqr-stuvwx');
+    await user.click(
+      await screen.findByRole('button', { name: /use a recovery code/i }),
+    );
+    await user.type(
+      screen.getByLabelText('Recovery code'),
+      'abcdef-ghijkl-mnopqr-stuvwx',
+    );
     await user.click(screen.getByRole('button', { name: /^verify$/i }));
     expect(await screen.findByText('console home')).toBeInTheDocument();
     expect(sent.method).toBe('recovery');
@@ -75,14 +122,22 @@ describe('LoginPage – second factor', () => {
     server.use(
       challenge(['totp']),
       http.post('/admin/auth/login/mfa', () =>
-        HttpResponse.json({ statusCode: 401, message: 'Invalid code' }, { status: 401 }),
+        HttpResponse.json(
+          { statusCode: 401, message: 'Invalid code' },
+          { status: 401 },
+        ),
       ),
     );
     renderLogin();
     const user = await signInWithPassword();
-    await user.type(await screen.findByLabelText('Authenticator code'), '000000');
+    await user.type(
+      await screen.findByLabelText('Authenticator code'),
+      '000000',
+    );
     await user.click(screen.getByRole('button', { name: /^verify$/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/was not accepted/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /was not accepted/i,
+    );
     // Still on the second step.
     expect(screen.getByLabelText('Authenticator code')).toHaveValue('');
   });
@@ -94,7 +149,8 @@ describe('LoginPage – second factor', () => {
         HttpResponse.json(
           {
             statusCode: 401,
-            message: 'The sign-in has expired or had too many attempts. Sign in again.',
+            message:
+              'The sign-in has expired or had too many attempts. Sign in again.',
           },
           { status: 401 },
         ),
@@ -102,16 +158,24 @@ describe('LoginPage – second factor', () => {
     );
     renderLogin();
     const user = await signInWithPassword();
-    await user.type(await screen.findByLabelText('Authenticator code'), '123456');
+    await user.type(
+      await screen.findByLabelText('Authenticator code'),
+      '123456',
+    );
     await user.click(screen.getByRole('button', { name: /^verify$/i }));
-    expect(await screen.findByText(/has expired\. sign in again/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/has expired\. sign in again/i),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText(/^username$/i)).toBeInTheDocument();
   });
 
   it('sends an admin who must enrol to the MFA page', async () => {
     server.use(
       http.post('/admin/auth/login', () =>
-        HttpResponse.json({ access_token: 'tok', mfa_enrolment_required: true }),
+        HttpResponse.json({
+          access_token: 'tok',
+          mfa_enrolment_required: true,
+        }),
       ),
     );
     renderLogin();
@@ -122,7 +186,10 @@ describe('LoginPage – second factor', () => {
   it('says so when the account is locked', async () => {
     server.use(
       http.post('/admin/auth/login', () =>
-        HttpResponse.json({ statusCode: 429, message: 'Account locked' }, { status: 429 }),
+        HttpResponse.json(
+          { statusCode: 429, message: 'Account locked' },
+          { status: 429 },
+        ),
       ),
     );
     renderLogin();

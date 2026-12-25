@@ -3,19 +3,20 @@ import { useQuery } from '@tanstack/react-query';
 import { getFederations } from '../../api/userFederation';
 import { CanWrite } from '../../components/PermissionGate';
 import { useT, useFormat } from '../../i18n';
-import { Ltr } from '../../components/ui';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { EmptyState, Ltr, QueryState } from '../../components/ui';
 
 export default function FederationListPage() {
   const { t } = useT('user-federation');
   const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
-  const { data: federations, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['user-federations', name],
     queryFn: () => getFederations(name!),
     enabled: !!name,
   });
+  const federations = query.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -31,28 +32,33 @@ export default function FederationListPage() {
         </CanWrite>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { error: getErrorMessage(error) })}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : !federations || federations.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={
+          federations.length === 0 && <EmptyState title={t('list.empty')} />
+        }
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.col.name')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.col.providerType')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.col.enabled')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.col.priority')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.col.lastSync')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.col.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.col.providerType')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.col.enabled')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.col.priority')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.col.lastSync')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -79,21 +85,25 @@ export default function FederationListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {fed.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+                      {fed.enabled
+                        ? t('common:status.enabled')
+                        : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {format.number(fed.priority)}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {fed.lastSyncAt ? format.dateTime(fed.lastSyncAt) : t('list.never')}
+                    {fed.lastSyncAt
+                      ? format.dateTime(fed.lastSyncAt)
+                      : t('list.never')}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
     </div>
   );
 }

@@ -4,18 +4,20 @@ import { getOrganizations } from '../../api/organizations';
 import { CanWrite } from '../../components/PermissionGate';
 import { useFormat, useT } from '../../i18n';
 import OrganizationPortalSetting from './OrganizationPortalSetting';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { EmptyState, QueryState } from '../../components/ui';
 
 export default function OrganizationListPage() {
   const { t } = useT('organizations');
   const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
-  const { data: organizations, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['organizations', name],
     queryFn: () => getOrganizations(name!),
     enabled: !!name,
   });
+  const organizations = query.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -31,30 +33,35 @@ export default function OrganizationListPage() {
         </CanWrite>
       </div>
 
-      {name && <OrganizationPortalSetting realmName={name} />}
+      {name && <OrganizationPortalSetting key={name} realmName={name} />}
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: getErrorMessage(error) })}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : !organizations || organizations.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={
+          organizations.length === 0 && <EmptyState title={t('list.empty')} />
+        }
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.name')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.displayName')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.members')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.created')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.displayName')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.members')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.status')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.created')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -82,7 +89,9 @@ export default function OrganizationListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {org.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+                      {org.enabled
+                        ? t('common:status.enabled')
+                        : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
@@ -93,7 +102,7 @@ export default function OrganizationListPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
     </div>
   );
 }

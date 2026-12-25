@@ -1,4 +1,5 @@
 import { useT } from '../../i18n';
+import type { useFormError } from '../clients/useFormError';
 
 // Sample role and group names, not translated.
 const SAMPLE_ROLES = 'admin\ngrafana-proxy:editor';
@@ -10,6 +11,7 @@ interface Props {
   onRolesChange: (value: string) => void;
   onGroupsChange: (value: string) => void;
   disabled?: boolean;
+  validation: ReturnType<typeof useFormError>['field'];
   fieldClass: string;
   labelClass: string;
   hintClass: string;
@@ -25,6 +27,7 @@ export default function AccessRuleFields({
   onRolesChange,
   onGroupsChange,
   disabled,
+  validation,
   fieldClass,
   labelClass,
   hintClass,
@@ -38,6 +41,7 @@ export default function AccessRuleFields({
         </label>
         <textarea
           id="allowed-roles"
+          {...validation('allowedRoles')}
           value={roles}
           onChange={(e) => onRolesChange(e.target.value)}
           disabled={disabled}
@@ -46,7 +50,9 @@ export default function AccessRuleFields({
           dir="ltr"
           className={`${fieldClass} font-mono`}
         />
-        <p className={hintClass}>{rich('access.rolesHint', { example: <code>clientId:role</code> })}</p>
+        <p className={hintClass}>
+          {rich('access.rolesHint', { example: <code>clientId:role</code> })}
+        </p>
       </div>
 
       <div>
@@ -55,6 +61,7 @@ export default function AccessRuleFields({
         </label>
         <textarea
           id="allowed-groups"
+          {...validation('allowedGroups')}
           value={groups}
           onChange={(e) => onGroupsChange(e.target.value)}
           disabled={disabled}
@@ -63,7 +70,11 @@ export default function AccessRuleFields({
           dir="ltr"
           className={`${fieldClass} font-mono`}
         />
-        <p className={hintClass}>{rich('access.groupsHint', { example: <code>/engineering/backend</code> })}</p>
+        <p className={hintClass}>
+          {rich('access.groupsHint', {
+            example: <code>/engineering/backend</code>,
+          })}
+        </p>
       </div>
     </>
   );

@@ -4,7 +4,7 @@ import { getRealmRoles, getClientRoles } from '../../api/roles';
 import { getGroups } from '../../api/groups';
 import { getClients } from '../../api/clients';
 import type { UserListFilters } from '../../api/users';
-import { Button, Icons, Input } from '../ui';
+import { Button, Icons, Input, QueryState } from '../ui';
 import { useT } from '../../i18n';
 
 type UserSearchFiltersProps = {
@@ -27,22 +27,26 @@ export default function UserSearchFilters({
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<UserListFilters>({});
 
-  const { data: roles } = useQuery({
+  const roles = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['roles', realmName],
     queryFn: () => getRealmRoles(realmName),
     enabled: open && !form.roleClient,
   });
-  const { data: clients } = useQuery({
+  const clients = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clients', realmName],
     queryFn: () => getClients(realmName),
     enabled: open,
   });
-  const { data: clientRoles } = useQuery({
+  const clientRoles = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clientRoles', realmName, form.roleClient],
     queryFn: () => getClientRoles(realmName, form.roleClient!),
     enabled: open && !!form.roleClient,
   });
-  const { data: groups } = useQuery({
+  const groups = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['groups', realmName],
     queryFn: () => getGroups(realmName),
     enabled: open,
@@ -100,80 +104,110 @@ export default function UserSearchFilters({
             value={form.q ?? ''}
             onChange={(e) => setForm({ ...form, q: e.target.value })}
           />
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="user-filter-group"
-              className="text-[12.5px] font-medium text-fg"
-            >
-              {t('filters.group')}
-            </label>
-            <select
-              id="user-filter-group"
-              className={selectClass}
-              value={form.group ?? ''}
-              onChange={(e) =>
-                setForm({ ...form, group: e.target.value || undefined })
-              }
-            >
-              <option value="">{t('filters.anyGroup')}</option>
-              {groups?.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="user-filter-role-client"
-              className="text-[12.5px] font-medium text-fg"
-            >
-              {t('filters.roleOf')}
-            </label>
-            <select
-              id="user-filter-role-client"
-              className={selectClass}
-              value={form.roleClient ?? ''}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  roleClient: e.target.value || undefined,
-                  role: undefined,
-                })
-              }
-            >
-              <option value="">{t('filters.theRealm')}</option>
-              {clients?.map((c) => (
-                <option key={c.id} value={c.clientId}>
-                  {t('filters.clientOption', { clientId: c.clientId })}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="user-filter-role"
-              className="text-[12.5px] font-medium text-fg"
-            >
-              {t('filters.role')}
-            </label>
-            <select
-              id="user-filter-role"
-              className={selectClass}
-              value={form.role ?? ''}
-              onChange={(e) =>
-                setForm({ ...form, role: e.target.value || undefined })
-              }
-            >
-              <option value="">{t('filters.anyRole')}</option>
-              {roleOptions?.map((r) => (
-                <option key={r.id} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <span className="text-xs text-subtle">{t('filters.roleHint')}</span>
-          </div>
+          <QueryState
+            query={groups}
+            loading={t('common:status.loading')}
+            failed={t('groups.optionsFailed')}
+            empty={
+              !groups.data?.length && (
+                <p className="text-sm text-muted">{t('filters.noGroups')}</p>
+              )
+            }
+          >
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="user-filter-group"
+                className="text-[12.5px] font-medium text-fg"
+              >
+                {t('filters.group')}
+              </label>
+              <select
+                id="user-filter-group"
+                className={selectClass}
+                value={form.group ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, group: e.target.value || undefined })
+                }
+              >
+                <option value="">{t('filters.anyGroup')}</option>
+                {groups.data?.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </QueryState>
+          <QueryState
+            query={clients}
+            loading={t('common:status.loading')}
+            failed={t('clientRoles.clientsFailed')}
+          >
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="user-filter-role-client"
+                className="text-[12.5px] font-medium text-fg"
+              >
+                {t('filters.roleOf')}
+              </label>
+              <select
+                id="user-filter-role-client"
+                className={selectClass}
+                value={form.roleClient ?? ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    roleClient: e.target.value || undefined,
+                    role: undefined,
+                  })
+                }
+              >
+                <option value="">{t('filters.theRealm')}</option>
+                {clients.data?.map((c) => (
+                  <option key={c.id} value={c.clientId}>
+                    {t('filters.clientOption', { clientId: c.clientId })}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </QueryState>
+          <QueryState
+            query={roleOptions}
+            loading={t('common:status.loading')}
+            failed={t('roles.optionsFailed')}
+            empty={
+              !roleOptions.data?.length && (
+                <p className="text-sm text-muted">{t('filters.noRoles')}</p>
+              )
+            }
+          >
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="user-filter-role"
+                className="text-[12.5px] font-medium text-fg"
+              >
+                {t('filters.role')}
+              </label>
+              <select
+                id="user-filter-role"
+                className={selectClass}
+                value={form.role ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, role: e.target.value || undefined })
+                }
+              >
+                <option value="">{t('filters.anyRole')}</option>
+                {roleOptions.data?.map((r) => (
+                  <option key={r.id} value={r.name}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-subtle">
+                {t('filters.roleHint')}
+              </span>
+            </div>
+          </QueryState>
           <label className="flex items-center gap-2 text-sm text-muted md:col-span-2">
             <input
               type="checkbox"

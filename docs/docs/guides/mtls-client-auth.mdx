@@ -28,6 +28,26 @@ curl -X PATCH https://idp.example.com/admin/realms/acme \
   -d '{"mtlsClientAuthEnabled": true}'
 ```
 
+## Managing certificates in the admin console
+
+Select a realm and open **mTLS certificates** in the sidebar. A super-admin can enable certificate authentication here and choose whether to trust the CAs in the server's `MTLS_GLOBAL_TRUST_ANCHORS_FILE`. The list shows only the CAs added to this realm. You still need to [configure the server](#getting-the-certificate-to-idenplane).
+
+Admins with write access to the realm can manage its certificate lists. For any upload, paste one public PEM certificate or choose a PEM file of up to 64 KiB. Keep the private key on the client.
+
+1. For **CA-issued certificates**, choose **Add trusted CA** and review the CA before adding it. Then open **Clients**, select the confidential client and find **Client Authentication**. Choose **CA-issued certificate**, select one [subject or SAN rule](#tls_client_auth), enter its value and choose **Save Authentication**.
+2. For **registered certificates**, open the confidential client and choose **Manage client certificates** or go directly to **Registered client certificates** if it is already visible. Choose **Register certificate**. In **Client Authentication**, select **Registered certificate** and save. Registering a certificate and changing the method are separate actions, so you can stage a replacement before removing the old certificate.
+3. To require [certificate-bound access tokens](#certificate-bound-access-tokens), select **Bind access tokens to the client certificate** in **Client Authentication** and save. This also works for public clients.
+
+Use **View details** on a CA or client certificate to inspect the subject, issuer, serial number, validity dates, SHA-256 fingerprint (`x5t#S256`) and PEM. The corresponding detail API reads return `issuer`, `serialNumber` and `notBefore` from the certificate. For [non-human identities](#devices-and-workloads-nhi-identities), manage certificates on the identity itself.
+
+:::warning
+Removing a trusted CA can interrupt every client that relies on it. Register a replacement and test the new chain first. **Remove certificate** on a client removes only that registration.
+
+To block a certificate across the realm, open **mTLS certificates** → **Revoked certificates** → **Revoke certificate**. Supply the PEM, the 43-character base64url fingerprint, or the issuer DN and hexadecimal serial number. Add an optional reason, review the entry and confirm. Both certificate methods enforce the revocation from the next request. Revoking an intermediate CA can block every chain that depends on it.
+:::
+
+**View details** on a revocation shows the recorded identifiers, date and reason. The list stores no PEM. **Remove revocation** can allow the certificate to authenticate again if it passes the other checks.
+
 ## Getting the certificate to Idenplane
 
 The TLS handshake proves the client holds the key. Whether the certificate is trusted is decided per realm, per request, the same way in both modes.

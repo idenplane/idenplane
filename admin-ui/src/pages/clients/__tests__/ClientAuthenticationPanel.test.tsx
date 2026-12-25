@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -10,7 +11,9 @@ import type { Client } from '../../../types';
 
 const BASE = '/admin';
 
-function renderPanel(client: Partial<Client> = {}, canWrite = true) {
+type PanelClient = ComponentProps<typeof ClientAuthenticationPanel>['client'];
+
+function renderPanel(client: Partial<PanelClient> = {}, canWrite = true) {
   return render(
     <ClientAuthenticationPanel
       realm="test-realm"
@@ -177,19 +180,249 @@ describe('ClientAuthenticationPanel', () => {
     ).toBeInTheDocument();
   });
 
-  it('leaves a certificate client to the API', () => {
-    renderPanel({ tokenEndpointAuthMethod: 'tls_client_auth' });
-    expect(screen.getByText(/tls client certificate/i)).toBeInTheDocument();
+  it('changes exactly one CA rule and confirms before changing access', async () => {
+    const user = userEvent.setup();
+    const captured = captureUpdate();
+    renderPanel({
+      tokenEndpointAuthMethod: 'tls_client_auth',
+      tlsClientAuthSanUri: 'spiffe://acme/old',
+      tlsClientCertificateBoundAccessTokens: true,
+    });
+    expect(screen.getByLabelText(/authentication method/i)).toHaveValue(
+      'tls_client_auth',
+    );
+    expect(screen.getByLabelText(/required certificate value/i)).toHaveValue(
+      'spiffe://acme/old',
+    );
+    expect(screen.getByLabelText(/bind access tokens/i)).toBeChecked();
+    expect(screen.getByRole('link', { name: /realm mtls/i })).toHaveAttribute(
+      'href',
+      '/console/realms/test-realm/mtls',
+    );
+    const rule = screen.getByLabelText(/matching rule/i);
+    expect(within(rule).getAllByRole('option')).toHaveLength(5);
+    await user.selectOptions(rule, 'tlsClientAuthSanDns');
+    const save = screen.getByRole('button', { name: /save authentication/i });
+    expect(save).toBeDisabled();
+    await user.type(
+      screen.getByLabelText(/required certificate value/i),
+      'device.example.com',
+    );
+    await user.click(save);
+    expect(captured.body).toBeNull();
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /cancel/i,
+      }),
+    );
+    expect(captured.body).toBeNull();
+    await user.click(save);
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /save authentication/i,
+      }),
+    );
+    expect(
+      await screen.findByText('Client authentication updated.'),
+    ).toBeInTheDocument();
+    expect(captured.body).toEqual({
+      tokenEndpointAuthMethod: 'tls_client_auth',
+      tlsClientAuthSanUri: null,
+      tlsClientAuthSanDns: 'device.example.com',
+      jwksUri: null,
+      jwks: null,
+    });
+  });
+
+  it('switches to pinned certificates, clears the CA rule and keeps request signing keys', async () => {
+    const user = userEvent.setup();
+    const captured = captureUpdate();
+    server.use(
+      http.get(
+        '/admin/realms/test-realm/clients/client-1/tls-certificates',
+        () => HttpResponse.json([]),
+      ),
+    );
+    renderPanel({
+      tokenEndpointAuthMethod: 'tls_client_auth',
+      tlsClientAuthSubjectDn: 'CN=device',
+      jwksUri: 'https://app.example.com/keys',
+    });
+    await user.selectOptions(
+      screen.getByLabelText(/authentication method/i),
+      'self_signed_tls_client_auth',
+    );
+    expect(
+      await screen.findByText(/no certificates registered/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByLabelText(/bind access tokens/i));
+    await user.click(
+      screen.getByRole('button', { name: /save authentication/i }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /save authentication/i,
+      }),
+    );
+    await waitFor(() =>
+      expect(captured.body).toEqual({
+        tokenEndpointAuthMethod: 'self_signed_tls_client_auth',
+        tlsClientAuthSubjectDn: null,
+        tlsClientCertificateBoundAccessTokens: true,
+        jwksUri: 'https://app.example.com/keys',
+        jwks: null,
+      }),
+    );
+  });
+
+  it('keeps the existing JWKS for request signing when moving from a signed JWT to a CA', async () => {
+    const user = userEvent.setup();
+    const captured = captureUpdate();
+    const jwksUri = 'https://client.example/keys';
+    renderPanel({ tokenEndpointAuthMethod: 'private_key_jwt', jwksUri });
+    await user.selectOptions(
+      screen.getByLabelText(/authentication method/i),
+      'tls_client_auth',
+    );
+    expect(
+      screen.getByLabelText(/register keys for signed authorization requests/i),
+    ).toBeChecked();
+    await user.type(
+      screen.getByLabelText(/required certificate value/i),
+      'CN=Device',
+    );
+    await user.click(
+      screen.getByRole('button', { name: /save authentication/i }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /save authentication/i,
+      }),
+    );
+    await waitFor(() =>
+      expect(captured.body).toEqual({
+        tokenEndpointAuthMethod: 'tls_client_auth',
+        tlsClientAuthSubjectDn: 'CN=Device',
+        jwksUri,
+        jwks: null,
+      }),
+    );
+  });
+
+  it('allows a public client to bind tokens without choosing an authentication method', async () => {
+    const user = userEvent.setup();
+    const captured = captureUpdate();
+    renderPanel({ clientType: 'PUBLIC', tokenEndpointAuthMethod: 'none' });
     expect(
       screen.queryByLabelText(/authentication method/i),
     ).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText(/bind access tokens/i));
+    await user.click(
+      screen.getByRole('button', { name: /save authentication/i }),
+    );
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /save authentication/i,
+      }),
+    );
+    await waitFor(() =>
+      expect(captured.body).toEqual({
+        tlsClientCertificateBoundAccessTokens: true,
+        jwksUri: null,
+        jwks: null,
+      }),
+    );
   });
 
-  it('is read-only without write access', () => {
+  it('keeps the submitted value and focuses the rejected field after closing the confirmation', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.put('/admin/realms/test-realm/clients/client-1', () =>
+        HttpResponse.json(
+          { message: ['tlsClientAuthSubjectDn must be a valid DN'] },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderPanel();
+    await user.selectOptions(
+      screen.getByLabelText(/authentication method/i),
+      'tls_client_auth',
+    );
+    const value = screen.getByLabelText(/required certificate value/i);
+    await user.type(value, 'invalid');
+    await user.click(
+      screen.getByRole('button', { name: /save authentication/i }),
+    );
+    const dialog = within(screen.getByRole('alertdialog'));
+    await user.click(
+      dialog.getByRole('button', { name: /save authentication/i }),
+    );
+    expect(await dialog.findByText(/must be a valid DN/i)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /cancel/i }));
+    expect(value).toHaveValue('invalid');
+    expect(value).toHaveFocus();
+    expect(value).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(/must be a valid DN/i);
+  });
+
+  it('blocks duplicate form submits while an update is pending', async () => {
+    const pending = Promise.withResolvers<void>();
+    let requests = 0;
+    server.use(
+      http.put('/admin/realms/test-realm/clients/client-1', async () => {
+        requests++;
+        await pending.promise;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+    renderPanel();
+    const form = screen.getByRole('form', { name: /client authentication/i });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(requests).toBe(1));
+    expect(
+      screen.getByRole('button', { name: /save authentication/i }),
+    ).toHaveAttribute('aria-busy', 'true');
+    pending.resolve();
+    expect(
+      await screen.findByText('Client authentication updated.'),
+    ).toBeInTheDocument();
+    expect(requests).toBe(1);
+  });
+
+  it('can inspect existing registrations without switching methods or having write access', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(
+        '/admin/realms/test-realm/clients/client-1/tls-certificates',
+        () =>
+          HttpResponse.json([
+            {
+              id: 'one',
+              subject: 'CN=Device',
+              x5tS256: 'a'.repeat(43),
+              notAfter: '2028-05-01T00:00:00Z',
+            },
+          ]),
+      ),
+    );
     renderPanel({}, false);
     expect(screen.getByLabelText(/authentication method/i)).toBeDisabled();
+    expect(screen.getByLabelText(/bind access tokens/i)).toBeDisabled();
     expect(
       screen.getByRole('button', { name: /save authentication/i }),
     ).toBeDisabled();
+    await user.click(
+      screen.getByRole('button', { name: 'Manage client certificates' }),
+    );
+    expect(await screen.findByText('CN=Device')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View details' })).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: 'Register certificate' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Remove certificate' }),
+    ).not.toBeInTheDocument();
   });
 });

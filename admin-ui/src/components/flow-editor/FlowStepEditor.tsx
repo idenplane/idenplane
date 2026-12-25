@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ConfirmDialog from '../ConfirmDialog';
 import type { FlowStep, StepType } from '../../api/authFlows';
 import { STEP_TYPE_META } from './stepTypeMeta';
 import FlowConditionEditor from './FlowConditionEditor';
@@ -9,6 +10,7 @@ interface FlowStepEditorProps {
   allSteps: FlowStep[];
   onChange: (updated: FlowStep) => void;
   onClose: () => void;
+  readOnly?: boolean;
 }
 
 const ALL_STEP_TYPES: StepType[] = [
@@ -28,8 +30,10 @@ export default function FlowStepEditor({
   allSteps,
   onChange,
   onClose,
+  readOnly = false,
 }: FlowStepEditorProps) {
   const { t } = useT('flow-editor');
+  const [newType, setNewType] = useState<StepType | null>(null);
   const [activeTab, setActiveTab] = useState<
     'general' | 'condition' | 'config'
   >('general');
@@ -94,7 +98,10 @@ export default function FlowStepEditor({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <fieldset
+        disabled={readOnly}
+        className="min-w-0 flex-1 overflow-y-auto p-4 space-y-4"
+      >
         {activeTab === 'general' && (
           <>
             {/* Step ID (read-only) */}
@@ -125,7 +132,12 @@ export default function FlowStepEditor({
               <select
                 id="step-type"
                 value={step.type}
-                onChange={(e) => update({ type: e.target.value as StepType })}
+                onChange={(e) => {
+                  // Config keys belong to one step type and otherwise fail server validation.
+                  const type = e.target.value as StepType;
+                  if (Object.keys(step.config ?? {}).length) setNewType(type);
+                  else update({ type, config: {} });
+                }}
                 className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               >
                 {ALL_STEP_TYPES.map((type) => (
@@ -195,7 +207,19 @@ export default function FlowStepEditor({
             onChange={(config) => update({ config })}
           />
         )}
-      </div>
+      </fieldset>
+      {!readOnly && newType && (
+        <ConfirmDialog
+          isOpen
+          title={t('editor.changeType')}
+          message={t('editor.changeTypeConfirm')}
+          onClose={() => setNewType(null)}
+          onConfirm={() => {
+            update({ type: newType, config: {} });
+            setNewType(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -216,68 +240,37 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
 
   switch (type) {
     case 'totp':
+    case 'webauthn': {
+      const fields =
+        type === 'totp'
+          ? {
+              issuer: t('config.totpIssuer'),
+              digits: t('config.digits'),
+              algorithm: t('config.algorithm'),
+            }
+          : {
+              rpName: t('config.rpName'),
+              userVerification: t('config.userVerification'),
+            };
       return (
-        <div className="space-y-3">
-          <ConfigField label={t('config.totpIssuer')}>
-            <input
-              value={String(config.issuer ?? '')}
-              onChange={(e) => set('issuer', e.target.value)}
-              placeholder={t('config.totpIssuerPlaceholder')}
-              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            />
-          </ConfigField>
-          <ConfigField label={t('config.digits')}>
-            <select
-              value={String(config.digits ?? '6')}
-              onChange={(e) => set('digits', Number(e.target.value))}
-              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            >
-              <option value="6">6</option>
-              <option value="8">8</option>
-            </select>
-          </ConfigField>
-          <ConfigField label={t('config.algorithm')}>
-            <select
-              value={String(config.algorithm ?? 'SHA1')}
-              onChange={(e) => set('algorithm', e.target.value)}
-              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            >
-              {['SHA1', 'SHA256', 'SHA512'].map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          </ConfigField>
+        <div className="space-y-3 text-sm text-muted">
+          <p>
+            {type === 'totp'
+              ? t('config.totpPolicy')
+              : t('config.webauthnPolicy')}
+          </p>
+          {Object.entries(fields).map(
+            ([key, label]) =>
+              config[key] != null && (
+                <div key={key}>
+                  <span className="block text-xs font-medium">{label}</span>
+                  <bdi className="break-all">{String(config[key])}</bdi>
+                </div>
+              ),
+          )}
         </div>
       );
-
-    case 'webauthn':
-      return (
-        <div className="space-y-3">
-          <ConfigField label={t('config.rpName')}>
-            <input
-              value={String(config.rpName ?? '')}
-              onChange={(e) => set('rpName', e.target.value)}
-              placeholder={t('config.rpNamePlaceholder')}
-              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            />
-          </ConfigField>
-          <ConfigField label={t('config.userVerification')}>
-            <select
-              value={String(config.userVerification ?? 'preferred')}
-              onChange={(e) => set('userVerification', e.target.value)}
-              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-            >
-              {['required', 'preferred', 'discouraged'].map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </ConfigField>
-        </div>
-      );
+    }
 
     case 'social':
       return (
