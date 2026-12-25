@@ -32,6 +32,14 @@ export async function getMe(): Promise<AdminMe> {
   return data;
 }
 
+export async function changePassword(currentPassword: string, newPassword: string): Promise<string> {
+  const { data } = await apiClient.post<{ access_token: string }>('/auth/change-password', {
+    currentPassword,
+    newPassword,
+  });
+  return data.access_token;
+}
+
 /** A master realm admin, as GET /admin/admin-accounts lists it. */
 export interface AdminAccount {
   id: string;

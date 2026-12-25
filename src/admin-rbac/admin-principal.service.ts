@@ -24,6 +24,8 @@ export interface AuthenticatedAdmin {
   authTime?: number;
   /** The user's original admin sign-in time in milliseconds. */
   sessionStartedAt?: number;
+  /** Revocation timestamp of the replacement proof after a password change. */
+  passwordProofAt?: number;
   /**
    * A scoped admin API key, as authentication just read it from the
    * database. Its `userId` is `api-key:<key id>`.

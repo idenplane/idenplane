@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Realm } from '@prisma/client';
+import type { Prisma, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { revokeAdminTokensOfUser } from '../admin-auth/admin-token-revocation.js';
 import { notIdleWhere } from './session-lifetime.js';
@@ -219,10 +219,51 @@ export class SessionsService {
     userId: string,
     options: { keepLoginSessionTokenHash?: string } = {},
   ): Promise<void> {
-    const ofUser = { userId, user: { realmId: realm.id } };
-    const keep = options.keepLoginSessionTokenHash;
     const [, ended] = await this.prisma.$transaction([
-      this.prisma.refreshToken.updateMany({
+      ...this.revocations(
+        this.prisma,
+        realm,
+        userId,
+        new Date(),
+        options.keepLoginSessionTokenHash,
+      ),
+    ]);
+    this.backchannelLogout.notifySessionsEnded(realm, ended, {
+      allSessionsOfUser: true,
+    });
+  }
+
+  /** Commit a credential change and its revocations together. The caller
+   * can issue a replacement console token just after the returned cutoff. */
+  async changeCredentialsAndRevokeSessions(
+    realm: Pick<Realm, 'id' | 'name'>,
+    userId: string,
+    change: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<Date> {
+    const { ended, revokedAt } = await this.prisma.$transaction(async (tx) => {
+      await change(tx);
+      const revokedAt = new Date();
+      const [, ended] = await Promise.all(
+        this.revocations(tx, realm, userId, revokedAt),
+      );
+      return { ended, revokedAt };
+    });
+    this.backchannelLogout.notifySessionsEnded(realm, ended, {
+      allSessionsOfUser: true,
+    });
+    return revokedAt;
+  }
+
+  private revocations(
+    db: Prisma.TransactionClient,
+    realm: Pick<Realm, 'id' | 'name'>,
+    userId: string,
+    revokedAt: Date,
+    keep?: string,
+  ) {
+    const ofUser = { userId, user: { realmId: realm.id } };
+    return [
+      db.refreshToken.updateMany({
         where: { session: ofUser },
         data: { revoked: true },
       }),
@@ -231,28 +272,25 @@ export class SessionsService {
       // statement returns what it deleted, with the clients named by each
       // session's refresh tokens (still visible to it), so exactly the
       // sessions that ended are announced.
-      this.prisma.$queryRaw<EndedSession[]>`
+      db.$queryRaw<EndedSession[]>`
         DELETE FROM "sessions" AS s
          USING "users" AS u
          WHERE u."id" = s."user_id"
            AND u."realm_id" = ${realm.id}
            AND s."user_id" = ${userId}
         RETURNING ${ENDED_SESSION_COLUMNS}`,
-      this.prisma.loginSession.deleteMany({
+      db.loginSession.deleteMany({
         where: {
           userId,
           realmId: realm.id,
           ...(keep ? { tokenHash: { not: keep } } : {}),
         },
       }),
-      this.prisma.proxySession.deleteMany({ where: ofUser }),
+      db.proxySession.deleteMany({ where: ofUser }),
       ...(realm.name === MASTER_REALM
-        ? [revokeAdminTokensOfUser(this.prisma, userId)]
+        ? [revokeAdminTokensOfUser(db, userId, revokedAt)]
         : []),
-    ]);
-    this.backchannelLogout.notifySessionsEnded(realm, ended, {
-      allSessionsOfUser: true,
-    });
+    ] as const;
   }
 
   /**

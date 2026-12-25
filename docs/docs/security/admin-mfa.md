@@ -140,13 +140,14 @@ A console session opened with the admin API key renews only while the same key i
 
 Some actions need the admin's factor checked in the last **15 minutes**. The check uses `acr` at MFA level or higher and an `auth_time` no older than 15 minutes:
 
+- changing your own password if you have a second factor (since 1.7.0);
 - removing a TOTP or passkey, and new recovery codes;
 - adding a factor when the admin already has one;
 - resetting another admin's MFA;
 - turning the requirement off;
 - resetting an end user's MFA or removing one of their passkeys (`DELETE /admin/realms/{realm}/users/{id}/mfa...`, including `.../mfa/passkeys/{credentialId}`) and unlocking a user (`.../brute-force/users/{id}/unlock`) or lifting a per-IP sign-in block (`.../brute-force/blocked-ips/{ip}/unblock`, since 0.17.0). A full reset removes the user's passkeys too unless `?keepPasskeys=true` (since 0.13.0; see [MFA](/guides/mfa#disabling-mfa-admin)).
 
-A route declares the check with `@RequireRecentAdminMfa()`. `AdminAuthorizationGuard` enforces it and refuses with `403 admin_recent_mfa_required`. The console then asks for a code, calls step-up and retries.
+Routes that always need recent MFA declare `@RequireRecentAdminMfa()`. The guard enforces this check. Routes that need it conditionally, such as changing your password when you have a factor, use the same check in the handler. A stale check returns `403 admin_recent_mfa_required`. The console asks you to verify your factor and retries the action once.
 
 ```
 POST /admin/auth/step-up {method: totp|recovery, code}  ─▶ {access_token}  (new auth_time; the old token is revoked)
@@ -157,6 +158,24 @@ POST /admin/auth/step-up/passkey {response}             ─▶ {access_token}
 Step-up uses the same brute-force accounting as sign-in.
 
 **What this replaces.** The end-user MFA reset and the unlock route already asked for an MFA step-up. But they looked for a step-up on the admin's hosted-login SSO session, through a cookie scoped to `/realms/{realm}` that the console never sends. In practice only the API key could reach them, and those routes refuse the API key. They now also accept a recent-MFA admin token, which the console can obtain. Their refusal of the API key is unchanged; see below.
+
+### Changing your own password
+
+Since 1.7.0, [Change password](/getting-started/admin-console#change-your-password) calls `POST /admin/auth/change-password` (also `POST /api/v1/admin/auth/change-password`). Send the admin bearer token and a JSON body containing only `currentPassword` and `newPassword`. The session identifies the account. All three admin roles can use the endpoint. API keys, sessions opened with a key and delegated clients receive HTTP 403.
+
+An admin with a factor needs recent MFA even when enrolment is optional. An admin without a factor must enrol first if MFA is required. Every request that checks the current password counts toward the admin sign-in IP limit. Wrong passwords count toward the master realm's account and IP lockouts.
+
+| Response | What to do |
+|---|---|
+| `400 incorrect_current_password` | Correct the current password. The session stays open. |
+| `400 password_policy` | Check `violations` for the failed rules and `minLength` for the required length. A configured breach check can return `breached`. |
+| `400 password_reused` | Choose a different password. The current password is refused even when history is off. |
+| `409` | The account changed during the request. Sign in again. |
+| `429` | Wait for the rate limit or lockout to end. |
+
+On success, replace the bearer token with the returned `access_token`. The server also replaces the HttpOnly `admin_rt` cookie. The original 12-hour session limit and MFA check time still apply. All earlier console tokens stop working, including the old bearer and cookie for this browser. Pending admin sign-ins that used the old password end too. The admin's master realm SSO, OAuth and proxy sessions end, including offline refresh tokens. Already issued OAuth access tokens keep their normal expiry.
+
+The change records a `USER` update at `admin-accounts/{id}/password` in the master realm's admin events, even when admin events are disabled. It includes the admin ID, IP address and action. Passwords, hashes and tokens are excluded.
 
 ## Recovery codes
 
@@ -192,7 +211,9 @@ DELETE /admin/admin-accounts/{userId}/mfa    (x-admin-api-key: …)
 
 This removes the admin's TOTP, passkeys and recovery codes, and signs the admin out everywhere: every console token they hold stops working at once (since 0.12.0), and their master realm sessions end. The admin then signs in with their password and enrols again; if MFA is required, the enrolment path applies.
 
-**How console tokens are ended.** Console tokens are stateless JWTs, revoked one at a time by their `jti`. A reset also records a per-admin revocation time (a `user:<id>` row in `admin_revoked_tokens`, kept for one token lifetime), and a console token of that admin issued before it is refused. The check is part of the revocation lookup every console request already makes, so it costs no extra query. Tokens carry their issue time in milliseconds (`iat_ms`), so the admin can sign in again at once; a token from before 0.12.0, which has only the whole-second `iat`, is refused when issued in the same second as the reset. The same applies when an admin's password is set (`PUT /admin/realms/master/users/{id}/reset-password`), when the account is disabled, or when an admin signs a master realm user out of all sessions.
+**How console tokens are ended.** Console tokens are stateless JWTs, revoked one at a time by their `jti`. A reset also records a per-admin revocation time (a `user:<id>` row in `admin_revoked_tokens`, kept for the maximum session lifetime). The same lookup checks both records on every console request. Setting an admin's password, disabling the account or signing a master realm user out of all sessions also records this time.
+
+The server refuses a session started at or before the revocation time. It compares the session start in milliseconds (`iat_ms`) or, for a token from before 0.12.0, the whole-second `iat`. After a self-service password change, the replacement token carries a new password verification time (`pwd_iat_ms`) for this check. Renewal and step-up preserve it and keep the original `iat_ms` for the 12-hour limit.
 
 **Why the API key may reset an admin's MFA but not an end user's.** `src/mfa/mfa.controller.ts` deliberately refuses the API key for end-user MFA resets. Its reason is that a leaked key must not let anyone bypass MFA on every end-user account. The admin case is different:
 

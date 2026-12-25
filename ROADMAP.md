@@ -35,10 +35,6 @@ An external audit of the server by an independent security firm. A good audit co
 
 mTLS client authentication checks revoked certificates against a per-realm deny-list. Checking CRLs and OCSP is not implemented.
 
-### Admin self-service password change (under consideration)
-
-An endpoint for an admin to change their own password. It does not exist today.
-
 ### Wider test matrix (under consideration)
 
 CI tests the request throttle against Redis and renders the Helm chart with Redis enabled. It still lacks end-to-end tests of the server with Redis and installs the chart on only one Kubernetes version. See the [compatibility matrix](docs/docs/project/versioning-and-support.md#compatibility-matrix).

@@ -26,6 +26,7 @@ import {
 /** Routes any admin may call. Adding one needs a deliberate review. */
 const SELF_ROUTES = [
   'GET /admin/auth/me',
+  'POST /admin/auth/change-password',
   'GET /admin/auth/connected-apps',
   'DELETE /admin/auth/connected-apps/:clientId',
   // Who am I, in permissions (the MCP server reads it).
@@ -343,6 +344,7 @@ describe('admin route authorization (fitness)', () => {
       ['POST', '/setup-wizard/complete', 'system:write'],
       ['POST', '/admin/auth/mfa/totp', 'admin-user-only'],
       ['POST', '/admin/auth/step-up', 'admin-user-only'],
+      ['POST', '/admin/auth/change-password', 'admin-user-only'],
       ['GET', '/admin/auth/connected-apps', 'admin-user-only'],
       ['DELETE', '/admin/auth/connected-apps/:clientId', 'admin-user-only'],
       ['GET', '/admin/mcp/connections', 'admin-accounts:read'],

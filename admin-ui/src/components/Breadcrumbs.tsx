@@ -48,6 +48,7 @@ const STATIC_LABELS: Record<string, TranslationKey<'layout'>> = {
   plugins: 'nav.plugins',
   'system-status': 'nav.systemStatus',
   mfa: 'breadcrumbs.mfa',
+  'change-password': 'password.title',
 };
 
 interface Crumb {

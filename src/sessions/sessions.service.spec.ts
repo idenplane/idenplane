@@ -316,6 +316,41 @@ describe('SessionsService', () => {
       expect(prisma.adminRevokedToken.upsert).not.toHaveBeenCalled();
     });
 
+    it('uses one transaction for credential changes and session revocation and returns the admin cutoff', async () => {
+      prisma.$transaction.mockImplementation(async (run) => run(prisma));
+      const change = jest.fn().mockResolvedValue(undefined);
+      const realm = { id: 'master-id', name: 'master' };
+      const cutoff = await service.changeCredentialsAndRevokeSessions(
+        realm,
+        'admin-1',
+        change,
+      );
+      expect(change).toHaveBeenCalledWith(prisma);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.adminRevokedToken.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { jti: 'user:admin-1' },
+          update: expect.objectContaining({ revokedAt: cutoff }),
+        }),
+      );
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
+      expect(backchannel.notifySessionsEnded).toHaveBeenCalledWith(
+        realm,
+        'delete-sessions',
+        { allSessionsOfUser: true },
+      );
+    });
+
+    it('does not revoke or notify if the credential write fails', async () => {
+      prisma.$transaction.mockImplementation(async (run) => run(prisma));
+      const change = jest.fn().mockRejectedValue(new Error('conflict'));
+      await expect(
+        service.changeCredentialsAndRevokeSessions(mockRealm, 'user-1', change),
+      ).rejects.toThrow('conflict');
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(backchannel.notifySessionsEnded).not.toHaveBeenCalled();
+    });
+
     it('keeps the SSO session it is told to keep', async () => {
       await service.revokeAllUserSessions(mockRealm, 'user-1', {
         keepLoginSessionTokenHash: 'current-hash',

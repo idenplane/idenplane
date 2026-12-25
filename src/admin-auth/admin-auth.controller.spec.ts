@@ -39,6 +39,7 @@ describe('AdminAuthController', () => {
   let controller: AdminAuthController;
   let adminAuthService: {
     login: jest.Mock;
+    renewSignIn: jest.Mock;
     revokeToken: jest.Mock;
     refreshAdminSession: jest.Mock;
   };
@@ -52,6 +53,7 @@ describe('AdminAuthController', () => {
     resetTrustedProxyConfig();
     adminAuthService = {
       login: jest.fn(),
+      renewSignIn: jest.fn(),
       revokeToken: jest.fn(),
       refreshAdminSession: jest.fn(),
     };
@@ -75,30 +77,119 @@ describe('AdminAuthController', () => {
     resetTrustedProxyConfig();
   });
 
-  describe('login', () => {
-    it('updates the HttpOnly cookie only when refresh issues a new token', async () => {
-    const { req, res } = makeReqRes();
-    req.cookies.admin_rt = 'old-token';
-    adminAuthService.refreshAdminSession.mockResolvedValueOnce({
-      access_token: 'old-token', token_type: 'Bearer', expires_in: 2_000,
-    });
-    await controller.refresh(req, res);
-    expect(res._cookies.admin_rt).toBeUndefined();
+  describe('changePassword', () => {
+    const body = { currentPassword: 'old', newPassword: 'new' };
 
-    adminAuthService.refreshAdminSession.mockResolvedValueOnce({
-      access_token: 'new-token', token_type: 'Bearer', expires_in: 1_000,
+    it('refuses an API key even when it has a session token', async () => {
+      const { req, res } = makeReqRes();
+      req.adminUser = { userId: 'api-key:admin', roles: ['super-admin'] };
+      req.adminPrincipal = { kind: 'api-key' };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: expect.stringContaining('API key'),
+      });
+      expect(adminAuthService.renewSignIn).not.toHaveBeenCalled();
     });
-    const setCookie = jest.spyOn(res, 'cookie');
-    await controller.refresh(req, res);
-    expect(setCookie).toHaveBeenCalledWith('admin_rt', 'new-token', expect.objectContaining({
-      httpOnly: true,
-      sameSite: 'strict',
-      maxAge: 1_000_000,
-      path: '/admin/auth',
-    }));
+
+    it('refuses a client acting on behalf of an admin', async () => {
+      const { req, res } = makeReqRes();
+      req.adminUser = {
+        userId: 'u1',
+        roles: ['super-admin'],
+        delegated: { scope: 'write', clientId: 'connector' },
+      };
+      req.adminPrincipal = { kind: 'user' };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(adminAuthService.renewSignIn).not.toHaveBeenCalled();
+    });
+
+    it('requests step-up for a stale factor and accepts a recent check', async () => {
+      const { req, res } = makeReqRes();
+      const now = Math.floor(Date.now() / 1000);
+      req.adminUser = {
+        userId: 'u1',
+        roles: ['view-only'],
+        acr: 'urn:idenplane:acr:mfa',
+        authTime: now - 901,
+      };
+      req.adminPrincipal = { kind: 'user', mfaEnrolled: true };
+      await expect(
+        controller.changePassword(body, req, res),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'admin_recent_mfa_required' },
+      });
+      expect(adminAuthService.renewSignIn).not.toHaveBeenCalled();
+      req.adminUser.authTime = now;
+      const token = {
+        access_token: 'rotated',
+        token_type: 'Bearer',
+        expires_in: 120,
+      };
+      adminAuthService.renewSignIn.mockResolvedValue({
+        ...token,
+        rateLimitHeaders: { 'X-RateLimit-Remaining': '2' },
+      });
+      const cookie = jest.spyOn(res, 'cookie');
+      await expect(controller.changePassword(body, req, res)).resolves.toEqual(
+        token,
+      );
+      expect(adminAuthService.renewSignIn).toHaveBeenCalledWith(
+        req.adminUser,
+        'old',
+        'new',
+        '127.0.0.1',
+      );
+      expect(res._headers['X-RateLimit-Remaining']).toBe('2');
+      expect(cookie).toHaveBeenCalledWith(
+        'admin_rt',
+        token.access_token,
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'strict',
+          maxAge: 120_000,
+          path: '/admin/auth',
+        }),
+      );
+    });
   });
 
-  it('should call adminAuthService.login with username, password, and extracted IP', async () => {
+  describe('login', () => {
+    it('updates the HttpOnly cookie only when refresh issues a new token', async () => {
+      const { req, res } = makeReqRes();
+      req.cookies.admin_rt = 'old-token';
+      adminAuthService.refreshAdminSession.mockResolvedValueOnce({
+        access_token: 'old-token',
+        token_type: 'Bearer',
+        expires_in: 2_000,
+      });
+      await controller.refresh(req, res);
+      expect(res._cookies.admin_rt).toBeUndefined();
+
+      adminAuthService.refreshAdminSession.mockResolvedValueOnce({
+        access_token: 'new-token',
+        token_type: 'Bearer',
+        expires_in: 1_000,
+      });
+      const setCookie = jest.spyOn(res, 'cookie');
+      await controller.refresh(req, res);
+      expect(setCookie).toHaveBeenCalledWith(
+        'admin_rt',
+        'new-token',
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'strict',
+          maxAge: 1_000_000,
+          path: '/admin/auth',
+        }),
+      );
+    });
+
+    it('should call adminAuthService.login with username, password, and extracted IP', async () => {
       const serviceResponse = {
         access_token: 'jwt-token',
         token_type: 'Bearer',

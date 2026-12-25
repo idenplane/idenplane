@@ -114,13 +114,14 @@ describe('AdminMfaService', () => {
 
   describe('the sign-in challenge', () => {
     it('stores only the hash, under its own pending-action type', async () => {
-      const token = await service.createChallenge('admin-1');
+      const started = Date.now() - 100;
+      const token = await service.createChallenge('admin-1', started);
       expect(token).toBe('challenge-dummy');
       const data = prisma.pendingAction.create.mock.calls[0][0].data;
       expect(data).toMatchObject({
         tokenHash: 'h(challenge-dummy)',
         type: ADMIN_MFA_CHALLENGE,
-        data: { userId: 'admin-1' },
+        data: { userId: 'admin-1', sessionStartedAt: started },
       });
       expect(JSON.stringify(data)).not.toContain('"challenge-dummy"');
     });

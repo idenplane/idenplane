@@ -4,6 +4,7 @@ import {
   Post,
   Get,
   Body,
+  ForbiddenException,
   Req,
   Res,
   UnauthorizedException,
@@ -25,8 +26,10 @@ import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { Public } from '../common/decorators/public.decorator.js';
 import { AdminAuthService } from './admin-auth.service.js';
 import { RateLimitGuard } from '../rate-limit/rate-limit.guard.js';
+import { PASSWORD_RULES } from '../password-policy/password-policy.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { AdminLoginDto } from './dto/login.dto.js';
+import { AdminChangePasswordDto } from './dto/change-password.dto.js';
 import { AdminApiKeyLoginDto } from './dto/api-key-login.dto.js';
 import {
   AdminMfaCodeDto,
@@ -57,6 +60,7 @@ import {
   impliedPermissions,
 } from '../admin-rbac/admin-permissions.js';
 import { AdminMfaService } from '../admin-mfa/admin-mfa.service.js';
+import { assertRecentAdminMfa } from '../admin-mfa/recent-admin-mfa.js';
 import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
 import {
   ADMIN_RT_COOKIE,
@@ -307,6 +311,112 @@ export class AdminAuthController {
           ip,
         ),
     );
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
+    return token;
+  }
+
+  @Post('change-password')
+  @AdminScope('self')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Change your own admin password',
+    description:
+      'Requires the current password and, for enrolled admins, recent MFA. ' +
+      'Checks the master realm password policy, breach rules and history. Ends other sessions, ' +
+      'revokes refresh tokens and replaces this session token and admin_rt cookie. ' +
+      'API keys and sessions opened with one are refused.',
+    security: [{ bearer: [] }],
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Password changed. Use the replacement bearer token.',
+    schema: {
+      type: 'object',
+      required: ['access_token', 'token_type', 'expires_in'],
+      properties: {
+        access_token: { type: 'string' },
+        token_type: { type: 'string', enum: ['Bearer'] },
+        expires_in: {
+          type: 'integer',
+          description: 'Remaining lifetime in seconds',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid input, incorrect current password or unacceptable new password',
+    schema: {
+      type: 'object',
+      properties: {
+        code: {
+          type: 'string',
+          enum: [
+            'incorrect_current_password',
+            'password_policy',
+            'password_reused',
+          ],
+        },
+        violations: {
+          type: 'array',
+          description: 'Failed rules for password_policy',
+          items: {
+            type: 'string',
+            enum: PASSWORD_RULES,
+          },
+        },
+        minLength: {
+          type: 'integer',
+          description: 'Master realm minimum length',
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 401, description: 'Missing or expired admin session' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'API key or delegated caller refused, MFA enrolment or step-up required',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Credentials changed during the request',
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Rate limit reached or account locked',
+  })
+  async changePassword(
+    @Body() body: AdminChangePasswordDto,
+    @Req() req: AdminRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const admin = this.adminOf(req);
+    if (req.adminPrincipal?.kind !== 'user' || admin.delegated) {
+      throw new ForbiddenException(
+        'Sign in with an admin account to change your password. An API key has no password.',
+      );
+    }
+    // The guard enforces mandatory enrolment. An optional factor, once
+    // enrolled, needs the same recent proof as a required one.
+    if (req.adminPrincipal.mfaEnrolled) assertRecentAdminMfa(admin);
+    const { rateLimitHeaders, ...token } =
+      await this.adminAuthService.renewSignIn(
+        admin,
+        body.currentPassword,
+        body.newPassword,
+        resolveClientIp(req),
+      );
+    for (const [name, value] of Object.entries(rateLimitHeaders)) {
+      res.setHeader(name, value);
+    }
     setAdminSessionCookie(
       res,
       token.access_token,

@@ -27,6 +27,14 @@ Go to `http://localhost:3000/console`. The login page offers two modes:
 Change the initial admin password after the first sign-in, especially if it was generated and printed in the log.
 :::
 
+### Change your password
+
+Since 1.7.0, you can change your own password with any admin role. Open **Change password** in the header (the key icon on small screens), or go to `/console/change-password`. This option is hidden when you sign in with an API key.
+
+1. Enter your current password, then enter the new password twice. The **master** realm's password policy, history and breach checks apply, whichever realm you have open. The form shows any rules the new password fails.
+2. Select **Change password**. If you have a second factor and last verified it more than 15 minutes ago, [verify it again](/security/admin-mfa#recent-mfa-for-sensitive-actions-step-up) when prompted.
+3. Wait for the confirmation. This console stays signed in. Your other console sessions end, along with your master realm sessions and refresh tokens, including offline tokens.
+
 ### First run
 
 On a fresh install, sign in as a super-admin (the initial admin, or with the API key) and open **`/console/setup`**: a six-step wizard that takes you to a working login. See [Your First Application](/guides/first-app).
