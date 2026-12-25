@@ -90,5 +90,12 @@
   "revoke.button": "Revoke",
   "revoke.failed": "Could not revoke the key",
   "revoke.title": "Revoke {{name}}?",
-  "revoke.message": "The key stops working at once, for every request. This cannot be undone. It is recorded as an admin event."
+  "revoke.message": "The key stops working at once, for every request. This cannot be undone. It is recorded as an admin event.",
+  "edit.saved": "API key updated.",
+  "create.realmsFailed": "Could not load available realms.",
+  "rotate.title": "Rotate the secret for {{name}}?",
+  "revoke.done": "API key revoked.",
+  "shown.copyFailed": "Could not copy the key. Select and copy it manually.",
+  "edit.expiryTitle": "Set the key expiry?",
+  "edit.expiryConfirm": "This key will stop working at the end of {{date}}. You cannot remove or extend the expiry."
 }

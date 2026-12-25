@@ -52,5 +52,14 @@
   "codes.intro": "If you lose your authenticator and passkeys, a recovery code signs you in instead. Each code works once. They are shown only now: store them somewhere safe, such as a password manager.",
   "codes.copied": "Copied to the clipboard.",
   "codes.download": "Download",
-  "codes.saved": "I have saved them"
+  "codes.saved": "I have saved them",
+  "signedOut": "Signed out.",
+  "localSignOut": "Signed out locally. The server could not confirm sign-out.",
+  "factorAdded": "Second factor added.",
+  "factorRemoved": "Second factor removed.",
+  "passkeys.empty": "No passkeys registered.",
+  "recovery.confirm": "Generating new recovery codes invalidates all unused codes immediately. Continue?",
+  "codes.copyFailed": "Could not copy the recovery codes. Copy them manually or download them.",
+  "codes.downloadFailed": "Could not start the download. Copy the codes instead.",
+  "codes.downloading": "Download requested."
 }

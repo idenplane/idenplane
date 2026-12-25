@@ -1,19 +1,23 @@
-import { useState } from 'react';
+import { Button } from '../../../components/ui';
+import { useActionMutation } from '../../../hooks/useActionMutation';
 import { useWizard } from '../../../context/WizardContext';
 import { useT } from '../../../i18n';
 
 export default function SdkIntegrationStep() {
   const { t } = useT('setup-wizard');
   const { draft } = useWizard();
-  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
 
-  const config = JSON.stringify({
-    url: window.location.origin,
-    realm: draft.realmName,
-    clientId: draft.clientId,
-    redirectUri: draft.redirectUris?.[0],
-    storage: 'sessionStorage',
-  }, null, 2);
+  const config = JSON.stringify(
+    {
+      url: window.location.origin,
+      realm: draft.realmName,
+      clientId: draft.clientId,
+      redirectUri: draft.redirectUris?.[0],
+      storage: 'sessionStorage',
+    },
+    null,
+    2,
+  );
   const code = `import { IdenplaneClient } from 'idenplane-sdk';
 
 const auth = new IdenplaneClient(${config});
@@ -26,14 +30,11 @@ if (params.has('code') || params.has('error')) {
   await auth.login();
 }`;
 
-  async function copyCode() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopy('copied');
-    } catch {
-      setCopy('failed');
-    }
-  }
+  const copy = useActionMutation({
+    networkMode: 'always',
+    feedback: 'local',
+    mutationFn: () => navigator.clipboard.writeText(code),
+  });
 
   return (
     <div>
@@ -41,21 +42,35 @@ if (params.has('code') || params.has('error')) {
       <p className="mt-1 text-sm text-subtle">{t('sdk.subtitle')}</p>
       <div className="mt-6 overflow-hidden rounded-lg border border-line">
         <div className="flex items-center justify-between bg-sunken px-4 py-2">
-          <span className="text-sm font-medium text-muted">{t('sdk.browser')}</span>
-          <button
-            type="button"
-            onClick={copyCode}
-            className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+          <span className="text-sm font-medium text-muted">
+            {t('sdk.browser')}
+          </span>
+          <Button
+            size="sm"
+            loading={copy.isPending}
+            onClick={() => copy.mutate()}
           >
-            {copy === 'copied' ? t('sdk.copied') : t('sdk.copyCode')}
-          </button>
+            {t('sdk.copyCode')}
+          </Button>
         </div>
-        <pre dir="ltr" className="overflow-x-auto bg-gray-900 px-4 py-3 text-start text-sm text-gray-100">
+        <pre
+          dir="ltr"
+          className="overflow-x-auto bg-gray-900 px-4 py-3 text-start text-sm text-gray-100"
+        >
           <code>{code}</code>
         </pre>
       </div>
       <p className="mt-3 text-sm text-subtle">{t('sdk.storage')}</p>
-      {copy === 'failed' && <p role="alert" className="mt-4 text-sm text-danger-fg">{t('sdk.copyFailed')}</p>}
+      {copy.isSuccess && (
+        <p role="status" className="mt-4 text-sm text-success-fg">
+          {t('sdk.copied')}
+        </p>
+      )}
+      {copy.isError && (
+        <p role="alert" className="mt-4 text-sm text-danger-fg">
+          {t('sdk.copyFailed')}
+        </p>
+      )}
     </div>
   );
 }

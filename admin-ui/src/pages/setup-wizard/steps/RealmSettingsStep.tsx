@@ -1,11 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { isAuthInterruption } from '../../../api/client';
+import { useWizardFields } from './useWizardFields';
+import { useActionMutation } from '../../../hooks/useActionMutation';
 import { saveRealmSettings, type RealmSettingsData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import { useT, type TranslationKey } from '../../../i18n';
 
-function validateRealmName(name: string): TranslationKey<'setup-wizard'> | null {
+function validateRealmName(
+  name: string,
+): TranslationKey<'setup-wizard'> | null {
   if (name.length < 2) {
     return 'realm.error.tooShort';
   }
@@ -28,11 +32,14 @@ export default function RealmSettingsStep() {
   });
   const realmNameError = form.name ? validateRealmName(form.name) : null;
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    success: ['setup-wizard', 'realm.saved'],
+    gcTime: 0,
     mutationKey: ['setup-wizard'],
     mutationFn: saveRealmSettings,
     onSuccess: next,
   });
+  const field = useWizardFields(mutation.error);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,43 +50,51 @@ export default function RealmSettingsStep() {
     <div className="max-w-xl">
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-fg">{t('realm.title')}</h2>
-        <p className="mt-1 text-sm text-subtle">
-          {t('realm.subtitle')}
-        </p>
+        <p className="mt-1 text-sm text-subtle">{t('realm.subtitle')}</p>
       </div>
 
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <label htmlFor="realmName" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="realmName"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('realm.name')}
           </label>
           <input
             id="realmName"
             name="name"
+            {...field('name')}
             type="text"
             dir="ltr"
             required
             value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })}
+            onChange={(e) =>
+              setForm({ ...form, name: e.target.value.toLowerCase() })
+            }
             placeholder={t('realm.namePlaceholder')}
             className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm focus:ring-1 focus:outline-none ${realmNameError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
           />
           {realmNameError ? (
-            <p role="alert" className="mt-1 text-xs text-danger">{t(realmNameError)}</p>
-          ) : (
-            <p className="mt-1 text-xs text-subtle">
-              {t('realm.nameHint')}
+            <p role="alert" className="mt-1 text-xs text-danger">
+              {t(realmNameError)}
             </p>
+          ) : (
+            <p className="mt-1 text-xs text-subtle">{t('realm.nameHint')}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="displayName" className="mb-1.5 block text-sm font-medium text-fg">
+          <label
+            htmlFor="displayName"
+            className="mb-1.5 block text-sm font-medium text-fg"
+          >
             {t('realm.displayName')}
           </label>
           <input
             id="displayName"
             name="displayName"
+            {...field('displayName')}
             type="text"
             value={form.displayName}
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
@@ -91,7 +106,7 @@ export default function RealmSettingsStep() {
           </p>
         </div>
 
-        {mutation.isError && (
+        {mutation.isError && !isAuthInterruption(mutation.error) && (
           <div
             role="alert"
             aria-live="assertive"
