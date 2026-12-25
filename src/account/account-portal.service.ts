@@ -12,6 +12,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { notIdleWhere } from '../sessions/session-lifetime.js';
+import {
+  enabledCategories,
+  consentChoices,
+  portalChoices,
+} from '../consent/consent-preferences.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
@@ -71,6 +76,7 @@ export interface AccountApplicationView {
   description: string | null;
   scopes: string[];
   grantedAt: Date;
+  categories: ReturnType<typeof portalChoices>;
 }
 
 export interface LinkedAccountView {
@@ -346,7 +352,11 @@ export class AccountPortalService {
       },
       orderBy: { updatedAt: 'desc' },
     });
+    const categories = consents.length
+      ? await enabledCategories(this.prisma, realm.id)
+      : [];
     return consents.map((c) => ({
+      categories: portalChoices(consentChoices(categories, c.scopes)),
       id: c.client.id,
       name: c.client.name || c.client.clientId,
       description: c.client.description,
@@ -366,17 +376,31 @@ export class AccountPortalService {
     userId: string,
     clientUuid: string,
     context: RequestContext,
+    categoryId?: string,
   ): Promise<string | null> {
     const consent = await this.prisma.userConsent.findFirst({
       where: { userId, clientId: clientUuid, client: { realmId: realm.id } },
       select: { client: { select: { clientId: true, name: true } } },
     });
     if (!consent) return null;
-    await this.consents.revokeConsent(realm.id, userId, clientUuid, {
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent,
-      metadata: { source: 'account_console' },
-    });
+    const application = consent.client.name || consent.client.clientId;
+    let label = application;
+    if (categoryId !== undefined) {
+      const category = await this.consents.withdrawCategory(
+        realm.id,
+        userId,
+        clientUuid,
+        categoryId,
+        context,
+      );
+      if (category === false) return null;
+      label = application + ' / ' + category;
+    } else
+      await this.consents.revokeConsent(realm.id, userId, clientUuid, {
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        metadata: { source: 'account_console' },
+      });
     const ended = await this.sessions.revokeUserClientSessions(
       realm,
       userId,
@@ -388,9 +412,13 @@ export class AccountPortalService {
       type: LoginEventType.REVOKE_GRANT,
       clientId: consent.client.clientId,
       ipAddress: context.ipAddress,
-      details: { via: 'account_console', sessionsEnded: ended },
+      details: {
+        via: 'account_console',
+        sessionsEnded: ended,
+        ...(categoryId && { categoryId }),
+      },
     });
-    return consent.client.name || consent.client.clientId;
+    return label;
   }
 
   // ─── Email address ────────────────────────────────────────

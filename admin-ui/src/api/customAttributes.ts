@@ -1,6 +1,7 @@
 import apiClient from './client';
 
-export type AttributeType = 'text' | 'number' | 'boolean' | 'select' | 'multi-select';
+export type AttributeType =
+  'text' | 'number' | 'boolean' | 'select' | 'multi-select';
 
 export interface CustomAttribute {
   id: string;
@@ -12,19 +13,25 @@ export interface CustomAttribute {
   showOnRegistration: boolean;
   showOnProfile: boolean;
   options: string[] | null;
-  order: number;
+  sortOrder?: number;
+  mapToOidcClaim?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export async function getCustomAttributes(realmName: string): Promise<CustomAttribute[]> {
+export async function getCustomAttributes(
+  realmName: string,
+): Promise<CustomAttribute[]> {
   const { data } = await apiClient.get<CustomAttribute[]>(
     `/realms/${encodeURIComponent(realmName)}/custom-attributes`,
   );
   return data;
 }
 
-export async function getCustomAttribute(realmName: string, id: string): Promise<CustomAttribute> {
+export async function getCustomAttribute(
+  realmName: string,
+  id: string,
+): Promise<CustomAttribute> {
   const { data } = await apiClient.get<CustomAttribute>(
     `/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`,
   );
@@ -54,8 +61,13 @@ export async function updateCustomAttribute(
   return data;
 }
 
-export async function deleteCustomAttribute(realmName: string, id: string): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`);
+export async function deleteCustomAttribute(
+  realmName: string,
+  id: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`,
+  );
 }
 
 export async function getUserAttributes(
@@ -73,7 +85,10 @@ export async function updateUserAttributes(
   userId: string,
   attrs: Record<string, unknown>,
 ): Promise<void> {
-  await apiClient.put(`/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`, {
-    attributes: attrs,
-  });
+  await apiClient.put(
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`,
+    {
+      attributes: attrs,
+    },
+  );
 }

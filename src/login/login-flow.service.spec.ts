@@ -21,9 +21,11 @@ describe('LoginFlowService', () => {
   let oauthService: {
     validateAuthRequest: jest.Mock;
     authorizeWithUser: jest.Mock;
+    checkTargets: jest.Mock;
   };
   let consentService: {
-    hasConsent: jest.Mock;
+    authorizationDeclines: jest.Mock;
+    consentedScopes: jest.Mock;
     storeConsentRequest: jest.Mock;
   };
   let eventsService: { recordLoginEvent: jest.Mock };
@@ -44,12 +46,14 @@ describe('LoginFlowService', () => {
       validateAuthRequest: jest
         .fn()
         .mockResolvedValue({ id: 'client-db-1', requireConsent: false }),
+      checkTargets: jest.fn().mockResolvedValue({ resources: [] }),
       authorizeWithUser: jest
         .fn()
         .mockResolvedValue({ redirectUrl: 'https://app.example/cb?code=c' }),
     };
     consentService = {
-      hasConsent: jest.fn(),
+      authorizationDeclines: jest.fn(),
+      consentedScopes: jest.fn(),
       storeConsentRequest: jest.fn(),
     };
     eventsService = { recordLoginEvent: jest.fn() };
@@ -423,6 +427,149 @@ describe('LoginFlowService', () => {
       );
     });
 
+    it.each([true, false])(
+      'keeps previously declined defaults out of a fresh sign-in with requireConsent=%s',
+      async (required) => {
+        oauthService.validateAuthRequest.mockResolvedValue({
+          id: 'client-db-1',
+          clientId: 'app',
+          requireConsent: required,
+        });
+        consentService.authorizationDeclines.mockResolvedValue({
+          excluded: new Set(['reports']),
+          required: new Set(['openid']),
+        });
+        oauthService.checkTargets.mockResolvedValue({
+          scope: 'openid reports',
+          resources: [],
+        });
+        consentService.consentedScopes.mockResolvedValue(['openid']);
+        await flow.completeLogin(
+          realm,
+          user,
+          oauthParams,
+          req,
+          res as never,
+          mfa,
+        );
+        expect(consentService.storeConsentRequest).not.toHaveBeenCalled();
+        expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
+          realm,
+          user,
+          oauthParams,
+          expect.objectContaining({ approvedScopes: ['openid'], acr: mfa.acr }),
+        );
+      },
+    );
+
+    it('allows new scopes on a fresh sign-in without mandatory consent, filtering only the refused default', async () => {
+      const params = { ...oauthParams, scope: 'openid email' };
+      consentService.authorizationDeclines.mockResolvedValue({
+        excluded: new Set(['reports']),
+        required: new Set(['openid']),
+      });
+      oauthService.checkTargets.mockResolvedValue({
+        scope: 'openid email reports',
+        resources: [],
+      });
+      await flow.completeLogin(realm, user, params, req, res as never, mfa);
+      expect(consentService.consentedScopes).not.toHaveBeenCalled();
+      expect(consentService.storeConsentRequest).not.toHaveBeenCalled();
+      expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
+        realm,
+        user,
+        params,
+        expect.objectContaining({ approvedScopes: ['openid', 'email'] }),
+      );
+    });
+
+    it.each(['invalid_target', 'access_denied'])(
+      'asks again on fresh login if a remembered choice would cause %s',
+      async (error) => {
+        consentService.authorizationDeclines.mockResolvedValue({
+          excluded: new Set(['reports']),
+          required: new Set(['openid']),
+        });
+        consentService.storeConsentRequest.mockResolvedValue('retry');
+        const params = { ...oauthParams, scope: 'openid reports' };
+        oauthService.checkTargets
+          .mockResolvedValueOnce({ scope: params.scope, resources: [] })
+          .mockResolvedValueOnce({ error });
+        await flow.completeLogin(realm, user, params, req, res as never, mfa);
+        expect(oauthService.checkTargets).toHaveBeenLastCalledWith(
+          realm,
+          expect.objectContaining({ id: 'client-db-1' }),
+          params,
+          ['openid'],
+        );
+        expect(consentService.storeConsentRequest).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scopes: ['openid', 'reports'],
+            oauthParams: params,
+          }),
+        );
+        expect(res.redirect).toHaveBeenCalledWith(
+          302,
+          '/realms/test-realm/consent?req=retry',
+        );
+        expect(oauthService.authorizeWithUser).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      {
+        scope: 'openid reports',
+        approved: ['openid'],
+        error: 'consent_required',
+      },
+      { scope: 'reports', approved: [], error: 'access_denied' },
+    ])(
+      'returns $error without issuing a code for a silent fresh login',
+      async ({ scope, approved, error }) => {
+        consentService.authorizationDeclines.mockResolvedValue({
+          excluded: new Set(['reports']),
+          required: new Set(['openid']),
+        });
+        oauthService.checkTargets
+          .mockResolvedValueOnce({ scope, resources: [] })
+          .mockResolvedValueOnce(
+            approved.length
+              ? { error: 'invalid_target' }
+              : { resources: [], scope: '' },
+          );
+        await flow.completeLogin(
+          realm,
+          user,
+          { ...oauthParams, scope, prompt: 'none', state: 's' },
+          req,
+          res as never,
+          mfa,
+        );
+        const url = new URL(res.redirect.mock.calls[0][1]);
+        expect(url.searchParams.get('error')).toBe(error);
+        expect(url.searchParams.get('state')).toBe('s');
+        expect(consentService.storeConsentRequest).not.toHaveBeenCalled();
+        expect(oauthService.authorizeWithUser).not.toHaveBeenCalled();
+      },
+    );
+
+    it('continues a fresh sign-in for a previously granted empty scope list', async () => {
+      oauthService.validateAuthRequest.mockResolvedValue({
+        id: 'client-db-1',
+        clientId: 'app',
+        requireConsent: true,
+      });
+      consentService.consentedScopes.mockResolvedValue([]);
+      const params = { ...oauthParams, scope: '' };
+      await flow.completeLogin(realm, user, params, req, res as never, mfa);
+      expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
+        realm,
+        user,
+        params,
+        expect.objectContaining({ approvedScopes: [] }),
+      );
+    });
+
     it('shows the consent screen, carrying the satisfied level across it', async () => {
       oauthService.validateAuthRequest.mockResolvedValue({
         id: 'client-db-1',
@@ -430,13 +577,21 @@ describe('LoginFlowService', () => {
         name: 'App',
         requireConsent: true,
       });
-      consentService.hasConsent.mockResolvedValue(false);
+      oauthService.checkTargets.mockResolvedValue({
+        scope: 'openid reports',
+        resources: [],
+      });
+      consentService.consentedScopes.mockResolvedValue(null);
       consentService.storeConsentRequest.mockResolvedValue('req-1');
 
       await flow.completeLogin(realm, user, oauthParams, req, res as any, mfa);
 
       expect(consentService.storeConsentRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ satisfiedAcr: mfa.acr, amr: mfa.amr }),
+        expect.objectContaining({
+          scopes: ['openid', 'reports'],
+          satisfiedAcr: mfa.acr,
+          amr: mfa.amr,
+        }),
       );
       expect(res.redirect).toHaveBeenCalledWith(
         302,

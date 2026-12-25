@@ -1,8 +1,23 @@
+import { baseScopeName } from '../scopes/organization-scope.js';
+import {
+  activeDecision,
+  activeDeclines,
+  consentDecision,
+  consentChoices,
+  enabledCategories,
+  isDeclined,
+  latestDecision,
+  portalChoices,
+  type Choices,
+  type GrantMetadata,
+} from './consent-preferences.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { Prisma } from '@prisma/client';
+import { Prisma, type UserConsent } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { endUserClientSessions } from '../sessions/delete-sessions.js';
+import { BackchannelLogoutService } from '../tokens/backchannel-logout.service.js';
 
 export interface ConsentRequest {
   userId: string;
@@ -53,24 +68,303 @@ export class ConsentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    private readonly backchannelLogout: BackchannelLogoutService,
   ) {}
 
-  /**
-   * Check if a user has already granted consent for the requested scopes.
-   */
-  async hasConsent(
+  // Even a client without requireConsent can have asked with prompt=consent.
+  // Dropping that prompt must not silently restore a refused permission.
+  async authorizationDeclines(
+    realmId: string,
     userId: string,
     clientId: string,
-    requestedScopes: string[],
-  ): Promise<boolean> {
+  ) {
+    const { entry: _entry, ...rules } = await activeDecision(
+      this.prisma,
+      realmId,
+      userId,
+      clientId,
+      false,
+    );
+    if (rules.excluded.size || rules.conflicts.size) return rules;
+  }
+
+  /** A missing decision needs a prompt. A recorded decline narrows the grant. */
+  async consentedScopes(
+    userId: string,
+    clientId: string,
+    requested: string[],
+    realmId: string,
+    effective: string[] = requested,
+  ): Promise<string[] | null> {
     const consent = await this.prisma.userConsent.findUnique({
       where: { userId_clientId: { userId, clientId } },
+      select: { scopes: true, updatedAt: true },
     });
+    if (!consent) return null;
 
-    if (!consent) return false;
+    // 1.6.1 compared the explicit request only. A later default assignment
+    // participates in category checks but is not a missing requested scope.
+    const missing = requested.filter((s) => !consent.scopes.includes(s));
+    const categories = await enabledCategories(this.prisma, realmId);
+    if (!categories.length) return missing.length ? null : effective;
+    const choices = consentChoices(categories, effective);
 
-    // Check that every requested scope is covered by the stored consent
-    return requestedScopes.every((scope) => consent.scopes.includes(scope));
+    const entry = await latestDecision(this.prisma, userId, clientId);
+    const metadata = entry?.metadata;
+    const versions = metadata?.policyVersions;
+    const acceptedAt = metadata?.acceptedAt
+      ? new Date(metadata.acceptedAt)
+      : consent.updatedAt;
+    const decision = activeDeclines(categories, metadata?.declinedCategories);
+    for (const c of choices) {
+      const decline = metadata?.declinedCategories?.[c.id];
+      if (decline) {
+        if (
+          c.required ||
+          decline.policyId !== c.policyId ||
+          decline.version !== c.version
+        )
+          return null;
+      } else if (versions) {
+        if (!Object.hasOwn(versions, c.id)) {
+          // A new category covering a known scope needs a decision. An
+          // implicit default alone does not, unless a policy was published.
+          if (
+            c.scopes.some(
+              (s) => consent.scopes.includes(s) || requested.includes(s),
+            ) ||
+            (c.publishedAt && c.publishedAt > acceptedAt)
+          )
+            return null;
+          continue;
+        }
+        if (versions[c.id] !== c.version) return null;
+        if (
+          metadata?.policyIds &&
+          Object.hasOwn(metadata.policyIds, c.id) &&
+          metadata.policyIds[c.id] !== c.policyId
+        )
+          return null;
+      } else if (
+        entry?.policyVersion &&
+        metadata?.categoryKeys?.includes(c.key)
+      ) {
+        if (entry.policyVersion !== c.version) return null;
+      } else if (c.publishedAt && c.publishedAt > acceptedAt) return null;
+    }
+
+    if (missing.some((s) => !isDeclined(decision, s))) return null;
+    return effective.filter((s) => !isDeclined(decision, s));
+  }
+
+  async preferences(realmId: string, request: ConsentRequest) {
+    const choices = consentChoices(
+      await enabledCategories(this.prisma, realmId),
+      request.scopes,
+      !!request.mcpRedirectHost,
+    );
+    // Reject a form rendered under different rules, including removed categories.
+    const snapshot = choices.length
+      ? this.crypto.sha256(JSON.stringify(choices))
+      : undefined;
+    return { choices, snapshot };
+  }
+
+  async approveRequest(
+    realmId: string,
+    request: ConsentRequest,
+    body: Record<string, unknown>,
+  ) {
+    const { choices, snapshot } = await this.preferences(realmId, request);
+    const versioned =
+      Object.hasOwn(body, 'policy_snapshot') &&
+      !(snapshot === undefined && body['policy_snapshot'] === '');
+    if (versioned && body['policy_snapshot'] !== snapshot) return null;
+    if (!versioned && Object.hasOwn(body, 'consent_categories')) return null;
+    // 1.6.1 themes have only Allow and Deny. Allow covers the whole request.
+    const decision = versioned
+      ? consentDecision(request.scopes, choices, body['consent_categories'])
+      : { scopes: request.scopes, declined: [] };
+    if (!decision) return null;
+    const { scopes, declined } = decision;
+    const accepted = choices.filter((c) => !declined.includes(c));
+    const unique = [
+      ...new Set(
+        accepted.map((c) => c.version).filter((v): v is string => !!v),
+      ),
+    ];
+    const revoke = async (
+      db: Prisma.TransactionClient,
+      oauthClientId: string,
+    ) => {
+      const ended = await endUserClientSessions(
+        db,
+        realmId,
+        request.userId,
+        oauthClientId,
+      );
+      return () =>
+        this.backchannelLogout.notifySessionsEnded(
+          { id: realmId, name: request.realmName },
+          ended,
+        );
+    };
+    return {
+      approvedScopes: scopes,
+      // A failed authorization can only withdraw from a previous grant.
+      // Do not grant new scopes or accept new policies on the error path.
+      recordRefusal: async () => {
+        if (!declined.length) return;
+        const afterCommit = await this.prisma.$transaction(async (db) => {
+          const { userId, clientId } = request;
+          const consent = await db.userConsent.findUnique({
+            where: { userId_clientId: { userId, clientId } },
+            include: { client: { select: { clientId: true } } },
+          });
+          if (
+            consent &&
+            (await this.withdrawScopes(db, realmId, consent, declined, {}))
+          )
+            return revoke(db, consent.client.clientId);
+        });
+        afterCommit?.();
+      },
+      // A successful authorization commits the decision together with its code.
+      recordConsent: async (
+        db: Prisma.TransactionClient,
+        oauthClientId: string,
+      ) => {
+        const metadata = {
+          policyVersions: Object.fromEntries(
+            accepted.map((c) => [c.id, c.version]),
+          ),
+          policyIds: Object.fromEntries(
+            accepted.map((c) => [c.id, c.policyId]),
+          ),
+          declinedCategories: this.refusals(declined),
+          ...(request.mcpRedirectHost && {
+            redirectHost: request.mcpRedirectHost,
+          }),
+        };
+        const { previousScopes } = await this.writeGrant(
+          db,
+          realmId,
+          request.userId,
+          request.clientId,
+          scopes,
+          {
+            policyVersion: unique.length === 1 ? unique[0] : undefined,
+            approved: accepted.flatMap((c) =>
+              c.scopes.filter((s) => scopes.includes(s)),
+            ),
+            context: { metadata },
+          },
+        );
+        // Only an explicit withdrawal from the previous grant ends sessions.
+        // A smaller request alone, first consent and repeated refusals don't.
+        if (
+          declined.some((c) => c.scopes.some((s) => previousScopes.includes(s)))
+        )
+          return revoke(db, oauthClientId);
+      },
+    };
+  }
+
+  private refusals(declined: Choices) {
+    return Object.fromEntries(
+      declined.map(({ id, version, policyId, scopes }) => [
+        id,
+        { version, policyId, scopes },
+      ]),
+    );
+  }
+
+  /** Only withdraw existing permissions here. Adding any requires a fresh request. */
+  async withdrawCategory(
+    realmId: string,
+    userId: string,
+    clientId: string,
+    categoryId: string,
+    context: ConsentContext,
+  ) {
+    return this.prisma.$transaction(async (db) => {
+      const consent = await db.userConsent.findFirst({
+        where: { userId, clientId, client: { realmId } },
+      });
+      if (!consent) return false;
+      const categories = await enabledCategories(db, realmId);
+      const choices = consentChoices(categories, consent.scopes);
+      if (
+        !portalChoices(choices).some((c) => c.id === categoryId && c.removable)
+      )
+        return false;
+      const category = choices.find((c) => c.id === categoryId)!;
+      const changed = await this.withdrawScopes(
+        db,
+        realmId,
+        consent,
+        [category],
+        {
+          ...context,
+          metadata: {
+            source: 'account_console',
+            withdrawnCategory: categoryId,
+          },
+        },
+      );
+      return changed ? category.name : false;
+    });
+  }
+
+  private async withdrawScopes(
+    db: Prisma.TransactionClient,
+    realmId: string,
+    consent: UserConsent,
+    declined: Choices,
+    context: ConsentContext,
+  ) {
+    const remove = new Set(declined.flatMap((c) => c.scopes));
+    const scopes = consent.scopes.filter((s) => !remove.has(s));
+    if (scopes.length === consent.scopes.length) return false;
+    const { count } = await db.userConsent.updateMany({
+      where: { id: consent.id, updatedAt: consent.updatedAt },
+      data: { scopes },
+    });
+    if (!count) return false;
+    const { userId, clientId } = consent;
+    const { entry } = await activeDecision(db, realmId, userId, clientId);
+    const previous = entry?.metadata;
+    const policyVersions = { ...previous?.policyVersions };
+    const policyIds = { ...previous?.policyIds };
+    for (const { id } of declined) {
+      delete policyVersions[id];
+      delete policyIds[id];
+    }
+    await this.recordConsentHistory(
+      realmId,
+      userId,
+      clientId,
+      'updated',
+      scopes,
+      entry?.policyVersion ?? undefined,
+      {
+        ...context,
+        metadata: {
+          ...context.metadata,
+          acceptedAt: previous?.acceptedAt ?? consent.updatedAt.toISOString(),
+          // A 1.6.1 grant has no snapshot. An empty snapshot means no
+          // previously accepted categories remain on a versioned grant.
+          ...(previous?.policyVersions && { policyVersions }),
+          ...(previous?.policyIds && { policyIds }),
+          declinedCategories: {
+            ...previous?.declinedCategories,
+            ...this.refusals(declined),
+          },
+        },
+      },
+      db,
+    );
+    return true;
   }
 
   /**
@@ -149,15 +443,17 @@ export class ConsentService {
   async resolveCategoryKeys(
     realmId: string,
     scopes: string[],
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<string[]> {
     if (scopes.length === 0) return [];
-    const categories = await this.prisma.consentCategory.findMany({
+    const names = [...new Set([...scopes, ...scopes.map(baseScopeName)])];
+    const categories = await db.consentCategory.findMany({
       where: {
         realmId,
         enabled: true,
         OR: [
-          { scopes: { hasSome: scopes } },
-          { AND: [{ scopes: { isEmpty: true } }, { key: { in: scopes } }] },
+          { scopes: { hasSome: names } },
+          { AND: [{ scopes: { isEmpty: true } }, { key: { in: names } }] },
         ],
       },
       select: { key: true },
@@ -182,34 +478,29 @@ export class ConsentService {
     scopes: string[],
     policyVersion?: string,
     context?: ConsentContext,
+    db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    try {
-      const categoryKeys = await this.resolveCategoryKeys(realmId, scopes);
-      const baseMeta = context?.metadata;
-      const metadata =
-        categoryKeys.length > 0
-          ? { ...(baseMeta ?? {}), categoryKeys }
-          : baseMeta;
+    const categoryKeys = await this.resolveCategoryKeys(realmId, scopes, db);
+    const baseMeta = context?.metadata;
+    const metadata =
+      categoryKeys.length > 0
+        ? { ...(baseMeta ?? {}), categoryKeys }
+        : baseMeta;
 
-      await this.prisma.userConsentHistory.create({
-        data: {
-          userId,
-          clientId,
-          action,
-          scopes,
-          policyVersion: policyVersion ?? null,
-          ipAddress: context?.ipAddress ?? null,
-          userAgent: context?.userAgent ?? null,
-          metadata: metadata
-            ? (metadata as unknown as Prisma.InputJsonValue)
-            : Prisma.JsonNull,
-        },
-      });
-    } catch (err) {
-      this.logger.warn(
-        `Failed to record consent history: ${(err as Error).message}`,
-      );
-    }
+    await db.userConsentHistory.create({
+      data: {
+        userId,
+        clientId,
+        action,
+        scopes,
+        policyVersion: policyVersion ?? null,
+        ipAddress: context?.ipAddress ?? null,
+        userAgent: context?.userAgent ?? null,
+        metadata: metadata
+          ? (metadata as unknown as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+      },
+    });
   }
 
   /**
@@ -223,13 +514,87 @@ export class ConsentService {
     policyVersion?: string,
     context?: ConsentContext,
   ) {
-    const existing = await this.prisma.userConsent.findUnique({
+    const { grant } = await this.prisma.$transaction((db) =>
+      this.writeGrant(db, realmId, userId, clientId, scopes, {
+        policyVersion,
+        context,
+      }),
+    );
+    return grant;
+  }
+
+  /** The caller commits the grant together with its authorization or device code. */
+  async writeGrant(
+    db: Prisma.TransactionClient,
+    realmId: string,
+    userId: string,
+    clientId: string,
+    scopes: string[],
+    options: {
+      policyVersion?: string;
+      context?: ConsentContext;
+      previous?: Awaited<ReturnType<typeof activeDecision>>;
+      approved?: string[];
+    },
+  ) {
+    let { policyVersion, context } = options;
+    const existing = await db.userConsent.findUnique({
       where: { userId_clientId: { userId, clientId } },
+      select: { scopes: true, updatedAt: true },
     });
+
+    // A request for unrelated scopes must not erase an earlier refusal.
+    const metadata = context?.metadata as GrantMetadata | undefined;
+    if (existing) {
+      const { entry: last, excluded } =
+        options.previous ??
+        (await activeDecision(
+          db,
+          realmId,
+          userId,
+          clientId,
+          true,
+          options.approved,
+        ));
+      const previous = last?.metadata;
+      if (metadata?.declinedCategories) {
+        for (const [id, decision] of Object.entries(
+          previous?.declinedCategories ?? {},
+        )) {
+          if (
+            !Object.hasOwn(metadata.policyVersions ?? {}, id) &&
+            !Object.hasOwn(metadata.declinedCategories, id)
+          )
+            metadata.declinedCategories[id] = decision;
+        }
+      } else if (!metadata?.policyVersions) {
+        // Device approval isn't acceptance of a policy. Retain the original
+        // date even for a 1.6.1 grant with no history or version snapshot.
+        // Keep 1.6.1 scope replacement unless preserving a partial grant.
+        if (excluded.size)
+          scopes = [...new Set([...existing.scopes, ...scopes])];
+        policyVersion ??= last?.policyVersion ?? undefined;
+        context = {
+          ...context,
+          metadata: {
+            ...context?.metadata,
+            ...(previous?.policyVersions && {
+              policyVersions: previous.policyVersions,
+            }),
+            ...(previous?.policyIds && { policyIds: previous.policyIds }),
+            ...(previous?.declinedCategories && {
+              declinedCategories: previous.declinedCategories,
+            }),
+            acceptedAt:
+              previous?.acceptedAt ?? existing.updatedAt.toISOString(),
+          },
+        };
+      }
+    }
 
     const action = existing ? 'updated' : 'granted';
 
-    const result = await this.prisma.userConsent.upsert({
+    const grant = await db.userConsent.upsert({
       where: { userId_clientId: { userId, clientId } },
       create: { userId, clientId, scopes },
       update: { scopes },
@@ -243,9 +608,10 @@ export class ConsentService {
       scopes,
       policyVersion,
       context,
+      db,
     );
 
-    return result;
+    return { grant, previousScopes: existing?.scopes ?? [] };
   }
 
   /**
@@ -257,25 +623,28 @@ export class ConsentService {
     clientId: string,
     context?: ConsentContext,
   ) {
-    const existing = await this.prisma.userConsent.findUnique({
-      where: { userId_clientId: { userId, clientId } },
-    });
+    await this.prisma.$transaction(async (db) => {
+      const existing = await db.userConsent.findUnique({
+        where: { userId_clientId: { userId, clientId } },
+      });
 
-    await this.prisma.userConsent.deleteMany({
-      where: { userId, clientId },
-    });
+      await db.userConsent.deleteMany({
+        where: { userId, clientId },
+      });
 
-    if (existing) {
-      await this.recordConsentHistory(
-        realmId,
-        userId,
-        clientId,
-        'revoked',
-        existing.scopes,
-        undefined,
-        context,
-      );
-    }
+      if (existing) {
+        await this.recordConsentHistory(
+          realmId,
+          userId,
+          clientId,
+          'revoked',
+          existing.scopes,
+          undefined,
+          context,
+          db,
+        );
+      }
+    });
   }
 
   /**
@@ -292,94 +661,5 @@ export class ConsentService {
       skip: options?.offset ?? 0,
       take: options?.limit ?? 50,
     }) as Promise<ConsentHistoryEntry[]>;
-  }
-
-  /**
-   * Get the latest policy version for a consent category.
-   */
-  async getLatestPolicyVersion(categoryKey: string): Promise<string | null> {
-    const category = await this.prisma.consentCategory.findFirst({
-      where: { key: categoryKey },
-      include: {
-        policies: {
-          where: { isActive: true },
-          orderBy: { publishedAt: 'desc' },
-          take: 1,
-        },
-      },
-    });
-
-    if (!category || category.policies.length === 0) {
-      return null;
-    }
-
-    return category.policies[0].version;
-  }
-
-  /**
-   * Check if a policy version change requires re-consent from the user.
-   * Returns true if any previously-accepted scope has a newer active policy.
-   */
-  async requiresReConsent(
-    userId: string,
-    clientId: string,
-    realmId: string,
-  ): Promise<boolean> {
-    const consent = await this.prisma.userConsent.findUnique({
-      where: { userId_clientId: { userId, clientId } },
-    });
-
-    if (!consent) return false;
-
-    // Get categories for this realm
-    const categories = await this.prisma.consentCategory.findMany({
-      where: { realmId, enabled: true },
-      include: {
-        policies: {
-          where: { isActive: true },
-          orderBy: { publishedAt: 'desc' },
-          take: 1,
-        },
-      },
-    });
-
-    if (categories.length === 0) return false;
-
-    // Get the most recent history entry for each category
-    const historyEntries = await this.prisma.userConsentHistory.findMany({
-      where: {
-        userId,
-        clientId,
-        policyVersion: { not: null },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    // Build a map of category key -> last accepted version. A history entry
-    // may belong to several categories (metadata.categoryKeys); the entries are
-    // newest-first, so the first version seen per category is the latest.
-    const lastAcceptedByCategory = new Map<string, string>();
-    for (const entry of historyEntries) {
-      const metadata = entry.metadata as { categoryKeys?: string[] } | null;
-      for (const key of metadata?.categoryKeys ?? []) {
-        if (!lastAcceptedByCategory.has(key)) {
-          lastAcceptedByCategory.set(key, entry.policyVersion!);
-        }
-      }
-    }
-
-    // Check if any active policy is newer than what the user accepted
-    for (const category of categories) {
-      if (category.policies.length === 0) continue;
-      const activeVersion = category.policies[0].version;
-      const lastAccepted = lastAcceptedByCategory.get(category.key);
-
-      if (lastAccepted && activeVersion !== lastAccepted) {
-        // Policy has changed since user's last consent
-        return true;
-      }
-    }
-
-    return false;
   }
 }

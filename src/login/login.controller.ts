@@ -52,6 +52,7 @@ import { LoginFlowService } from './login-flow.service.js';
 import { HostedMfaErrorFilter } from './hosted-mfa-error.filter.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { ConsentService } from '../consent/consent.service.js';
+import { requestedConsentScopes } from '../consent/consent-preferences.js';
 import {
   EMAIL_VERIFICATION_TTL_SECONDS,
   PASSWORD_RESET_TTL_SECONDS,
@@ -82,10 +83,13 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
 import {
-  CustomAttributesService,
-  registrationAttributeValue,
-} from '../custom-attributes/custom-attributes.service.js';
+  fieldView,
+  policyLink,
+  registrationValues,
+} from '../registration/registration-fields.js';
+
 import {
   PrimaryAuthGatesService,
   type PasswordChangeResume,
@@ -1583,9 +1587,13 @@ export class LoginController {
     ) {
       return this.mcpConsentDenied(realm, req, res);
     }
+    const { choices, snapshot } = await this.consentService.preferences(
+      realm.id,
+      consentReq,
+    );
     // Themes without connector-specific markup still show plain descriptions.
     const scopeDescriptions = describeScopes(
-      consentReq.scopes,
+      requestedConsentScopes(consentReq.oauthParams),
       consentReq.mcpRedirectHost ? MCP_DESCRIPTIONS : undefined,
     );
 
@@ -1605,6 +1613,8 @@ export class LoginController {
           ),
         }),
         scopes: scopeDescriptions,
+        gdprCategories: choices,
+        policySnapshot: snapshot,
         authReqId: reqId,
         error: req.query?.['error'] ?? '',
         csrfToken,
@@ -1647,7 +1657,7 @@ export class LoginController {
     );
     if (!consentReq) return this.consentExpired(realm, req, res);
 
-    if (body['action'] === 'deny') {
+    const deny = () => {
       const params = consentReq.oauthParams;
       return sendAuthorizationResponse(
         res,
@@ -1663,7 +1673,8 @@ export class LoginController {
           params['state'],
         ),
       );
-    }
+    };
+    if (action === 'deny') return deny();
 
     if (
       consentReq.mcpRedirectHost &&
@@ -1672,16 +1683,18 @@ export class LoginController {
     ) {
       return this.mcpConsentDenied(realm, req, res);
     }
-    await this.consentService.grantConsent(
+    const approved = await this.consentService.approveRequest(
       realm.id,
-      consentReq.userId,
-      consentReq.clientId,
-      consentReq.scopes,
-      undefined,
-      consentReq.mcpRedirectHost
-        ? { metadata: { redirectHost: consentReq.mcpRedirectHost } }
-        : undefined,
+      consentReq,
+      body,
     );
+    if (!approved) return this.consentExpired(realm, req, res);
+    // An explicitly empty request was valid in 1.6.1. Only a refusal that
+    // removes every scope turns Allow into a denial.
+    if (consentReq.scopes.length && !approved.approvedScopes.length) {
+      await approved.recordRefusal();
+      return deny();
+    }
 
     const result = await this.oauthService.authorizeWithUser(
       realm,
@@ -1690,6 +1703,7 @@ export class LoginController {
       // Preserve the auth context established before the consent screen so the
       // issued code carries the real acr/amr (not a defaulted password level).
       {
+        ...approved,
         acr: consentReq.satisfiedAcr,
         amr: consentReq.amr,
         authTime: consentReq.authTime
@@ -1829,33 +1843,16 @@ export class LoginController {
           : '',
         formUrl: this.hostedUrl(realm, 'register', this.oauthParams(query)),
         termsAccepted: !!textField('terms_accepted'),
-        customAttributes: customAttributes.map((a) => {
-          const raw = fields[`attr_${a.name}`];
-          const value = typeof raw === 'string' ? raw : '';
-          // A multi-select's options have their own selected state.
-          const selected = Array.isArray(raw)
-            ? raw
-            : value.split(',').map((item) => item.trim());
-          const options = Array.isArray(a.options)
-            ? a.options.filter((option) => typeof option === 'string')
-            : [];
-          return {
-            name: a.name,
-            displayName: a.displayName,
-            type: a.type,
-            required: a.required,
-            options,
-            multiOptions:
-              a.type === 'multi-select'
-                ? options.map((option) => ({
-                    value: option,
-                    selected: selected.includes(option),
-                  }))
-                : [],
-            value,
-          };
-        }),
-        termsOfServiceUrl: realm.termsOfServiceUrl ?? null,
+        customAttributes: customAttributes.map((a) =>
+          fieldView(
+            a,
+            Object.keys(fields).length
+              ? (fields['attr_' + a.name] ?? '')
+              : undefined,
+          ),
+        ),
+        termsOfServiceUrl: policyLink(realm, 'termsOfServiceUrl'),
+        privacyPolicyUrl: policyLink(realm, 'privacyPolicyUrl'),
         registrationApprovalRequired:
           realm.registrationApprovalRequired ?? false,
         csrfToken,
@@ -1944,7 +1941,7 @@ export class LoginController {
     }
 
     // Terms of service acceptance
-    if (realm.termsOfServiceUrl && !fields('terms_accepted')) {
+    if (policyLink(realm, 'termsOfServiceUrl') && !fields('terms_accepted')) {
       return reject(serverText('msgAcceptTerms'));
     }
 
@@ -1965,17 +1962,16 @@ export class LoginController {
       return reject(validation.errors.join('. '));
     }
 
-    // Validate required custom attributes before creating the user
-    const registrationAttributes =
-      await this.customAttributesService.getRegistrationAttributes(realm.id);
-    for (const attr of registrationAttributes) {
-      const value = registrationAttributeValue(
-        attr.type,
-        body[`attr_${attr.name}`],
+    let values;
+    try {
+      values = registrationValues(
+        await this.customAttributesService.getRegistrationAttributes(realm.id),
+        body,
+        true,
       );
-      if (attr.required && !value) {
-        return reject(serverText('msgFieldRequired', attr.displayName));
-      }
+    } catch (error) {
+      if (error instanceof BadRequestException) return reject(error.message);
+      throw error;
     }
 
     // CAPTCHA, before any account lookup or write. The token field follows
@@ -2021,7 +2017,7 @@ export class LoginController {
       try {
         entry = await this.ldapWrite.createEntry(
           realm.id,
-          { username, email, firstName, lastName },
+          { username, email, firstName, lastName, custom: values.custom },
           password,
         );
       } catch (err) {
@@ -2048,7 +2044,7 @@ export class LoginController {
         realm.id,
         email,
         () => new ConflictException(serverText('msgAccountExists')),
-        (db) =>
+        async (db) =>
           db.user.create({
             data: {
               realmId: realm.id,
@@ -2057,6 +2053,7 @@ export class LoginController {
               firstName: firstName || undefined,
               lastName: lastName || undefined,
               enabled: !requiresApproval,
+              ...(await values.userData(db)),
               passwordHash,
               passwordChangedAt: passwordHash ? new Date() : null,
               // The language picked on these pages, if any (as Keycloak does).
@@ -2090,22 +2087,6 @@ export class LoginController {
         passwordHash,
         realm.passwordHistoryCount,
       );
-    }
-
-    // Save custom attribute values
-    try {
-      await this.customAttributesService.validateAndSaveRegistrationAttributes(
-        realm,
-        user.id,
-        body,
-      );
-    } catch {
-      // If attribute saving fails, clean up the user before showing the form again.
-      await this.prisma.user
-        .delete({ where: { id: user.id } })
-        .catch(() => undefined);
-      await entry?.undo();
-      return reject(serverText('msgSaveAttributesFailed'));
     }
 
     void this.eventsService.recordLoginEvent({

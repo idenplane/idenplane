@@ -12,7 +12,11 @@ import {
   authorizationResponse,
   type AuthorizationFormPost,
 } from '../oauth/authorization-response.js';
-import { OAuthService } from '../oauth/oauth.service.js';
+import {
+  OAuthService,
+  type SatisfiedAuthContext,
+} from '../oauth/oauth.service.js';
+import { checkRememberedConsent } from '../consent/consent-preferences.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
 import type { AuthContext } from '../authn-core/auth-context.js';
@@ -90,7 +94,7 @@ export class PostAuthService {
     // Fix auth_time now, when the user has just authenticated, so a consent
     // screen in between does not move it to the moment they click Allow.
     const authTime = authContext.authTime ?? new Date();
-    const context: AuthContext = { ...authContext, authTime };
+    const context: SatisfiedAuthContext = { ...authContext, authTime };
 
     // The client's own policy: a sign-in weaker than its required ACR never
     // yields a code for it (the session still exists for other clients).
@@ -122,15 +126,47 @@ export class PostAuthService {
     const connector = mcpKind(client) === 'connector';
     const forceConsent =
       connector || (oauthParams['prompt'] ?? '').split(' ').includes('consent');
-    if (client.requireConsent || forceConsent) {
-      const scopes = (oauthParams['scope'] ?? 'openid')
-        .split(' ')
-        .filter(Boolean);
-      const hasConsent =
-        !forceConsent &&
-        (await this.consentService.hasConsent(user.id, client.id, scopes));
+    const managed = client.requireConsent || forceConsent;
+    const declines = managed
+      ? undefined
+      : await this.consentService.authorizationDeclines(
+          realm.id,
+          user.id,
+          client.id,
+        );
+    if (managed || declines) {
+      const targets = await this.oauthService.checkTargets(
+        realm,
+        client,
+        oauthParams,
+      );
+      if (targets.error !== undefined)
+        return authorizationError(
+          oauthParams,
+          targets.error,
+          targets.description,
+        );
+      const { effective, approved } = await checkRememberedConsent(
+        this.consentService,
+        this.oauthService,
+        {
+          realm,
+          client,
+          userId: user.id,
+          params: oauthParams,
+          resolved: targets.scope,
+          force: forceConsent,
+          declines,
+        },
+      );
 
-      if (!hasConsent) {
+      if (!approved) {
+        if (oauthParams['prompt']?.split(' ').includes('none'))
+          return authorizationError(
+            oauthParams,
+            'consent_required',
+            'User consent is required',
+          );
         const reqId = await this.consentService.storeConsentRequest({
           userId: user.id,
           clientId: client.id,
@@ -139,7 +175,7 @@ export class PostAuthService {
             mcpRedirectHost: new URL(oauthParams['redirect_uri']).host,
           }),
           realmName: realm.name,
-          scopes,
+          scopes: effective,
           oauthParams,
           // Carry the satisfied auth context across the consent round-trip so
           // the code issued after consent reflects the real acr/amr.
@@ -149,6 +185,13 @@ export class PostAuthService {
         });
         return `/realms/${realm.name}/consent?req=${reqId}`;
       }
+      if (effective.length && !approved.length)
+        return authorizationError(
+          oauthParams,
+          'access_denied',
+          'User denied the consent request',
+        );
+      context.approvedScopes = approved;
     }
 
     const result = await this.oauthService.authorizeWithUser(

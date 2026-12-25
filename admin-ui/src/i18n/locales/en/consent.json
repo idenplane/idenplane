@@ -27,7 +27,7 @@
   "detail.description": "Description",
   "detail.order": "Display Order",
   "detail.scopes": "Governed Scopes",
-  "detail.scopesHint": "Space-separated OIDC scopes this category governs (used to attribute consent grants for statistics). Leave empty to govern the scope whose name matches the key ({{key}}).",
+  "detail.scopesHint": "Enter OIDC scopes separated by spaces. Leave empty to use the category key ({{key}}).",
   "detail.configurableByUser": "Configurable by user",
   "detail.showInAccountPortal": "Show in account portal",
   "detail.readOnly": "Read-only: your admin role can't change this realm.",
@@ -91,5 +91,10 @@
   "userPanel.action.revoked": "Revoked",
   "userPanel.action.updated": "Updated",
   "userPanel.action.expired": "Expired",
-  "userPanel.pagination": "Showing {{from}} to {{to}} of {{total}} entries"
+  "userPanel.pagination": "Showing {{from}} to {{to}} of {{total}} entries",
+  "detail.deleted": "Consent category deleted.",
+  "detail.version": "Policy version",
+  "detail.versionHint": "Changing the version asks users for consent again the next time the application requests these scopes.",
+  "detail.publish": "Publish policy version",
+  "detail.enabled": "Enabled"
 }

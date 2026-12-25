@@ -31,5 +31,12 @@
   "form.required": "مطلوبة",
   "form.showOnRegistration": "إظهار عند التسجيل",
   "form.showOnProfile": "إظهار في الملف الشخصي",
-  "form.saveFailed": "تعذّر حفظ الخاصية."
+  "form.saveFailed": "تعذّر حفظ الخاصية.",
+  "form.created": "تم إنشاء الخاصية المخصصة.",
+  "form.updated": "تم تحديث الخاصية المخصصة.",
+  "delete.success": "تم حذف الخاصية المخصصة.",
+  "form.claim": "اسم مطالبة OIDC",
+  "form.claimHint": "تتم مشاركة القيم المعيّنة حتى خارج النطاقات المطلوبة. اترك الحقل فارغًا لإزالة التعيين.",
+  "form.sortOrder": "ترتيب العرض",
+  "form.nameHint": "لا يمكن تغيير اسم الخاصية بعد إنشائها."
 }

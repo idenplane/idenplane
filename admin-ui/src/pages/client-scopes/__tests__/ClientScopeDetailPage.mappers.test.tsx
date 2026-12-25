@@ -43,9 +43,11 @@ function renderPage() {
 }
 
 /** The mapper form name field (the scope form above has a Name too). */
-const mapperNameInput = () => document.getElementById('mapperName') as HTMLInputElement;
+const mapperNameInput = () =>
+  document.getElementById('mapperName') as HTMLInputElement;
 
-const checkbox = (label: string) => screen.getByRole('checkbox', { name: label });
+const checkbox = (label: string) =>
+  screen.getByRole('checkbox', { name: label });
 
 describe('ClientScopeDetailPage protocol mapper token claims', () => {
   let posted: Record<string, unknown> | null;
@@ -59,7 +61,10 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
         HttpResponse.json(
           scope([
             // Stored before the switches: the access token only.
-            mapper('m-legacy', 'legacy claim', { 'claim.name': 'dept', 'claim.value': 'x' }),
+            mapper('m-legacy', 'legacy claim', {
+              'claim.name': 'dept',
+              'claim.value': 'x',
+            }),
             mapper('m-id', 'id only', {
               'claim.name': 'team',
               'access.token.claim': 'false',
@@ -73,18 +78,26 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
         posted = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json({ id: 'm-new', ...posted }, { status: 201 });
       }),
-      http.put(`${SCOPE_URL}/protocol-mappers/:mapperId`, async ({ request, params }) => {
-        put = { id: params.mapperId, ...((await request.json()) as Record<string, unknown>) };
-        return HttpResponse.json(put);
-      }),
+      http.put(
+        `${SCOPE_URL}/protocol-mappers/:mapperId`,
+        async ({ request, params }) => {
+          put = {
+            id: params.mapperId,
+            ...((await request.json()) as Record<string, unknown>),
+          };
+          return HttpResponse.json(put);
+        },
+      ),
     );
   });
 
   it('saves only the description and keeps the scope name read-only', async () => {
-    server.use(http.put(SCOPE_URL, async ({ request }) => {
-      put = (await request.json()) as Record<string, unknown>;
-      return HttpResponse.json(scope());
-    }));
+    server.use(
+      http.put(SCOPE_URL, async ({ request }) => {
+        put = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(scope());
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
     const name = await screen.findByLabelText('Name', { selector: '#name' });
@@ -93,7 +106,9 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     await user.clear(description);
     await user.type(description, 'Updated scope description');
     await user.click(screen.getByRole('button', { name: 'Save', exact: true }));
-    await waitFor(() => expect(put).toEqual({ description: 'Updated scope description' }));
+    await waitFor(() =>
+      expect(put).toEqual({ description: 'Updated scope description' }),
+    );
   });
 
   it('offers the three token claim checkboxes, all on for a new mapper', async () => {
@@ -118,7 +133,10 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     await screen.findByText('legacy claim');
 
     await user.type(mapperNameInput(), 'department');
-    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-hardcoded-claim-mapper');
+    await user.selectOptions(
+      screen.getByLabelText('Mapper Type'),
+      'oidc-hardcoded-claim-mapper',
+    );
     await user.click(checkbox('Add to userinfo'));
     const config = screen.getByLabelText(/config \(json/i);
     await user.clear(config);
@@ -152,19 +170,23 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     expect(checkbox('Add to ID token')).toBeChecked();
     await user.selectOptions(type, 'oidc-acr-amr-mapper');
     expect(screen.queryByLabelText('Add to ID token')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Add to access token')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Add to access token'),
+    ).not.toBeInTheDocument();
     expect(checkbox('Add to userinfo')).toBeChecked();
     await user.type(mapperNameInput(), 'authentication');
     await user.click(screen.getByRole('button', { name: /^add mapper$/i }));
-    await waitFor(() => expect(posted).toEqual({
-      name: 'authentication',
-      mapperType: 'oidc-acr-amr-mapper',
-      config: {
-        'access.token.claim': 'false',
-        'id.token.claim': 'false',
-        'userinfo.token.claim': 'true',
-      },
-    }));
+    await waitFor(() =>
+      expect(posted).toEqual({
+        name: 'authentication',
+        mapperType: 'oidc-acr-amr-mapper',
+        config: {
+          'access.token.claim': 'false',
+          'id.token.claim': 'false',
+          'userinfo.token.claim': 'true',
+        },
+      }),
+    );
   });
 
   it('offers the group membership mapper, starting it with the groups claim and full paths', async () => {
@@ -172,11 +194,20 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     renderPage();
     await screen.findByText('legacy claim');
 
-    expect(screen.queryByText(/direct memberships only/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/direct memberships only/i),
+    ).not.toBeInTheDocument();
     await user.type(mapperNameInput(), 'groups');
-    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-group-membership-mapper');
+    await user.selectOptions(
+      screen.getByLabelText('Mapper Type'),
+      'oidc-group-membership-mapper',
+    );
     expect(screen.getByText(/direct memberships only/i)).toBeInTheDocument();
-    expect(JSON.parse((screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement).value)).toEqual({
+    expect(
+      JSON.parse(
+        (screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement).value,
+      ),
+    ).toEqual({
       'claim.name': 'groups',
       'full.path': 'true',
     });
@@ -201,10 +232,15 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     renderPage();
     await screen.findByText('legacy claim');
 
-    const config = screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement;
+    const config = screen.getByLabelText(
+      /config \(json/i,
+    ) as HTMLTextAreaElement;
     await user.clear(config);
     await user.type(config, '{{"claim.name":"teams"}');
-    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-group-membership-mapper');
+    await user.selectOptions(
+      screen.getByLabelText('Mapper Type'),
+      'oidc-group-membership-mapper',
+    );
     expect(JSON.parse(config.value)).toEqual({ 'claim.name': 'teams' });
   });
 
@@ -217,7 +253,9 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     await user.clear(config);
     await user.type(config, '[[1]');
     await user.click(screen.getByRole('button', { name: /^add mapper$/i }));
-    expect(await screen.findByText('Invalid JSON in config field')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Invalid JSON in config field'),
+    ).toBeInTheDocument();
     expect(posted).toBeNull();
   });
 
@@ -226,14 +264,18 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     renderPage();
     await screen.findByText('legacy claim');
 
-    await user.click(screen.getByRole('button', { name: 'Edit mapper legacy claim' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit mapper legacy claim' }),
+    );
     // Stored without switches: the access token only.
     expect(checkbox('Add to access token')).toBeChecked();
     expect(checkbox('Add to ID token')).not.toBeChecked();
     expect(checkbox('Add to userinfo')).not.toBeChecked();
     // The JSON field holds the rest of the config.
     expect(
-      JSON.parse((screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement).value),
+      JSON.parse(
+        (screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement).value,
+      ),
     ).toEqual({ 'claim.name': 'dept', 'claim.value': 'x' });
     expect(screen.getByLabelText(/mapper type/i)).toBeDisabled();
 
@@ -259,13 +301,35 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText('id only');
-    await user.click(screen.getByRole('button', { name: 'Edit mapper id only' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Edit mapper id only' }),
+    );
     expect(checkbox('Add to access token')).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: /^cancel$/i }));
-    expect(screen.getByRole('button', { name: /^add mapper$/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^add mapper$/i }),
+    ).toBeInTheDocument();
     expect(mapperNameInput()).toHaveValue('');
     expect(checkbox('Add to access token')).toBeChecked();
     expect(checkbox('Add to ID token')).toBeChecked();
     expect(checkbox('Add to userinfo')).toBeChecked();
   });
+});
+
+it('keeps the protocol visible and reports an update failure next to the scope', async () => {
+  server.use(
+    http.get(SCOPE_URL, () => HttpResponse.json(scope())),
+    http.put(SCOPE_URL, () =>
+      HttpResponse.json({ message: 'Scope is locked' }, { status: 409 }),
+    ),
+  );
+  renderPage();
+  const description = await screen.findByDisplayValue('Profile claims');
+  expect(
+    within(description.closest('form')!).getByText('openid-connect'),
+  ).toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await within(description.closest('form')!).findByText('Scope is locked');
+  expect(description).toHaveValue('Profile claims');
 });

@@ -111,8 +111,6 @@ export const SERVER_MESSAGES = {
   msgPasswordsMismatch: 'Passwords do not match.',
   msgFieldRequired: "'{0}' is required.",
   msgAccountExists: 'An account with that username or email already exists.',
-  msgSaveAttributesFailed:
-    'Failed to save custom attribute values. Please try again.',
   msgAccountCreatedPendingApproval:
     'Account created successfully! Your account is pending approval by an administrator.',
   msgAccountCreatedVerifyEmail:

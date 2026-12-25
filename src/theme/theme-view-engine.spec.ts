@@ -1,6 +1,7 @@
 import {
   mkdtempSync,
   mkdirSync,
+  readFileSync,
   writeFileSync,
   rmSync,
   realpathSync,
@@ -55,6 +56,75 @@ describe('Theme view engine filesystem and configuration boundary', () => {
     );
     expect(basename(actual)).toMatch(/^idenplane-view-engine-/);
     rmSync(actual, { recursive: true });
+  });
+
+  // git show v1.6.1:themes/idenplane/login/templates/consent.hbs
+  const legacyConsent = readFileSync(
+    join(__dirname, '../../test/fixtures/consent-v1.6.1.hbs'),
+    'utf8',
+  );
+  it.each(['directory', 'plugin'])(
+    'keeps the 1.6.1 %s consent form on whole-request approval, including a partial',
+    async (kind) => {
+      const plugins = join(base, 'plugin-themes');
+      const dir = join(
+        kind === 'plugin' ? plugins : root,
+        'copy/login/templates',
+      );
+      mkdirSync(dir, { recursive: true });
+      const both = createThemeViewEngine([root, plugins], { cache: true });
+      const file = join(dir, 'consent.hbs');
+      const data = {
+        scopes: ['openid', 'profile'],
+        gdprCategories: [{ id: 'p', name: 'Profile', required: false }],
+        policySnapshot: 'revision',
+      };
+      const block = legacyConsent.slice(
+        legacyConsent.indexOf('{{#if gdprCategories}}'),
+        legacyConsent.indexOf('<div class="consent-buttons">'),
+      );
+      themeHandlebars.registerPartial('legacy_choices', block);
+      try {
+        const partial = legacyConsent.replace(block, '{{> legacy_choices}}');
+        for (const source of [legacyConsent, partial]) {
+          writeFileSync(file, source);
+          const html = await render(file, data, both);
+          expect(html).toContain('<li>openid</li>');
+          expect(html).toContain('<li>profile</li>');
+          expect(html).toContain('name="action" value="grant"');
+          expect(html).not.toMatch(
+            /name="(consent_categories|policy_snapshot)"/,
+          );
+        }
+        // Positive control: the same partial really does contain the old boxes.
+        writeFileSync(file, partial + '{{policySnapshot}}');
+        expect(await render(file, data, both)).toContain(
+          'name="consent_categories"',
+        );
+      } finally {
+        themeHandlebars.unregisterPartial('legacy_choices');
+      }
+    },
+  );
+
+  it('ignores snapshot comments and observes a cached consent template update', async () => {
+    const plugins = join(base, 'plugin-themes');
+    mkdirSync(plugins);
+    const both = createThemeViewEngine([root, plugins], { cache: true });
+    const legacy =
+      '{{! policySnapshot }}{{#if gdprCategories}}<input name="consent_categories" checked>{{else}}{{#each scopes}}{{this}}{{/each}}{{/if}}';
+    const data = {
+      scopes: ['Profile'],
+      gdprCategories: [{ id: 'p' }],
+      policySnapshot: 'revision',
+    };
+    for (const dir of [root, plugins]) {
+      const file = join(dir, 'consent.hbs');
+      writeFileSync(file, legacy);
+      await expect(render(file, data, both)).resolves.toBe('Profile');
+      writeFileSync(file, '{{#if gdprCategories}}{{policySnapshot}}{{/if}}');
+      await expect(render(file, data, both)).resolves.toBe('revision');
+    }
   });
 
   it('preserves server-selected layouts, translation, helpers and HTML escaping', async () => {

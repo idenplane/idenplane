@@ -2151,6 +2151,73 @@ describe('AuthService', () => {
       expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
     });
 
+    it.each(['active', 'inactive', 'revoked', 'none'])(
+      'picks up a new default on refresh while respecting remembered declines (%s)',
+      async (decision) => {
+        setupValidClient();
+        setupSigningKey();
+        setupEmptyRoles();
+        setupRefreshTokenCreate();
+        prisma.refreshToken.findUnique.mockResolvedValue({
+          ...storedRefreshToken,
+          scope: 'openid',
+        });
+        prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+        if (decision !== 'none') {
+          prisma.userConsentHistory.findMany.mockResolvedValue([
+            {
+              action: decision === 'revoked' ? 'revoked' : 'updated',
+              metadata: {
+                declinedCategories: {
+                  reports: {
+                    policyId: null,
+                    version: null,
+                    scopes: ['reports'],
+                  },
+                },
+              },
+            },
+          ]);
+          prisma.consentCategory.findMany.mockResolvedValue(
+            decision === 'active'
+              ? [{ id: 'reports', key: 'reports', scopes: [] }]
+              : [],
+          );
+        }
+        scopesService.parseAndValidate.mockReturnValue(['openid']);
+        scopesService.resolveClientScopes.mockResolvedValue([
+          'openid',
+          'reports',
+          'new-default',
+        ]);
+        const result = await service.handleTokenRequest(realm, {
+          grant_type: 'refresh_token',
+          refresh_token: 'orig-opaque-rt',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+        });
+        const expected =
+          decision === 'active'
+            ? 'openid new-default'
+            : 'openid reports new-default';
+        expect(result.scope).toBe(expected);
+        expect(prisma.refreshToken.create.mock.calls[0][0].data.scope).toBe(
+          expected,
+        );
+        expect(prisma.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.userConsentHistory.findMany).toHaveBeenCalledWith({
+          where: { userId: dbUser.id, clientId: dbClient.id },
+          select: { action: true, metadata: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        });
+        expect(prisma.consentCategory.findMany).toHaveBeenCalledTimes(
+          decision === 'active' || decision === 'inactive' ? 1 : 0,
+        );
+        expect(prisma.userConsent.findUnique).not.toHaveBeenCalled();
+      },
+    );
+
     it('refuses a scope the refresh token was not granted', async () => {
       setupValidClient();
       prisma.refreshToken.findUnique.mockResolvedValue(storedRefreshToken);
@@ -2728,7 +2795,9 @@ describe('AuthService', () => {
           { id: 'org-1', alias: 'acme', name: 'Acme' },
         ]);
 
-        const { access, id } = await redeem();
+        const { access, id } = await redeem({
+          scope: 'openid organization:acme',
+        });
 
         expect(access['scope']).toBe('openid organization:acme');
         expect(scopesService.organizationsForClaim).toHaveBeenCalledWith(
@@ -2738,6 +2807,98 @@ describe('AuthService', () => {
         );
         expect(access['organization']).toEqual(['acme']);
         expect(id['organization']).toEqual(['acme']);
+      });
+
+      it.each(['optional', 'disabled', 'required', 'locked'])(
+        'applies only current optional mappings at exchange (personal=%s)',
+        async (kind) => {
+          prisma.userConsentHistory.findMany.mockResolvedValue([
+            {
+              action: 'updated',
+              metadata: {
+                declinedCategories: {
+                  personal: {
+                    version: '1',
+                    policyId: 'older',
+                    scopes: ['profile'],
+                  },
+                  orgs: { version: null, policyId: null },
+                },
+              },
+            },
+          ]);
+          prisma.consentCategory.findMany.mockResolvedValue([
+            {
+              id: 'personal',
+              key: 'personal',
+              scopes: ['email'],
+              enabled: kind !== 'disabled',
+              configurableByUser: true,
+            },
+            {
+              id: 'current',
+              key: 'email',
+              scopes: [],
+              required: kind === 'required',
+              configurableByUser: kind !== 'locked',
+            },
+            { id: 'orgs', key: 'orgs', scopes: ['reports', 'organization'] },
+          ]);
+          scopesService.parseAndValidate.mockReturnValue([
+            'openid',
+            'profile',
+            'email',
+          ]);
+          scopesService.resolveClientScopes.mockResolvedValue([
+            'openid',
+            'reports',
+            'organization:acme',
+            'new-default',
+          ]);
+          const { access } = await redeem({ scope: 'openid profile email' });
+          expect(access['scope']).toBe(
+            kind === 'optional'
+              ? 'openid profile new-default'
+              : 'openid profile email new-default',
+          );
+          expect(prisma.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+          expect(prisma.consentCategory.findMany).toHaveBeenCalledTimes(1);
+          expect(prisma.consentCategory.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: {
+                realmId: realm.id,
+                OR: [
+                  { id: { in: ['personal', 'orgs'] } },
+                  { enabled: true, required: true },
+                  { enabled: true, configurableByUser: false },
+                ],
+              },
+              select: {
+                id: true,
+                key: true,
+                scopes: true,
+                enabled: true,
+                required: true,
+                configurableByUser: true,
+              },
+            }),
+          );
+        },
+      );
+
+      it('honors new defaults when no refusal applies to the code', async () => {
+        prisma.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'granted',
+            metadata: { declinedCategories: {}, policyVersions: {} },
+          },
+        ]);
+        scopesService.resolveClientScopes.mockResolvedValue(['reports']);
+        const { access } = await redeem({ scope: 'openid' });
+        expect(access['scope']).toBe('openid reports');
+        expect(prisma.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.consentCategory.findMany).not.toHaveBeenCalled();
+        expect(prisma.userConsent.findUnique).not.toHaveBeenCalled();
       });
 
       it('does not look up organizations without an organization mapper', async () => {
@@ -3417,6 +3578,61 @@ describe('AuthService', () => {
       expect(prisma.deviceCode.deleteMany).not.toHaveBeenCalled();
       expect(prisma.session.create).not.toHaveBeenCalled();
     });
+
+    it.each([true, false])(
+      'rechecks the category at device redemption, including declined defaults (enabled=%s)',
+      async (enabled) => {
+        setupForTokenIssuance(deviceClient);
+        prisma.deviceCode.findUnique.mockResolvedValue(
+          makeDeviceCode({ scope: 'openid profile' }) as never,
+        );
+        prisma.deviceCode.update.mockResolvedValue({} as never);
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        prisma.deviceCode.deleteMany.mockResolvedValue({ count: 1 });
+        prisma.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'updated',
+            metadata: {
+              declinedCategories: {
+                private: { scopes: ['reports', 'profile'] },
+              },
+            },
+          },
+        ]);
+        prisma.consentCategory.findMany.mockResolvedValue(
+          enabled
+            ? [
+                {
+                  id: 'private',
+                  key: 'private',
+                  scopes: ['profile', 'reports'],
+                },
+              ]
+            : [],
+        );
+        scopesService.parseAndValidate.mockReturnValue(['openid', 'profile']);
+        scopesService.resolveClientScopes.mockResolvedValue([
+          'reports',
+          'groups',
+        ]);
+        const result = await service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: 'test-device-code',
+          client_id: deviceClientId,
+          client_secret: deviceClientSecret,
+        });
+        const expected = enabled
+          ? 'openid groups'
+          : 'openid profile reports groups';
+        expect(result.scope).toBe(expected);
+        expect(prisma.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.consentCategory.findMany).toHaveBeenCalledTimes(1);
+        expect(
+          prisma.session.create.mock.calls[0][0].data.refreshTokens.create
+            .scope,
+        ).toBe(expected);
+      },
+    );
 
     it('issues tokens for an approved code once: a concurrent redemption is refused', async () => {
       setupForTokenIssuance(deviceClient);
@@ -4347,6 +4563,8 @@ describe('AuthService', () => {
         expect(result).not.toHaveProperty('scope');
         expect(accessPayload()).not.toHaveProperty('scope');
         expect(accessPayload().aud).toBe(dbClient.clientId);
+        expect(prisma.userConsentHistory.findMany).not.toHaveBeenCalled();
+        expect(prisma.consentCategory.findMany).not.toHaveBeenCalled();
         expect(prisma.refreshToken.create).toHaveBeenCalledWith({
           data: expect.objectContaining({ scope: '' }),
         });

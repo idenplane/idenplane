@@ -18,6 +18,7 @@ import {
 } from '../client-auth/client-certificate-resolver.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { withoutDeclinedScopes } from '../consent/consent-preferences.js';
 import {
   clientCredentialsScopes,
   InvalidScopeError,
@@ -1168,6 +1169,7 @@ export class AuthService {
       refreshScope,
       resources,
       storedToken.isOffline,
+      user.id,
     );
 
     // Claim the rotation once. A retry can use the old token only within the
@@ -1418,6 +1420,7 @@ export class AuthService {
       authCode.scope ?? undefined,
       resources,
       await this.clientAllowsOfflineAccess(client.id),
+      user.id,
     );
 
     // Reflect the auth context actually *satisfied* during login (persisted on
@@ -1619,6 +1622,7 @@ export class AuthService {
       deviceCode.scope ?? undefined,
       resources,
       await this.clientAllowsOfflineAccess(client.id),
+      user.id,
     );
 
     // Single use: of concurrent polls, only the one that removes the code
@@ -1878,15 +1882,23 @@ export class AuthService {
     scope: string | undefined,
     resources: string[],
     offlineAccess: boolean,
+    userId: string,
   ) {
     // An empty stored scope means none were granted, distinct from an omitted scope.
     const granted =
       scope === ''
         ? []
         : await this.grantedUserScopes(client, scope, offlineAccess);
+    // Keep newly assigned defaults unless the user declined them.
     const scopes = this.applyConnectorConsent(
       client,
-      granted,
+      await withoutDeclinedScopes(
+        this.prisma,
+        realm.id,
+        userId,
+        client.id,
+        granted,
+      ),
       scope,
       resources,
     );

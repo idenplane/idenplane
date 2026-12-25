@@ -136,23 +136,25 @@ describe('ClientScopesService', () => {
       });
     });
 
-    it('should create a scope with a custom protocol', async () => {
-      prisma.clientScope.findUnique.mockResolvedValue(null);
-      prisma.clientScope.create.mockResolvedValue({
-        ...mockScope,
-        protocol: 'saml',
-      });
-
-      await service.create(mockRealm, {
-        name: 'profile',
-        protocol: 'saml',
-      });
-
-      expect(prisma.clientScope.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ protocol: 'saml' }),
+    it('rejects unsupported protocols while preserving legacy metadata on edit', async () => {
+      await expect(
+        service.create(mockRealm, { name: 'profile', protocol: 'saml' }),
+      ).rejects.toThrow('openid-connect');
+      await expect(
+        service.addMapper(mockRealm, 'scope-1', {
+          name: 'claim',
+          protocol: 'saml',
         }),
-      );
+      ).rejects.toThrow('openid-connect');
+      prisma.clientScope.findFirst.mockResolvedValue({
+        ...mockScope,
+        protocol: 'legacy',
+      });
+      await expect(
+        service.update(mockRealm, 'scope-1', { protocol: 'saml' }),
+      ).rejects.toThrow('openid-connect');
+      await service.update(mockRealm, 'scope-1', { protocol: 'legacy' });
+      expect(prisma.clientScope.update).toHaveBeenCalledTimes(1);
     });
 
     it('should throw ConflictException when scope name already exists', async () => {

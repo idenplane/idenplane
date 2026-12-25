@@ -1,5 +1,8 @@
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useFormFeedback } from '../registration/useFormFeedback';
+import { Button } from '../../components/ui';
 import { useParams, useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { createClientScope } from '../../api/clientScopes';
 import { useT } from '../../i18n';
@@ -24,7 +27,8 @@ export default function ClientScopeCreatePage() {
 
   const [error, setError] = useState<string | null>(null);
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    success: ['client-scopes', 'create.success'],
     mutationFn: () =>
       createClientScope(name!, {
         name: formData.name,
@@ -35,13 +39,13 @@ export default function ClientScopeCreatePage() {
       queryClient.invalidateQueries({ queryKey: ['clientScopes', name] });
       navigate(`/console/realms/${name}/client-scopes`);
     },
-    onError: (err: Error) => {
-      setError(err.message || t('create.failed'));
-    },
   });
 
+  const feedback = useFormFeedback(mutation.error);
   const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >,
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({
@@ -67,9 +71,7 @@ export default function ClientScopeCreatePage() {
       <div className="mx-auto max-w-md w-full">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-fg">{t('create.title')}</h1>
-          <p className="mt-2 text-sm text-muted">
-            {t('create.subtitle')}
-          </p>
+          <p className="mt-2 text-sm text-muted">{t('create.subtitle')}</p>
         </div>
 
         {error && (
@@ -78,15 +80,19 @@ export default function ClientScopeCreatePage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form id={feedback.id} onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label htmlFor="name" className="block text-sm font-medium text-muted">
+            <label
+              htmlFor="name"
+              className="block text-sm font-medium text-muted"
+            >
               {t('create.name')} <span className="text-danger">*</span>
             </label>
             <input
               id="name"
               name="name"
               type="text"
+              {...feedback.field('name')}
               value={formData.name}
               onChange={handleInputChange}
               dir="ltr"
@@ -97,12 +103,16 @@ export default function ClientScopeCreatePage() {
           </div>
 
           <div>
-            <label htmlFor="description" className="block text-sm font-medium text-muted">
+            <label
+              htmlFor="description"
+              className="block text-sm font-medium text-muted"
+            >
               {t('create.description')}
             </label>
             <textarea
               id="description"
               name="description"
+              {...feedback.field('description')}
               value={formData.description}
               onChange={handleInputChange}
               placeholder={t('create.descriptionPlaceholder')}
@@ -112,20 +122,25 @@ export default function ClientScopeCreatePage() {
           </div>
 
           <div>
-            <label htmlFor="protocol" className="block text-sm font-medium text-muted">
+            <label
+              htmlFor="protocol"
+              className="block text-sm font-medium text-muted"
+            >
               {t('create.protocol')}
             </label>
             <select
               id="protocol"
               name="protocol"
+              {...feedback.field('protocol')}
               value={formData.protocol}
               onChange={handleInputChange}
               className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2 text-fg focus:border-accent focus:ring-accent sm:text-sm"
             >
-              <option value="openid-connect">OpenID Connect</option>
+              <option value="openid-connect">{t('create.oidc')}</option>
             </select>
           </div>
 
+          {feedback.message}
           <div className="flex gap-3 pt-4">
             <button
               type="button"
@@ -134,13 +149,9 @@ export default function ClientScopeCreatePage() {
             >
               {t('common:actions.cancel')}
             </button>
-            <button
-              type="submit"
-              disabled={mutation.isPending}
-              className="flex-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-            >
-              {mutation.isPending ? t('create.creating') : t('create.submit')}
-            </button>
+            <Button type="submit" loading={mutation.isPending}>
+              {t('create.submit')}
+            </Button>
           </div>
         </form>
       </div>

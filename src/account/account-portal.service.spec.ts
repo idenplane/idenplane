@@ -17,7 +17,7 @@ describe('AccountPortalService', () => {
     revokeAllUserSessions: jest.Mock;
     revokeUserClientSessions: jest.Mock;
   };
-  let consents: { revokeConsent: jest.Mock };
+  let consents: { revokeConsent: jest.Mock; withdrawCategory: jest.Mock };
   let events: { recordLoginEvent: jest.Mock };
   let emailService: { isConfigured: jest.Mock; sendEmail: jest.Mock };
   let themeEmail: {
@@ -57,6 +57,7 @@ describe('AccountPortalService', () => {
       loginSession: model('findMany', 'findFirst', 'deleteMany'),
       session: model('findMany', 'findFirst'),
       client: model('findMany'),
+      consentCategory: model('findMany'),
       userConsent: model('findMany', 'findFirst'),
       pendingAction: model('findFirst', 'findUnique', 'create', 'deleteMany'),
       user: model('findFirst', 'update'),
@@ -68,12 +69,16 @@ describe('AccountPortalService', () => {
     prisma.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
     prisma.pendingAction.create.mockResolvedValue({ id: 'action-1' });
     prisma.client.findMany.mockResolvedValue([]);
+    prisma.consentCategory.findMany.mockResolvedValue([]);
     sessions = {
       revokeSession: jest.fn().mockResolvedValue(undefined),
       revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
       revokeUserClientSessions: jest.fn().mockResolvedValue(1),
     };
-    consents = { revokeConsent: jest.fn().mockResolvedValue(undefined) };
+    consents = {
+      withdrawCategory: jest.fn(),
+      revokeConsent: jest.fn().mockResolvedValue(undefined),
+    };
     events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
     emailService = {
       isConfigured: jest.fn().mockResolvedValue(true),
@@ -380,6 +385,38 @@ describe('AccountPortalService', () => {
   // ─── Applications ─────────────────────────────────────────
 
   describe('applications', () => {
+    it('ends the client sessions after a successful category withdrawal only', async () => {
+      prisma.userConsent.findFirst.mockResolvedValue({
+        client: { clientId: 'billing', name: 'Billing' },
+      });
+      consents.withdrawCategory
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce('News');
+      const remove = () =>
+        service.revokeApplication(
+          realm,
+          'user-1',
+          'uuid-1',
+          context,
+          'category',
+        );
+      expect(await remove()).toBeNull();
+      expect(sessions.revokeUserClientSessions).not.toHaveBeenCalled();
+      expect(await remove()).toBe('Billing / News');
+      expect(consents.withdrawCategory).toHaveBeenCalledWith(
+        realm.id,
+        'user-1',
+        'uuid-1',
+        'category',
+        context,
+      );
+      expect(sessions.revokeUserClientSessions).toHaveBeenCalledWith(
+        realm,
+        'user-1',
+        'billing',
+      );
+      expect(consents.revokeConsent).not.toHaveBeenCalled();
+    });
     it("lists the user's consents in this realm", async () => {
       prisma.userConsent.findMany.mockResolvedValue([
         {
@@ -400,6 +437,7 @@ describe('AccountPortalService', () => {
           name: 'billing',
           description: 'Invoices',
           scopes: ['openid', 'email'],
+          categories: [],
           grantedAt: new Date('2026-11-30T12:00:00Z'),
         },
       ]);

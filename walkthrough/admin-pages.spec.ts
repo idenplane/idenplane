@@ -795,7 +795,10 @@ for (const owner of ['user', 'group'] as const) {
       expect(await reloadAssignments(page, api, reopen)).toContainEqual(expect.objectContaining({ id: role.id }));
       const removeRole = page.locator('span').filter({ hasText: /^report-reader$/ }).getByRole('button');
       await expect(removeRole).toBeVisible();
-      await consoleMutation(page, 'DELETE', api, () => removeRole.click());
+      if (owner === 'group') await removeRole.click();
+      await consoleMutation(page, 'DELETE', api, () => owner === 'group'
+        ? button(page.getByRole('alertdialog'), 'Remove').click()
+        : removeRole.click());
       expect(await reloadAssignments(page, api, reopen)).not.toContainEqual(expect.objectContaining({ id: role.id }));
       await expect(picker.locator('option[value="report-reader"]')).toHaveText('report-reader');
       await expect(removeRole).toHaveCount(0);
@@ -854,7 +857,8 @@ test('Group / Members', async ({ page, realm }) => {
   await reopen();
   const member = page.getByRole('link', { name: 'reader', exact: true });
   await expect(member).toHaveAttribute('href', realm.ui + '/users/' + user.id);
-  await consoleMutation(page, 'DELETE', membership, () => button(page, 'Remove').click());
+  await button(page, 'Remove').click();
+  await consoleMutation(page, 'DELETE', membership, () => button(page.getByRole('alertdialog'), 'Remove').click());
   expect(await reloadAssignments(page, realm.api + path + '/members', reopen)).toEqual([]);
   await expect(page.getByText('No members in this group.')).toBeVisible();
 });

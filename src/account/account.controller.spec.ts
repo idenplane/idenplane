@@ -212,11 +212,15 @@ describe('AccountController', () => {
       expect(mockRes.redirect).toHaveBeenCalledWith('/realms/test-realm/login');
     });
 
-    it('should render account page for authenticated user', async () => {
+    it('renders the account without loading or exposing custom attributes', async () => {
       mfaService.isTotpEnabled.mockResolvedValue(false);
 
       await controller.showAccount(realm, mockReqWithSession, mockRes as any);
 
+      expect(prisma.customAttribute.findMany).not.toHaveBeenCalled();
+      expect(themeRender.render.mock.calls[0][4]).not.toHaveProperty(
+        'profileAttributes',
+      );
       expect(themeRender.render).toHaveBeenCalledWith(
         mockRes,
         realm,
@@ -341,16 +345,22 @@ describe('AccountController', () => {
       expect(mockRes.redirect).toHaveBeenCalledWith('/realms/test-realm/login');
     });
 
-    it('should update user profile and redirect with success', async () => {
+    it('updates names and ignores forged custom attribute changes', async () => {
       prisma.user.update.mockResolvedValue({});
 
       await controller.updateProfile(
         realm,
-        { firstName: 'New', lastName: 'Name' },
+        {
+          firstName: 'New',
+          lastName: 'Name',
+          attr_team: 'Admin',
+          present_team: '1',
+        },
         mockReqWithSession,
         mockRes as any,
       );
 
+      expect(prisma.customAttribute.findMany).not.toHaveBeenCalled();
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
         data: { firstName: 'New', lastName: 'Name' },
@@ -2020,7 +2030,7 @@ describe('AccountController', () => {
     it('writes a profile change to LDAP first, and keeps it local only if LDAP took it', async () => {
       await controller.updateProfile(
         realm,
-        { firstName: 'Test', lastName: 'Smith' },
+        { firstName: 'Test', lastName: 'Smith', attr_role: 'admin' },
         mockReqWithSession,
         mockRes as any,
       );

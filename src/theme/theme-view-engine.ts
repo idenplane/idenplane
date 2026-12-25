@@ -1,6 +1,14 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
+import {
+  basename,
+  extname,
+  isAbsolute,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { themeHandlebars } from './theme-handlebars.js';
+import { templateReads } from './theme-lint.js';
 import type { RuntimeOptions } from 'handlebars';
 
 export interface ThemeLayout {
@@ -19,7 +27,7 @@ export function createThemeLayout(filename: string): ThemeLayout {
 
 export type ThemeViewEngine = (
   filename: string,
-  locals: Record<string, unknown>,
+  locals: object,
   callback: (error: Error | null, html?: string) => void,
 ) => void;
 
@@ -112,7 +120,15 @@ export function createThemeViewEngine(
       return cached.template;
     }
     const source = await readFile(realFile, 'utf8');
-    const template = themeHandlebars.compile(source, { noEscape: false });
+    const compiled = themeHandlebars.compile(source, { noEscape: false });
+    // The 1.6.1 consent template has dormant, pre-ticked checkboxes. Keep
+    // showing its plain scope list until it supports versioned choices.
+    const template: HandlebarsTemplateDelegate =
+      basename(realFile) === 'consent.hbs' &&
+      !templateReads(source, ['policySnapshot'])
+        ? (data, options) =>
+            compiled({ ...data, gdprCategories: undefined }, options)
+        : compiled;
     if (useCache) {
       cache.delete(realFile);
       cache.set(realFile, { signature, template });
@@ -121,10 +137,7 @@ export function createThemeViewEngine(
     return template;
   }
 
-  async function render(
-    filename: string,
-    locals: Record<string, unknown>,
-  ): Promise<string> {
+  async function render(filename: string, locals: object): Promise<string> {
     const layout = Object.getOwnPropertyDescriptor(locals, 'layout')
       ?.value as unknown;
     if (

@@ -47,6 +47,8 @@ const flushPromises = () => new Promise((r) => setImmediate(r));
 
 describe('RegistrationService', () => {
   let service: RegistrationService;
+  let hideAttribute: jest.Mock;
+  let createDefinitions: jest.Mock;
   let prisma: MockPrismaService & {
     registrationField: Record<string, jest.Mock>;
   };
@@ -82,7 +84,14 @@ describe('RegistrationService', () => {
         delete: jest.fn(),
       },
     });
-    prisma.userAttribute.createMany = jest.fn();
+    prisma.registrationField.findMany.mockResolvedValue([]);
+    prisma.customAttribute.findMany.mockResolvedValue([]);
+    hideAttribute = jest.fn();
+    createDefinitions = jest.fn();
+    Object.assign(prisma.customAttribute, {
+      updateMany: hideAttribute,
+      createMany: createDefinitions,
+    });
     prisma.$transaction.mockImplementation(async (write) => write(prisma));
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.user.findMany.mockResolvedValue([]);
@@ -424,7 +433,13 @@ describe('RegistrationService', () => {
 
     it('stores only custom attributes that exist in the realm', async () => {
       prisma.customAttribute.findMany.mockResolvedValue([
-        { id: 'attr-dept', name: 'department' },
+        {
+          id: 'attr-dept',
+          realmId: 'realm-1',
+          name: 'department',
+          showOnRegistration: true,
+          type: 'text',
+        },
       ]);
 
       await service.register(
@@ -434,16 +449,167 @@ describe('RegistrationService', () => {
         } as Partial<RegisterDto>),
       );
 
-      expect(prisma.customAttribute.findMany).toHaveBeenCalledWith({
-        where: {
-          realmId: 'realm-1',
-          name: { in: ['department', 'unknownField'] },
+      expect(
+        prisma.user.create.mock.calls[0][0].data.attributes.create,
+      ).toEqual([
+        {
+          attribute: {
+            connect: {
+              id: 'attr-dept',
+              realmId: 'realm-1',
+              showOnRegistration: true,
+            },
+          },
+          value: 'R&D',
         },
-        select: { id: true, name: true },
+      ]);
+    });
+
+    it('enforces public definitions before any directory or account write and persists validated defaults atomically', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([
+        {
+          name: 'size',
+          realmId: 'realm-1',
+          displayName: 'Size',
+          type: 'select',
+          enabled: true,
+          required: true,
+          defaultValue: 'M',
+          options: ['S', 'M'],
+          validationPattern: '^[SM]$',
+        },
+        { name: 'blocked', type: 'text', enabled: false },
+        { name: 'staff', type: 'text', enabled: true },
+        {
+          name: 'verification',
+          type: 'password',
+          enabled: true,
+          defaultValue: 'never-show',
+        },
+      ]);
+      prisma.customAttribute.findMany.mockResolvedValue([
+        { name: 'blocked', showOnRegistration: true },
+        { name: 'staff', showOnRegistration: false },
+        {
+          id: '1',
+          name: 'colors',
+          type: 'multi-select',
+          options: ['red', 'blue'],
+          required: true,
+          showOnRegistration: true,
+        },
+      ]);
+      await expect(
+        service.register(makeRealm(), makeDto()),
+      ).rejects.toMatchObject({
+        response: { message: ["attributes.colors: 'colors' is required."] },
       });
-      expect(prisma.userAttribute.createMany).toHaveBeenCalledWith({
-        data: [{ userId: 'user-1', attributeId: 'attr-dept', value: 'R&D' }],
+      await expect(
+        service.register(
+          makeRealm(),
+          makeDto({ attributes: { colors: 'blue', size: 'L' } }),
+        ),
+      ).rejects.toMatchObject({
+        response: { message: ["attributes.size: Invalid value for 'Size'"] },
       });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      await service.register(
+        makeRealm(),
+        makeDto({
+          attributes: {
+            colors: 'blue,red',
+            blocked: 'value',
+            staff: 'true',
+            verification: 'discard',
+          },
+        }),
+      );
+      expect(
+        prisma.user.create.mock.calls[0][0].data.attributes.create,
+      ).toEqual([
+        {
+          value: 'M',
+          attribute: {
+            connect: expect.objectContaining({
+              realmId_name: { realmId: 'realm-1', name: 'size' },
+              showOnRegistration: true,
+            }),
+          },
+        },
+        {
+          value: 'blue,red',
+          attribute: {
+            connect: expect.objectContaining({
+              id: '1',
+              showOnRegistration: true,
+            }),
+          },
+        },
+      ]);
+    });
+
+    it('registers without persisting an invalid legacy default when the API omits the field', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([
+        {
+          id: 'age',
+          realmId: 'realm-1',
+          name: 'age',
+          displayName: 'Age',
+          type: 'number',
+          enabled: true,
+          required: false,
+          defaultValue: 'abc',
+        },
+      ]);
+      await service.register(makeRealm(), makeDto());
+      expect(
+        prisma.user.create.mock.calls[0][0].data.attributes,
+      ).toBeUndefined();
+      expect(createDefinitions).not.toHaveBeenCalled();
+    });
+
+    it('connects to a public backing definition created by another first sign-up', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([
+        {
+          realmId: 'realm-1',
+          name: 'department',
+          displayName: 'Department',
+          type: 'text',
+          enabled: true,
+        },
+      ]);
+      createDefinitions.mockResolvedValue({ count: 0 });
+      await service.register(
+        makeRealm(),
+        makeDto({ attributes: { department: 'Sales' } }),
+      );
+      expect(createDefinitions).toHaveBeenCalledWith({
+        skipDuplicates: true,
+        data: [
+          {
+            realmId: 'realm-1',
+            name: 'department',
+            displayName: 'Department',
+            showOnRegistration: true,
+            showOnProfile: false,
+          },
+        ],
+      });
+      expect(
+        prisma.user.create.mock.calls[0][0].data.attributes.create,
+      ).toEqual([
+        {
+          value: 'Sales',
+          attribute: {
+            connect: {
+              realmId_name: { realmId: 'realm-1', name: 'department' },
+              showOnRegistration: true,
+              type: 'text',
+              mapToOidcClaim: null,
+            },
+          },
+        },
+      ]);
     });
 
     it('writes no attribute rows when none of the attributes are known', async () => {
@@ -452,15 +618,63 @@ describe('RegistrationService', () => {
         makeRealm(),
         makeDto({ attributes: { bogus: 'x' } } as Partial<RegisterDto>),
       );
-      expect(prisma.userAttribute.createMany).not.toHaveBeenCalled();
+      expect(createDefinitions).not.toHaveBeenCalled();
+      expect(
+        prisma.user.create.mock.calls[0][0].data.attributes,
+      ).toBeUndefined();
     });
 
-    it('skips the attribute lookup for an empty attributes object', async () => {
-      await service.register(
-        makeRealm(),
-        makeDto({ attributes: {} } as Partial<RegisterDto>),
-      );
-      expect(prisma.customAttribute.findMany).not.toHaveBeenCalled();
+    it('names every missing public field and custom attribute in the validation response', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([
+        {
+          name: 'dept',
+          displayName: 'Department',
+          type: 'text',
+          enabled: true,
+          required: true,
+          sortOrder: 1,
+        },
+        {
+          name: 'ok',
+          displayName: 'Agreement',
+          type: 'checkbox',
+          enabled: true,
+          required: true,
+          sortOrder: 2,
+        },
+      ]);
+      prisma.customAttribute.findMany.mockResolvedValue([
+        {
+          name: 'team',
+          displayName: ' ',
+          showOnRegistration: true,
+          required: true,
+          sortOrder: 3,
+        },
+        { name: 'private', showOnRegistration: false, required: true },
+      ]);
+      const submissions: RegisterDto['attributes'][] = [
+        undefined,
+        {},
+        { dept: '  ' },
+      ];
+      for (const attributes of submissions) {
+        await expect(
+          service.register(makeRealm(), makeDto({ attributes })),
+        ).rejects.toMatchObject({
+          response: {
+            statusCode: 400,
+            error: 'Bad Request',
+            message: [
+              "attributes.dept: 'Department' is required.",
+              "attributes.ok: 'Agreement' is required.",
+              "attributes.team: 'team' is required.",
+            ],
+          },
+        });
+      }
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(createDefinitions).not.toHaveBeenCalled();
     });
 
     it('records password history when the realm keeps history', async () => {
@@ -908,7 +1122,14 @@ describe('RegistrationService', () => {
     });
 
     it('creates the entry first, with the password kept only in LDAP', async () => {
-      prisma.customAttribute.findMany.mockResolvedValue([]);
+      prisma.customAttribute.findMany.mockResolvedValue([
+        {
+          id: 'dept',
+          name: 'department',
+          type: 'text',
+          showOnRegistration: true,
+        },
+      ]);
       await service.register(
         makeRealm({ passwordHistoryCount: 5 }),
         makeDto({ attributes: { department: 'R&D' } } as Partial<RegisterDto>),
@@ -939,7 +1160,7 @@ describe('RegistrationService', () => {
     it('creates no user when the directory has the name (409)', async () => {
       ldapWrite.createEntry.mockRejectedValue(
         new LdapOperationError(
-          'add',
+          'write',
           'entry already exists (LDAP result 68)',
           68,
         ),
@@ -968,7 +1189,7 @@ describe('RegistrationService', () => {
       };
       prisma.user.findFirst.mockResolvedValue(pending);
       ldapWrite.deleteEntry.mockRejectedValueOnce(
-        new LdapOperationError('delete', 'busy (LDAP result 51)', 51),
+        new LdapOperationError('write', 'busy (LDAP result 51)', 51),
       );
       await expect(
         service.rejectRegistration(makeRealm(), 'user-1', {}),
@@ -986,6 +1207,87 @@ describe('RegistrationService', () => {
   // ─── Registration fields ──────────────────────────────────────────────
 
   describe('registration fields', () => {
+    it('allows disabling or deleting an invalid legacy field but rejects creating, editing or re-enabling it', async () => {
+      const field = {
+        name: 'dept',
+        displayName: 'Department',
+        type: 'select',
+        options: [],
+        validationPattern: '[',
+        placeholder: null,
+        enabled: true,
+      };
+      prisma.registrationField.findFirst.mockResolvedValue(field);
+      for (const patch of [
+        { enabled: false },
+        {
+          displayName: 'Department',
+          type: 'select',
+          options: [],
+          validationPattern: '[',
+          placeholder: '',
+          enabled: false,
+        },
+      ])
+        await service.updateRegistrationField(makeRealm(), 'f1', patch);
+      expect(prisma.registrationField.update).toHaveBeenCalledTimes(2);
+      await expect(
+        service.createRegistrationField(makeRealm(), {
+          name: 'dept',
+          displayName: 'Department',
+          type: 'select',
+          options: [],
+        }),
+      ).rejects.toThrow('options');
+      await expect(
+        service.updateRegistrationField(makeRealm(), 'f1', {
+          enabled: false,
+          validationPattern: '(a+)+',
+        }),
+      ).rejects.toThrow('regular expression');
+      prisma.registrationField.findFirst.mockResolvedValue({
+        ...field,
+        enabled: false,
+      });
+      await expect(
+        service.updateRegistrationField(makeRealm(), 'f1', {
+          enabled: true,
+          validationPattern: undefined,
+        }),
+      ).rejects.toThrow('regular expression');
+      await expect(
+        service.updateRegistrationField(makeRealm(), 'f1', {
+          enabled: true,
+          validationPattern: '',
+        }),
+      ).rejects.toThrow('options');
+      expect(prisma.registrationField.update).toHaveBeenCalledTimes(2);
+      await service.deleteRegistrationField(makeRealm(), 'f1');
+      expect(prisma.registrationField.delete).toHaveBeenCalledWith({
+        where: { id: 'f1' },
+      });
+    });
+    it('refuses unsafe patterns and invalid defaults on create and update', async () => {
+      const field = { name: 'dept', displayName: 'Department' };
+      await expect(
+        service.createRegistrationField(makeRealm(), {
+          ...field,
+          validationPattern: '(a+)+$',
+        }),
+      ).rejects.toThrow('regular expression');
+      prisma.registrationField.findFirst.mockResolvedValue({
+        ...field,
+        type: 'select',
+        options: ['R&D'],
+      });
+      await expect(
+        service.updateRegistrationField(makeRealm(), 'field', {
+          defaultValue: 'Other',
+        }),
+      ).rejects.toThrow('Department');
+      expect(prisma.registrationField.update).not.toHaveBeenCalled();
+    });
+
     it('creates a field with defaults applied', async () => {
       prisma.registrationField.create.mockResolvedValue({ id: 'f1' });
       await expect(
@@ -1053,7 +1355,7 @@ describe('RegistrationService', () => {
       prisma.registrationField.findMany.mockResolvedValue([]);
       await service.getEnabledRegistrationFields(makeRealm());
       expect(prisma.registrationField.findMany).toHaveBeenCalledWith({
-        where: { realmId: 'realm-1', enabled: true },
+        where: { realmId: 'realm-1' },
         orderBy: { sortOrder: 'asc' },
       });
     });
@@ -1097,8 +1399,15 @@ describe('RegistrationService', () => {
     });
 
     it('deletes a field of this realm', async () => {
-      prisma.registrationField.findFirst.mockResolvedValue({ id: 'f1' });
+      prisma.registrationField.findFirst.mockResolvedValue({
+        id: 'f1',
+        name: 'team',
+      });
       await service.deleteRegistrationField(makeRealm(), 'f1');
+      expect(hideAttribute).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', name: 'team', showOnRegistration: true },
+        data: { showOnRegistration: false },
+      });
       expect(prisma.registrationField.delete).toHaveBeenCalledWith({
         where: { id: 'f1' },
       });

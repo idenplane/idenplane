@@ -31,5 +31,12 @@
   "form.required": "Required",
   "form.showOnRegistration": "Show on Registration",
   "form.showOnProfile": "Show on Profile",
-  "form.saveFailed": "Failed to save attribute."
+  "form.saveFailed": "Failed to save attribute.",
+  "form.created": "Custom attribute created.",
+  "form.updated": "Custom attribute updated.",
+  "delete.success": "Custom attribute deleted.",
+  "form.claim": "OIDC claim name",
+  "form.claimHint": "Mapped values are shared even outside the requested scopes. Leave blank to remove the mapping.",
+  "form.sortOrder": "Sort order",
+  "form.nameHint": "Attribute names cannot change after creation."
 }

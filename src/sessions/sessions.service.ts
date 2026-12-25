@@ -3,7 +3,10 @@ import type { Prisma, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { revokeAdminTokensOfUser } from '../admin-auth/admin-token-revocation.js';
 import { notIdleWhere } from './session-lifetime.js';
-import { ENDED_SESSION_COLUMNS } from './delete-sessions.js';
+import {
+  ENDED_SESSION_COLUMNS,
+  endUserClientSessions,
+} from './delete-sessions.js';
 import {
   BackchannelLogoutService,
   type EndedSession,
@@ -312,24 +315,10 @@ export class SessionsService {
     userId: string,
     clientId: string,
   ): Promise<number> {
-    const ofUser = { userId, user: { realmId: realm.id } };
-    const sessions = await this.prisma.session.findMany({
-      where: { ...ofUser, clientId },
-      select: { id: true },
-    });
-    const ids = sessions.map((s) => s.id);
-    // Its clients, read while its refresh tokens still name them.
-    const ended = await this.backchannelLogout.endedSessions(ids);
-    await this.prisma.$transaction([
-      this.prisma.refreshToken.updateMany({
-        where: { clientId, session: ofUser },
-        data: { revoked: true, rotatedAt: null },
-      }),
-      this.prisma.session.deleteMany({
-        where: { ...ofUser, id: { in: ids } },
-      }),
-    ]);
+    const ended = await this.prisma.$transaction((db) =>
+      endUserClientSessions(db, realm.id, userId, clientId),
+    );
     this.backchannelLogout.notifySessionsEnded(realm, ended);
-    return ids.length;
+    return ended.length;
   }
 }

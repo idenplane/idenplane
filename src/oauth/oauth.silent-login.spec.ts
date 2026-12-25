@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { OAuthController } from './oauth.controller.js';
+import { ConsentService } from '../consent/consent.service.js';
+import { createMockPrismaService } from '../prisma/prisma.mock.js';
 import {
   ACR_PASSWORD,
   ACR_MFA,
@@ -21,7 +23,11 @@ describe('OIDC silent authorization decisions', () => {
     authorizeWithUser: jest.Mock;
   };
   let login: { sessionForAuthorization: jest.Mock };
-  let consent: { hasConsent: jest.Mock; storeConsentRequest: jest.Mock };
+  let consent: {
+    authorizationDeclines: jest.Mock;
+    consentedScopes: jest.Mock;
+    storeConsentRequest: jest.Mock;
+  };
   let stepUp: {
     getLoginSessionAcr: jest.Mock;
     getRiskRequiredAcr: jest.Mock;
@@ -84,7 +90,8 @@ describe('OIDC silent authorization decisions', () => {
       }),
     };
     consent = {
-      hasConsent: jest.fn().mockResolvedValue(true),
+      authorizationDeclines: jest.fn(),
+      consentedScopes: jest.fn().mockResolvedValue(['openid', 'profile']),
       storeConsentRequest: jest.fn().mockResolvedValue('consent-1'),
     };
     stepUp = {
@@ -159,18 +166,276 @@ describe('OIDC silent authorization decisions', () => {
   );
   it('returns consent_required without creating an interactive consent request', async () => {
     client.requireConsent = true;
-    consent.hasConsent.mockResolvedValue(false);
+    consent.consentedScopes.mockResolvedValue(null);
     await authorize();
     expectSilentError('consent_required');
   });
+  it.each([true, false])(
+    'honors a remembered decline with prompt=none and requireConsent=%s',
+    async (required) => {
+      client.requireConsent = required;
+      consent.authorizationDeclines.mockResolvedValue({
+        excluded: new Set(['profile', 'email']),
+        required: new Set(['openid']),
+      });
+      oauth.checkTargets.mockResolvedValue({
+        resources: [],
+        scope: 'openid profile email',
+      });
+      consent.consentedScopes.mockResolvedValue(['openid']);
+      await authorize();
+      expect(redirect().searchParams.get('code')).toBe('test-code');
+      expect(consent.storeConsentRequest).not.toHaveBeenCalled();
+      expect(oauth.authorizeWithUser).toHaveBeenCalledWith(
+        realm,
+        user,
+        query,
+        expect.objectContaining({ approvedScopes: ['openid'] }),
+      );
+    },
+  );
+  it.each(['unrelated', 'matching', 'required', 'inactive', 'none'] as const)(
+    'accepts new permissions without mandatory consent unless a required scope is blocked (%s)',
+    async (kind) => {
+      const db = createMockPrismaService();
+      const service = new ConsentService(db as never, {} as never, {} as never);
+      consent.authorizationDeclines.mockImplementation(
+        service.authorizationDeclines.bind(service),
+      );
+      const refused = kind === 'unrelated' ? 'reports' : 'profile';
+      if (kind !== 'none') {
+        db.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'updated',
+            metadata: {
+              declinedCategories: { cat: { scopes: [refused], version: '1' } },
+            },
+          },
+        ]);
+      }
+      db.consentCategory.findMany.mockResolvedValue(
+        kind === 'inactive'
+          ? []
+          : [
+              {
+                id: 'cat',
+                key: 'cat',
+                scopes: [refused],
+                configurableByUser: true,
+              },
+              ...(kind === 'required'
+                ? [{ id: 'locked', key: 'profile', scopes: [], required: true }]
+                : []),
+            ],
+      );
+      query.scope = 'openid profile email';
+      await authorize();
+      expect(db.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+      expect(db.userConsentHistory.findMany).toHaveBeenCalledWith({
+        where: { userId: user.id, clientId: client.id },
+        select: { action: true, metadata: true },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+      });
+      expect(db.consentCategory.findMany).toHaveBeenCalledTimes(
+        kind === 'none' ? 0 : 1,
+      );
+      expect(db.userConsent.findUnique).not.toHaveBeenCalled();
+      expect(consent.consentedScopes).not.toHaveBeenCalled();
+      if (kind === 'required') return expectSilentError('consent_required');
+      expect(redirect().searchParams.get('code')).toBe('test-code');
+      const context = oauth.authorizeWithUser.mock.calls[0][3];
+      if (kind === 'inactive' || kind === 'none')
+        expect(context.approvedScopes).toBeUndefined();
+      else
+        expect(context.approvedScopes).toEqual(
+          kind === 'matching'
+            ? ['openid', 'email']
+            : ['openid', 'profile', 'email'],
+        );
+    },
+  );
+
+  it.each([false, true])(
+    'allows a later default on a snapshot grant with prompt=none (category=%s)',
+    async (categorized) => {
+      client.requireConsent = true;
+      const db = createMockPrismaService();
+      const service = new ConsentService(db as never, {} as never, {} as never);
+      consent.consentedScopes.mockImplementation(
+        service.consentedScopes.bind(service),
+      );
+      db.userConsent.findUnique.mockResolvedValue({
+        scopes: ['openid', 'profile'],
+        updatedAt: new Date('2025-05-15'),
+      });
+      db.userConsentHistory.findMany.mockResolvedValue([
+        {
+          action: 'granted',
+          metadata: {
+            policyVersions: { profile: null },
+            declinedCategories: {},
+          },
+        },
+      ]);
+      db.consentCategory.findMany.mockResolvedValue([
+        {
+          id: 'profile',
+          key: 'profile',
+          scopes: [],
+          configurableByUser: true,
+          policies: [],
+        },
+        ...(categorized
+          ? [
+              {
+                id: 'new',
+                key: 'new-default',
+                scopes: [],
+                configurableByUser: true,
+                policies: [],
+              },
+            ]
+          : []),
+      ]);
+      oauth.checkTargets.mockResolvedValue({
+        resources: [],
+        scope: 'openid profile new-default',
+      });
+      await authorize();
+      expect(redirect().searchParams.get('code')).toBe('test-code');
+      expect(oauth.authorizeWithUser.mock.calls[0][3].approvedScopes).toEqual([
+        'openid',
+        'profile',
+        'new-default',
+      ]);
+      expect(db.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+      expect(consent.authorizationDeclines).not.toHaveBeenCalled();
+      res.redirect.mockClear();
+      oauth.authorizeWithUser.mockClear();
+      query.scope += ' new-default';
+      await authorize();
+      expectSilentError('consent_required');
+    },
+  );
+
+  it('completes prompt=none after withdrawing one category from a 1.6.1 grant', async () => {
+    client.requireConsent = true;
+    query.scope = 'openid profile email';
+    const db = createMockPrismaService();
+    db.$transaction.mockImplementation(async (run) => run(db));
+    const legacy = {
+      id: 'legacy',
+      scopes: query.scope.split(' '),
+      updatedAt: new Date('2025-03-01'),
+    };
+    Object.assign(db.userConsent, {
+      findFirst: jest.fn().mockResolvedValue(legacy),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    });
+    db.consentCategory.findMany.mockResolvedValue(
+      ['profile', 'email'].map((key) => ({
+        id: key,
+        key,
+        displayName: key,
+        configurableByUser: true,
+        showInAccountPortal: true,
+        scopes: [],
+        policies: [],
+      })),
+    );
+    const service = new ConsentService(db as never, {} as never, {} as never);
+    await service.withdrawCategory(realm.id, user.id, client.id, 'profile', {});
+    const latest = db.userConsentHistory.create.mock.calls[0][0].data;
+    db.userConsentHistory.findMany.mockResolvedValue([latest]);
+    db.userConsent.findUnique.mockResolvedValue({
+      ...legacy,
+      scopes: latest.scopes,
+    });
+    consent.consentedScopes.mockImplementation(
+      service.consentedScopes.bind(service),
+    );
+    await authorize();
+    expect(redirect().searchParams.get('code')).toBe('test-code');
+    expect(oauth.authorizeWithUser).toHaveBeenCalledWith(
+      realm,
+      user,
+      query,
+      expect.objectContaining({ approvedScopes: ['openid', 'email'] }),
+    );
+    expect(consent.storeConsentRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['invalid_target', true],
+    ['access_denied', true],
+    ['invalid_target', false],
+    ['access_denied', false],
+  ] as const)(
+    'revisits consent before a saved refusal causes %s (silent=%s)',
+    async (error, silent) => {
+      if (!silent) delete query.prompt;
+      if (error === 'invalid_target') query.resource = 'https://api.example';
+      consent.authorizationDeclines.mockResolvedValue({
+        excluded: new Set(['profile']),
+        required: new Set(['openid']),
+      });
+      oauth.checkTargets
+        .mockResolvedValueOnce({ scope: query.scope, resources: [] })
+        .mockResolvedValueOnce({ error });
+      await authorize();
+      expect(oauth.checkTargets).toHaveBeenLastCalledWith(
+        realm,
+        client,
+        query,
+        ['openid'],
+      );
+      if (silent) expectSilentError('consent_required');
+      else {
+        expect(redirect().pathname).toBe('/realms/test/consent');
+        expect(consent.storeConsentRequest).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scopes: ['openid', 'profile'],
+            oauthParams: query,
+          }),
+        );
+        expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'denies a fully declined request without an empty code (silent=%s)',
+    async (silent) => {
+      if (!silent) delete query.prompt;
+      query.scope = 'profile';
+      client.requireConsent = true;
+      consent.consentedScopes.mockResolvedValue([]);
+      await authorize();
+      expectSilentError('access_denied');
+    },
+  );
+
+  it('allows an explicitly empty scope list when consent removed nothing', async () => {
+    client.requireConsent = true;
+    query.scope = '';
+    consent.consentedScopes.mockResolvedValue([]);
+    await authorize();
+    expect(redirect().searchParams.get('code')).toBe('test-code');
+    expect(consent.storeConsentRequest).not.toHaveBeenCalled();
+  });
+
   it('uses existing consent for the requested scopes', async () => {
     client.requireConsent = true;
     await authorize();
     expect(redirect().searchParams.get('code')).toBe('test-code');
-    expect(consent.hasConsent).toHaveBeenCalledWith(user.id, client.id, [
-      'openid',
-      'profile',
-    ]);
+    expect(consent.consentedScopes).toHaveBeenCalledWith(
+      user.id,
+      client.id,
+      ['openid', 'profile'],
+      realm.id,
+      ['openid', 'profile'],
+    );
   });
   it.each(['requested', 'client', 'risk', 'policy'])(
     'returns interaction_required for stronger %s assurance',

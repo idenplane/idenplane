@@ -20,13 +20,18 @@ import {
   authorizationResponse,
   sendAuthorizationResponse,
 } from './authorization-response.js';
-import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
+import {
+  AuthorizationRequestError,
+  OAuthService,
+  type SatisfiedAuthContext,
+} from './oauth.service.js';
 import { RequestObjectService } from './request-object.service.js';
 import { LoginFlowService } from '../login/login-flow.service.js';
 import { MfaService } from '../mfa/mfa.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import { LoginService } from '../login/login.service.js';
 import { I18nService } from '../theme/i18n.service.js';
+import { checkRememberedConsent } from '../consent/consent-preferences.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import {
@@ -622,7 +627,7 @@ export class OAuthController {
         // MFA-or-stronger session implies the second factor was performed.
         // When the session is still at the level it was established with, the
         // methods recorded at sign-in are exact; otherwise derive them.
-        const ssoAuthContext = {
+        const ssoAuthContext: SatisfiedAuthContext = {
           authTime: loginSession.createdAt,
           acr: sessionAcr,
           amr:
@@ -631,17 +636,31 @@ export class OAuthController {
               : amrForSessionAcr(sessionAcr),
         };
 
-        // Check if client requires consent
-        if (connector || client.requireConsent || prompts.includes('consent')) {
-          const scopes = (query['scope'] ?? 'openid')
-            .split(' ')
-            .filter(Boolean);
-          const hasConsent =
-            !connector &&
-            !prompts.includes('consent') &&
-            (await this.consentService.hasConsent(user.id, client.id, scopes));
+        const forceConsent = connector || prompts.includes('consent');
+        const managed = client.requireConsent || forceConsent;
+        const declines = managed
+          ? undefined
+          : await this.consentService.authorizationDeclines(
+              realm.id,
+              user.id,
+              client.id,
+            );
+        if (managed || declines) {
+          const { effective, approved } = await checkRememberedConsent(
+            this.consentService,
+            this.oauthService,
+            {
+              realm,
+              client,
+              userId: user.id,
+              params: query,
+              resolved: targets.scope,
+              force: forceConsent,
+              declines,
+            },
+          );
 
-          if (!hasConsent) {
+          if (!approved) {
             if (silent) {
               return this.redirectWithError(
                 res,
@@ -659,7 +678,7 @@ export class OAuthController {
                 mcpRedirectHost: new URL(query['redirect_uri']).host,
               }),
               realmName: realm.name,
-              scopes,
+              scopes: effective,
               oauthParams: query,
               satisfiedAcr: ssoAuthContext.acr,
               amr: ssoAuthContext.amr,
@@ -670,6 +689,15 @@ export class OAuthController {
               `/realms/${realm.name}/consent?req=${reqId}`,
             );
           }
+          if (effective.length && !approved.length)
+            return this.redirectWithError(
+              res,
+              realm,
+              query,
+              'access_denied',
+              'User denied the consent request',
+            );
+          ssoAuthContext.approvedScopes = approved;
         }
 
         // SSO: user already logged in and consent is granted, issue code

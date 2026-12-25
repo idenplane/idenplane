@@ -23,7 +23,11 @@ const NO_HTML = /^[^<>]*$/;
 const NO_HTML_MSG = 'must not contain HTML tags or angle brackets';
 
 export class CreateCustomAttributeDto {
-  @ApiProperty({ example: 'phone_number' })
+  @ApiProperty({
+    example: 'phone_number',
+    description:
+      'Immutable attribute name. On update only the existing name is accepted.',
+  })
   @IsString()
   @MinLength(1)
   @Matches(/^[a-z][a-z0-9_]*$/, {
@@ -59,7 +63,8 @@ export class CreateCustomAttributeDto {
   showOnProfile?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Options for select/multi-select types',
+    description:
+      'Select and multi-select attributes need at least one option on creation or when changing type or options. Other edits can retain an empty legacy list.',
     example: ['Option A', 'Option B'],
     type: [String],
   })

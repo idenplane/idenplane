@@ -50,6 +50,19 @@ describe('GroupsService', () => {
   // ─── create ─────────────────────────────────────────────
 
   describe('create', () => {
+    it('keeps legacy path input from overriding the hierarchy', async () => {
+      prisma.group.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(mockGroup);
+      await service.create(mockRealm, { name: 'developers', path: '/fake' });
+      await service.update(mockRealm, mockGroup.id, { path: '/other' });
+      expect(prisma.group.create.mock.calls[0][0].data).not.toHaveProperty(
+        'path',
+      );
+      expect(prisma.group.update.mock.calls[0][0].data).not.toHaveProperty(
+        'path',
+      );
+    });
     it('persists an explicit MFA requirement and allows turning it off', async () => {
       prisma.group.findFirst
         .mockResolvedValueOnce(null)

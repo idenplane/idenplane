@@ -1,12 +1,10 @@
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import {
-  IsIn,
-  IsNotEmpty,
-  IsObject,
-  IsString,
-  Matches,
-  ValidateIf,
-} from 'class-validator';
+  ApiProperty,
+  ApiPropertyOptional,
+  PartialType,
+  OmitType,
+} from '@nestjs/swagger';
+import { IsIn, IsObject, IsString, Matches, ValidateIf } from 'class-validator';
 import { PROTOCOL_MAPPER_TYPES } from '../../scopes/protocol-mapper.executor.js';
 
 export class CreateProtocolMapperDto {
@@ -38,11 +36,11 @@ export class CreateProtocolMapperDto {
 
   @ApiPropertyOptional({
     default: 'openid-connect',
+    enum: ['openid-connect'],
     description: 'The protocol cannot change on update.',
   })
   @ValidateIf((_, value) => value !== undefined)
-  @IsString()
-  @IsNotEmpty()
+  @IsIn(['openid-connect'])
   protocol?: string;
 
   @ApiPropertyOptional({
@@ -67,6 +65,15 @@ export class CreateProtocolMapperDto {
 }
 
 export class UpdateProtocolMapperDto extends PartialType(
-  CreateProtocolMapperDto,
+  OmitType(CreateProtocolMapperDto, ['protocol'] as const),
   { skipNullProperties: false },
-) {}
+) {
+  @ApiPropertyOptional({
+    description:
+      'The protocol cannot change on update. An unchanged legacy value is accepted.',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/\S/)
+  protocol?: string;
+}

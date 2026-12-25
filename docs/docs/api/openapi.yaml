@@ -5561,7 +5561,7 @@ paths:
         '201':
           description: User registered successfully
         '400':
-          description: Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification
+          description: Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification. For registration field errors, `message` is an array with one entry per missing or invalid `attributes.<name>`.
         '403':
           description: Registration is disabled
         '409':
@@ -19037,6 +19037,7 @@ components:
         name:
           type: string
           example: phone_number
+          description: Immutable attribute name. On update only the existing name is accepted.
         displayName:
           type: string
           example: Phone Number
@@ -19059,7 +19060,7 @@ components:
           type: boolean
           default: true
         options:
-          description: Options for select/multi-select types
+          description: Select and multi-select attributes need at least one option on creation or when changing type or options. Other edits can retain an empty legacy list.
           example:
             - Option A
             - Option B
@@ -19082,6 +19083,7 @@ components:
         name:
           type: string
           example: phone_number
+          description: Immutable attribute name. On update only the existing name is accepted.
         displayName:
           type: string
           example: Phone Number
@@ -19104,7 +19106,7 @@ components:
           type: boolean
           default: true
         options:
-          description: Options for select/multi-select types
+          description: Select and multi-select attributes need at least one option on creation or when changing type or options. Other edits can retain an empty legacy list.
           example:
             - Option A
             - Option B
@@ -21068,6 +21070,9 @@ components:
           description: Require MFA for members of this group and its subgroups.
         path:
           type: string
+          deprecated: true
+          readOnly: true
+          description: Derived from parentId and name. Legacy path input is ignored.
       required:
         - name
     UpdateGroupDto:
@@ -21087,6 +21092,9 @@ components:
           description: Require MFA for members of this group and its subgroups.
         path:
           type: string
+          deprecated: true
+          readOnly: true
+          description: Derived from parentId and name. Legacy path input is ignored.
     RegisterDto:
       type: object
       properties:
@@ -21113,11 +21121,11 @@ components:
           description: CAPTCHA response token from the realm's provider. Required when the realm has CAPTCHA enabled (reCAPTCHA v3 tokens must be generated with action `register`).
         acceptTerms:
           type: boolean
-          description: Consent to terms of service
+          description: Required when the realm has a usable terms of service link.
           default: false
         attributes:
           type: object
-          description: Custom registration field values as key-value pairs
+          description: Values by name from GET /realms/{realmName}/registration/fields. Supply required fields unless a valid default applies. Invalid stored defaults and attributes outside the registration fields are ignored.
       required:
         - username
         - email
@@ -21269,6 +21277,9 @@ components:
           type: boolean
           default: true
           description: Enable this category
+        policyVersion:
+          type: string
+          description: Publish a new policy version. Changing it requires fresh consent for matching scopes.
         scopes:
           example:
             - profile
@@ -21314,6 +21325,9 @@ components:
           type: boolean
           default: true
           description: Enable this category
+        policyVersion:
+          type: string
+          description: Publish a new policy version. Changing it requires fresh consent for matching scopes.
         scopes:
           example:
             - profile
@@ -23276,6 +23290,8 @@ components:
         protocol:
           type: string
           default: openid-connect
+          enum:
+            - openid-connect
       required:
         - name
     UpdateClientScopeDto:
@@ -23285,6 +23301,7 @@ components:
           type: string
         protocol:
           type: string
+          description: Only openid-connect or the unchanged legacy value is accepted.
     CreateProtocolMapperDto:
       type: object
       properties:
@@ -23321,6 +23338,8 @@ components:
         protocol:
           type: string
           default: openid-connect
+          enum:
+            - openid-connect
           description: The protocol cannot change on update.
         config:
           type: object
@@ -23366,10 +23385,6 @@ components:
             - oidc-group-membership-mapper
             - oidc-acr-amr-mapper
           description: Keycloak alias for mapperType.
-        protocol:
-          type: string
-          default: openid-connect
-          description: The protocol cannot change on update.
         config:
           type: object
           additionalProperties: true
@@ -23379,6 +23394,9 @@ components:
             access.token.claim: 'true'
             id.token.claim: 'false'
             userinfo.token.claim: 'true'
+        protocol:
+          type: string
+          description: The protocol cannot change on update. An unchanged legacy value is accepted.
     AssignScopeDto:
       type: object
       properties:
