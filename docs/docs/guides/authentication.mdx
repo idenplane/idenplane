@@ -827,6 +827,91 @@ The request is `Content-Type: application/x-www-form-urlencoded` with one parame
 
 ---
 
+## Continuous verification
+
+With adaptive authentication enabled, new sign-ins get a session risk profile. Every five minutes the scheduler picks up profiles due for evaluation. **Risk Dashboard → Session Risk Details → Re-evaluate Risk** runs the same checks immediately. It can enroll a session without a profile, change its score, require stronger authentication or queue revocation. Use **Test policy** for a read-only check.
+
+### Define a risk policy
+
+In **Risk Policies**, choose **Create Policy** or **Edit**. Leave the client ID empty for the whole realm, or enter the OAuth `client_id` to restrict the policy to that application. Add signals to a group and choose **All conditions** or **Any condition**. Add another group to combine these rules. Each group needs at least one child. A condition can also consist of a single signal.
+
+For example, this policy matches a device that fails a posture check when either the network or the user's behavior also looks risky.
+
+```json
+{
+  "name": "Check a risky device",
+  "conditions": {
+    "all": [
+      { "signal": "device_posture" },
+      { "any": [
+        { "signal": "network_context" },
+        { "signal": "behavioral_biometrics" }
+      ] }
+    ]
+  },
+  "riskScoreContribution": 10,
+  "action": "STEP_UP",
+  "cooldownSeconds": 300
+}
+```
+
+Each node has exactly one key, `all`, `any` or `signal`. Count the root as level 1. The tree can contain at most 5 levels and 32 nodes, counting both groups and signals. Use `POST /api/v1/admin/realms/{realmName}/risk-policies` to create and `PUT /api/v1/admin/realms/{realmName}/risk-policies/{id}` to edit. An update can omit the condition if the stored one is valid. Invalid conditions return HTTP 400 with a field path such as `conditions.all[1].signal`.
+
+**Before upgrading to 1.7.0**, review enabled policies created through the API. Their actions can now enforce step-up or termination even with zero points. The list marks empty or invalid conditions with `neverMatches: true`. They remain stored and cannot fire. This includes the old console's `{}`, empty groups (previously `{"all":[]}` could match every session), unknown branches and trees over the limits. You can disable or delete them. Replace the conditions before editing, reordering or enabling them.
+
+| Signal | When it matches |
+| --- | --- |
+| `device_posture` | A reported device fails a check such as disk encryption, screen lock or jailbreak detection. Missing posture never matches. |
+| `network_context` | The latest network record shows a VPN, proxy, Tor exit node, datacenter or suspicious or bad IP reputation. |
+| `behavioral_biometrics` | Up to 10 recent interaction samples show a deviation from a baseline with at least 5 samples. |
+| `impossible_travel` | Locations suggest travel faster than 500 km/h since the last unblocked login. This needs coordinates for both addresses. |
+
+Missing signals never match. In particular, reporting behavioral samples alone does not create a baseline. Check for an existing user profile before relying on `behavioral_biometrics`. A plain browser session that never reports device posture cannot trigger `device_posture`.
+
+### Test before saving
+
+Choose **Test policy** on a saved row or in the editor. Select the signals to treat as triggered, or choose a session in the same realm by ID. An empty selection simulates no triggered signals. A session test checks the client and reads the latest stored telemetry. It skips external IP lookups, so missing location data can change the result of a later live assessment. The result shows each group and signal, including branches that did not match.
+
+`POST /api/v1/admin/realms/{realmName}/risk-policies/test` accepts a saved `policyId` or draft `conditions` with an optional `clientId`. Provide either a `sessionId` or an array of distinct triggered signal names in `signals`. Scoped admin keys need `authentication:write` and, for a session test, `sessions:read`.
+
+```json
+{
+  "conditions": { "signal": "network_context" },
+  "signals": ["network_context"]
+}
+```
+
+The response for this request is
+
+```json
+{
+  "matched": true,
+  "inScope": true,
+  "tree": { "signal": "network_context", "matched": true }
+}
+```
+
+Groups have an `operator`, a `matched` value and a `children` array. A null tree means the stored condition is invalid. A session from a different client gives `inScope: false` and `matched: false` even if the condition itself matches. A manual signal set assumes the client matches.
+
+Tests ignore enabled status and cooldown. They do not save a policy, enroll the session, update the score, record a risk event or enforce an action. The usual admin audit still applies to the request.
+
+### How the session decision is made
+
+Scheduled and manual assessments evaluate enabled policies in the realm for the session's client and for all clients. Higher priority runs first. A policy is skipped if fewer than its `cooldownSeconds` have elapsed since the previous session assessment, even if the policy did not match then. The default is 300 seconds. Set 0 to evaluate it every time. The first assessment has no cooldown.
+
+The base score is a weighted average with minimum scores for specific findings. A compliant device with an untrusted fingerprint contributes a minimum of 5 without triggering `device_posture`. A behavioral signal scoring at least 30 sets a minimum of 20, non-compliance or a jailbreak sets 25, a VPN, proxy, Tor or suspicious or bad reputation sets 30, and impossible travel sets 40. The highest applicable minimum wins.
+
+Each match adds 0 to 100 whole points, capped at 100 in total. A score of 30 or more records an alert unless a stronger response applies. The realm's `riskThresholdStepUp` and `riskThresholdBlock` set the stronger responses. The strongest response from all matches and the score wins, in this order from weakest to strongest.
+
+| Action | Effect |
+| --- | --- |
+| `NO_ACTION` | Adds the configured points only. Score thresholds still apply. |
+| `NOTIFY` | Marks the risk event as an alert in the session history. No message is sent. |
+| `STEP_UP` | Requires MFA for the user in this realm for 15 minutes, or WebAuthn at a score of 80 or higher. A new step-up decision renews the requirement. The worker checks for notifications every minute. |
+| `TERMINATE` | Queues revocation of this OAuth session and its refresh tokens. The termination worker checks every two minutes. Already issued access tokens can remain valid until expiry. |
+
+A repeat assessment preserves pending termination and keeps an active step-up's score from falling until expiry. Each assessment records the signals, policy results and final action in risk history. The dashboard counts events, including worker notifications and completed revocations. A single session can generate several events. The API retains `actionData` for compatibility. It has no effect on enforcement.
+
 ## Security Best Practices
 
 ### Always Use PKCE

@@ -490,6 +490,19 @@ describe('BehavioralBiometricsService', () => {
   // ── Session summary / anomaly decision ─────────────────────────────────────
 
   describe('getBehavioralSummary', () => {
+    it('averages SDK scroll velocities in the same units as distance over time', () => {
+      const profile = service.computeCurrentProfile([
+        { interactionType: 'scroll', collectedAt: new Date(0), velocity: 300 },
+        { interactionType: 'scroll', collectedAt: new Date(0), velocity: 0 },
+        {
+          interactionType: 'pointer',
+          collectedAt: new Date(0),
+          velocity: 1000,
+        },
+      ]);
+      expect(profile.scrollSpeedAvg).toBeCloseTo(0.15);
+    });
+
     /** Stored profile: 300 chars/min typing, 100 px/s pointer, 10 min sessions. */
     const storedProfile = (overrides: Record<string, number> = {}) => ({
       avgTypingSpeed: 5,

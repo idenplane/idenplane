@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { RiskPolicyController } from './risk-policy.controller.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -11,6 +11,7 @@ describe('RiskPolicyController', () => {
 
   beforeEach(() => {
     service = {
+      testPolicy: jest.fn().mockResolvedValue({ matched: false }),
       createPolicy: jest.fn().mockResolvedValue({ id: 'p-1' }),
       findAllPolicies: jest.fn().mockResolvedValue([{ id: 'p-1' }]),
       findPolicyById: jest.fn().mockResolvedValue({ id: 'p-1' }),
@@ -28,9 +29,26 @@ describe('RiskPolicyController', () => {
   });
 
   it('create delegates the realm and body', async () => {
-    const dto = { name: 'tor', conditions: {} };
+    const dto = {
+      name: 'tor',
+      conditions: { signal: 'network_context' },
+    } as const;
     await expect(controller.create(realm, dto)).resolves.toEqual({ id: 'p-1' });
     expect(service.createPolicy).toHaveBeenCalledWith(realm, dto);
+  });
+
+  it('requires sessions:read from a scoped key for session tests only', async () => {
+    const permissions = new Set(['authentication:write']);
+    const request = { adminPrincipal: { apiKey: { permissions } } } as any;
+    const dto = { policyId: 'p-1', sessionId: 's-1' };
+    expect(() => controller.test(realm, dto, request)).toThrow(
+      ForbiddenException,
+    );
+    expect(service.testPolicy).not.toHaveBeenCalled();
+    await controller.test(realm, { policyId: 'p-1', signals: [] }, request);
+    permissions.add('sessions:read');
+    await controller.test(realm, dto, request);
+    expect(service.testPolicy).toHaveBeenLastCalledWith(realm, dto);
   });
 
   it('findAll delegates the realm', async () => {

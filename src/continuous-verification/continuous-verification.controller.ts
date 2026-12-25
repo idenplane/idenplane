@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   Controller,
   Get,
@@ -19,7 +20,10 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ContinuousRiskAssessmentService } from './continuous-risk.service.js';
 import { DevicePostureService } from './device-posture.service.js';
-import { NetworkContextService } from './network-context.service.js';
+import {
+  NetworkContextService,
+  type ReportedNetworkContext,
+} from './network-context.service.js';
 import { BehavioralBiometricsService } from './behavioral-biometrics.service.js';
 import {
   ApiOptionalPagination,
@@ -632,17 +636,21 @@ export class ContinuousVerificationController {
   @ApiOperation({
     summary: 'Record behavioral biometric samples from SDK client',
   })
+  @ApiResponse({ status: 400, description: 'Invalid samples or velocity' })
+  @ApiResponse({ status: 404, description: 'Realm or session not found' })
   @ApiResponse({ status: 201, description: 'Samples recorded' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiBody({
     schema: {
       type: 'object',
+      required: ['sessionId', 'samples'],
       properties: {
         sessionId: { type: 'string' },
         samples: {
           type: 'array',
           items: {
             type: 'object',
+            required: ['interactionType'],
             properties: {
               interactionType: {
                 type: 'string',
@@ -662,7 +670,12 @@ export class ContinuousVerificationController {
               },
               velocity: { type: 'number', nullable: true },
               variance: { type: 'number', nullable: true },
-              scrollVelocity: { type: 'number', nullable: true },
+              scrollVelocity: {
+                type: 'number',
+                nullable: true,
+                description:
+                  'Scroll speed in pixels per second. Takes precedence over velocity for scroll samples.',
+              },
               eventCount: {
                 type: 'number',
                 nullable: true,
@@ -709,7 +722,26 @@ export class ContinuousVerificationController {
       body.sessionId,
     );
 
-    // Record each sample
+    // Check the whole batch before persisting any part of it.
+    for (const [index, sample] of body.samples.entries()) {
+      if (
+        !sample ||
+        !['typing', 'pointer', 'scroll', 'keystroke'].includes(
+          sample.interactionType,
+        )
+      ) {
+        throw new BadRequestException(
+          `samples[${index}].interactionType is invalid`,
+        );
+      }
+      for (const key of ['velocity', 'scrollVelocity'] as const) {
+        if (sample[key] != null && !Number.isFinite(sample[key])) {
+          throw new BadRequestException(
+            `samples[${index}].${key} must be a number`,
+          );
+        }
+      }
+    }
     for (const sample of body.samples) {
       await this.behavioralBiometrics.recordSample({
         sessionId: body.sessionId,
@@ -721,7 +753,10 @@ export class ContinuousVerificationController {
           ? new Date(sample.collectedAt)
           : new Date(),
         ...typingFields(sample),
-        velocity: sample.velocity ?? undefined,
+        velocity:
+          sample.interactionType === 'scroll'
+            ? (sample.scrollVelocity ?? sample.velocity ?? undefined)
+            : (sample.velocity ?? undefined),
       });
     }
 
@@ -736,15 +771,25 @@ export class ContinuousVerificationController {
    * Record network context from SDK/client.
    */
   @Post('network-context')
-  @ApiOperation({ summary: 'Record network context from SDK client' })
+  @ApiOperation({
+    summary: 'Record network context from SDK client',
+    description:
+      'Requires an IP address. Reports fill missing lookup data and can only add risk flags. Supply latitude and longitude together.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid IP address or network fields',
+  })
+  @ApiResponse({ status: 404, description: 'Realm or session not found' })
   @ApiResponse({ status: 201, description: 'Network context recorded' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiBody({
     schema: {
       type: 'object',
+      required: ['sessionId', 'ipAddress'],
       properties: {
         sessionId: { type: 'string' },
-        ipAddress: { type: 'string', nullable: true },
+        ipAddress: { type: 'string', description: 'IPv4 or IPv6 address' },
         isp: { type: 'string', nullable: true },
         asn: { type: 'string', nullable: true },
         vpnDetected: { type: 'boolean' },
@@ -753,43 +798,65 @@ export class ContinuousVerificationController {
         datacenter: { type: 'boolean' },
         country: { type: 'string', nullable: true },
         city: { type: 'string', nullable: true },
-        latitude: { type: 'number', nullable: true },
-        longitude: { type: 'number', nullable: true },
+        latitude: { type: 'number', nullable: true, minimum: -90, maximum: 90 },
+        longitude: {
+          type: 'number',
+          nullable: true,
+          minimum: -180,
+          maximum: 180,
+        },
       },
     },
   })
   async recordNetworkContext(
     @Param('realmName') realmName: string,
     @Body()
-    body: {
-      sessionId: string;
-      ipAddress?: string | null;
-      isp?: string | null;
-      asn?: string | null;
-      vpnDetected?: boolean;
-      proxyDetected?: boolean;
-      torExitNode?: boolean;
-      datacenter?: boolean;
-      country?: string | null;
-      city?: string | null;
-      latitude?: number | null;
-      longitude?: number | null;
-    },
+    body: ReportedNetworkContext & { sessionId: string; ipAddress: string },
   ) {
     const realm = await this.requireRealm(realmName);
-
-    // The session must be of this realm.
-    const session = await this.requireSessionInRealm(realm.id, body.sessionId);
-
-    // Record via network context service
-    if (body.ipAddress) {
-      await this.networkContext.captureNetworkContext(
-        body.sessionId,
-        realm.id,
-        session.userId,
-        body.ipAddress,
+    if (typeof body?.ipAddress !== 'string' || !isIP(body.ipAddress)) {
+      throw new BadRequestException(
+        'ipAddress must be a valid IPv4 or IPv6 address',
       );
     }
+    const { sessionId, ipAddress, ...reported } = body;
+    const session = await this.requireSessionInRealm(realm.id, sessionId);
+    for (const key of ['isp', 'asn', 'country', 'city'] as const) {
+      if (reported[key] != null && typeof reported[key] !== 'string') {
+        throw new BadRequestException(`${key} must be a string`);
+      }
+    }
+    for (const key of [
+      'vpnDetected',
+      'proxyDetected',
+      'torExitNode',
+      'datacenter',
+    ] as const) {
+      if (reported[key] !== undefined && typeof reported[key] !== 'boolean') {
+        throw new BadRequestException(`${key} must be a boolean`);
+      }
+    }
+    const { latitude, longitude } = reported;
+    if (
+      (latitude != null || longitude != null) &&
+      (latitude == null ||
+        longitude == null ||
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 ||
+        Math.abs(longitude) > 180)
+    ) {
+      throw new BadRequestException(
+        'latitude and longitude must be valid coordinates',
+      );
+    }
+    await this.networkContext.captureNetworkContext(
+      sessionId,
+      realm.id,
+      session.userId,
+      ipAddress,
+      reported,
+    );
 
     return {
       success: true,

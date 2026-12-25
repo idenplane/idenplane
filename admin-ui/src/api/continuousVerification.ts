@@ -14,15 +14,8 @@ export interface ContinuousRiskEvent {
   trustScoreBefore: number;
   trustScoreAfter: number;
   action: 'NO_ACTION' | 'NOTIFY' | 'STEP_UP_REQUIRED' | 'TERMINATE_SESSION';
-  signalType:
-    | 'device_posture'
-    | 'network_context'
-    | 'behavioral_biometrics'
-    | 'impossible_travel'
-    | 'baseline_monitor';
-  signalData: Record<string, unknown>;
+  signals: { name: string; triggered: boolean; unknown?: boolean }[];
   evaluatedAt: string;
-  createdAt: string;
 }
 
 export interface RiskEventListResponse {
@@ -68,11 +61,10 @@ export interface SessionRiskProfile {
   trustScore: number;
   stepUpRequired: boolean;
   terminateSession: boolean;
-  lastEvaluatedAt: string;
-  devicePosture: Record<string, unknown>;
-  networkContext: Record<string, unknown>;
-  behavioralBiometrics: Record<string, unknown>;
-  impossibleTravel: Record<string, unknown>;
+  lastEvaluatedAt: string | null;
+  devicePosture: Record<string, unknown> | null;
+  networkContext: Record<string, unknown> | null;
+  behavioralSignals: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -94,20 +86,17 @@ export interface DevicePostureRecord {
   realmId: string;
   sessionId: string;
   userId: string;
-  osType: string;
-  osVersion: string;
+  osType: string | null;
+  osVersion: string | null;
   securityPatchLevel: string | null;
-  diskEncryption: boolean;
+  diskEncrypted: boolean | null;
   screenLockEnabled: boolean;
-  deviceType: string;
   managedDevice: boolean;
-  jailbreakDetected: boolean;
-  firewallEnabled: boolean;
-  antivirusActive: boolean;
-  complianceStatus: string;
-  complianceScore: number;
+  jailbroken: boolean;
+  firewallEnabled: boolean | null;
+  antivirusEnabled: boolean | null;
+  complianceStatus: string | null;
   reportedAt: string;
-  createdAt: string;
 }
 
 export interface NetworkContextRecord {
@@ -116,27 +105,18 @@ export interface NetworkContextRecord {
   sessionId: string;
   userId: string;
   ipAddress: string;
-  ipVersion: number;
+  ipVersion: number | null;
   isp: string | null;
   asn: string | null;
-  asnReputation: string | null;
-  country: string | null;
-  region: string | null;
-  city: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  timezone: string | null;
+  geoCountry: string | null;
+  geoCity: string | null;
   isVpn: boolean;
   isTor: boolean;
   isProxy: boolean;
   isDatacenter: boolean;
-  hostingProvider: string | null;
-  networkType: string;
-  ispRiskLevel: string | null;
-  geoVelocityAnomaly: boolean;
-  networkContextData: Record<string, unknown>;
+  networkType: string | null;
+  geoVelocity: string | null;
   capturedAt: string;
-  createdAt: string;
 }
 
 export interface BehavioralBiometricProfile {
@@ -365,9 +345,107 @@ export async function getSessionRisk(
 export async function triggerSessionRiskReevaluation(
   realmName: string,
   sessionId: string,
-): Promise<SessionRiskProfile> {
-  const { data } = await apiClient.post<SessionRiskProfile>(
+): Promise<void> {
+  await apiClient.post(
     `/realms/${encodeURIComponent(realmName)}/session-risk/${sessionId}/evaluate`,
+  );
+}
+
+// ─── Continuous risk policies ────────────────────────────────────────────────
+
+export const POLICY_SIGNALS = [
+  'device_posture', 'network_context', 'behavioral_biometrics', 'impossible_travel',
+] as const;
+export type PolicySignal = (typeof POLICY_SIGNALS)[number];
+export type RiskCondition =
+  | { signal: PolicySignal }
+  | { all: RiskCondition[] }
+  | { any: RiskCondition[] };
+
+export interface RiskPolicyInput {
+  name: string;
+  description: string;
+  clientId?: string | null;
+  priority: number;
+  conditions: RiskCondition;
+  action: 'NO_ACTION' | 'STEP_UP' | 'TERMINATE' | 'NOTIFY';
+  riskScoreContribution: number;
+  cooldownSeconds: number;
+}
+
+export type RiskPolicy = Omit<RiskPolicyInput, 'description' | 'conditions'> & {
+  id: string;
+  enabled: boolean;
+  description: string | null;
+  updatedAt: string;
+} & ({ neverMatches: true; conditions: unknown } | { neverMatches: false; conditions: RiskCondition });
+
+export type PolicyTestTarget =
+  | { policyId: string }
+  | { conditions: RiskCondition; clientId?: string | null };
+
+export type PolicyTestInput = PolicyTestTarget & ({ sessionId: string } | { signals: PolicySignal[] });
+
+export type ConditionResult =
+  | { signal: PolicySignal; matched: boolean }
+  | { operator: 'all' | 'any'; matched: boolean; children: ConditionResult[] };
+
+export interface PolicyTestResult {
+  matched: boolean;
+  inScope: boolean;
+  tree: ConditionResult | null;
+}
+
+export async function getRiskPolicies(realmName: string): Promise<RiskPolicy[]> {
+  const { data } = await apiClient.get<RiskPolicy[]>(
+    `/realms/${encodeURIComponent(realmName)}/risk-policies`,
+  );
+  return data;
+}
+
+export async function createRiskPolicy(
+  realmName: string,
+  dto: RiskPolicyInput,
+): Promise<void> {
+  await apiClient.post(
+    `/realms/${encodeURIComponent(realmName)}/risk-policies`,
+    dto,
+  );
+}
+
+export async function updateRiskPolicy(
+  realmName: string,
+  id: string,
+  dto: RiskPolicyInput,
+): Promise<void> {
+  await apiClient.put(
+    `/realms/${encodeURIComponent(realmName)}/risk-policies/${encodeURIComponent(id)}`,
+    dto,
+  );
+}
+
+export async function deleteRiskPolicy(
+  realmName: string,
+  id: string,
+): Promise<void> {
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/risk-policies/${encodeURIComponent(id)}`);
+}
+
+export async function toggleRiskPolicy(
+  realmName: string,
+  id: string,
+  enabled: boolean,
+): Promise<void> {
+  await apiClient.patch(
+    `/realms/${encodeURIComponent(realmName)}/risk-policies/${encodeURIComponent(id)}/toggle`,
+    { enabled },
+  );
+}
+
+export async function testRiskPolicy(realmName: string, input: PolicyTestInput) {
+  const { data } = await apiClient.post<PolicyTestResult>(
+    `/realms/${encodeURIComponent(realmName)}/risk-policies/test`,
+    input,
   );
   return data;
 }
