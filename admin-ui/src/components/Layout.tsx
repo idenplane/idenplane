@@ -53,6 +53,7 @@ export default function Layout() {
         { to: `/console/realms/${currentRealm}`, label: t('nav.overview'), icon: Icons.Activity },
         { to: `/console/realms/${currentRealm}/users`, label: t('nav.users'), icon: Icons.Users },
         { to: `/console/realms/${currentRealm}/clients`, label: t('nav.clients'), icon: Icons.Clients },
+        { to: `/console/realms/${currentRealm}/mtls`, label: t('nav.mtls'), icon: Icons.ShieldCheck },
         { to: `/console/realms/${currentRealm}/initial-access-tokens`, label: t('nav.initialAccessTokens'), icon: Icons.Keys },
         { to: `/console/realms/${currentRealm}/proxy-applications`, label: t('nav.proxyApplications'), icon: Icons.Globe },
         { to: `/console/realms/${currentRealm}/roles`, label: t('nav.roles'), icon: Icons.Roles },

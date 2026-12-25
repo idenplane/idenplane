@@ -25,6 +25,7 @@ import type login from './locales/en/login.json';
 import type magicLink from './locales/en/magic-link.json';
 import type mfa from './locales/en/mfa.json';
 import type migration from './locales/en/migration.json';
+import type mtls from './locales/en/mtls.json';
 import type nhi from './locales/en/nhi.json';
 import type organizations from './locales/en/organizations.json';
 import type plugins from './locales/en/plugins.json';
@@ -68,6 +69,7 @@ export interface Resources {
   'magic-link': typeof magicLink;
   mfa: typeof mfa;
   migration: typeof migration;
+  mtls: typeof mtls;
   nhi: typeof nhi;
   organizations: typeof organizations;
   plugins: typeof plugins;

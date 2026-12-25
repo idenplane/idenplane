@@ -11,6 +11,7 @@ const STATIC_LABELS: Record<string, TranslationKey<'layout'>> = {
   create: 'breadcrumbs.create',
   users: 'breadcrumbs.users',
   clients: 'breadcrumbs.clients',
+  mtls: 'nav.mtls',
   roles: 'breadcrumbs.roles',
   groups: 'breadcrumbs.groups',
   sessions: 'breadcrumbs.sessions',

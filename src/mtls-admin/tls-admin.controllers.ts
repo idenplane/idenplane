@@ -50,6 +50,11 @@ export class ClientTlsCertificatesController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one registered TLS certificate, with its PEM' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256',
+  })
   @ApiResponse({ status: 404, description: 'Not found' })
   get(
     @CurrentRealm() realm: Realm,
@@ -107,6 +112,11 @@ export class RealmTlsTrustAnchorsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get one trust anchor, with its PEM' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256',
+  })
   @ApiResponse({ status: 404, description: 'Not found' })
   get(@CurrentRealm() realm: Realm, @Param('id') id: string) {
     return this.tls.getTrustAnchor(realm, id);
