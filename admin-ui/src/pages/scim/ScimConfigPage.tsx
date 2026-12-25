@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  SCIM_SCOPES,
+  isScimScope,
   getScimStatus,
   getScimTokens,
   createScimToken,
@@ -13,7 +15,7 @@ import {
   createScimAttributeMapping,
   deleteScimAttributeMapping,
 } from '../../api/scim';
-import type { ScimTokenCreateResult } from '../../api/scim';
+import type { ScimScope, ScimTokenCreateResult } from '../../api/scim';
 import { getRealmByName, updateRealm } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
@@ -21,7 +23,12 @@ import { usePermissions, useCanWriteRealm } from '../../hooks/usePermissions';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
-const SCIM_SCOPES = ['users:read', 'users:write', 'groups:read', 'groups:write'];
+const initialTokenForm = {
+  name: '',
+  description: '',
+  expiresAt: '',
+  scopes: ['users:read'] as ScimScope[],
+};
 const DIRECTIONS = ['inbound', 'outbound', 'bidirectional'] as const;
 type Direction = (typeof DIRECTIONS)[number];
 const isDirection = (value: string): value is Direction => (DIRECTIONS as readonly string[]).includes(value);
@@ -39,25 +46,18 @@ export default function ScimConfigPage() {
   const [scimGroupSyncEnabled, setScimGroupSyncEnabled] = useState(true);
 
   const [showCreateToken, setShowCreateToken] = useState(false);
-  const [tokenForm, setTokenForm] = useState({
-    name: '',
-    description: '',
-    expiresAt: '',
-    scopes: [] as string[],
-  });
+  const [tokenForm, setTokenForm] = useState(initialTokenForm);
   const [newPlainToken, setNewPlainToken] = useState<string | null>(null);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [deleteTokenTarget, setDeleteTokenTarget] = useState<string | null>(null);
 
   const [mappingForm, setMappingForm] = useState({
-    resourceType: 'User',
     scimAttribute: '',
     idenplaneAttribute: '',
-    direction: 'inbound',
   });
   const [deleteMappingTarget, setDeleteMappingTarget] = useState<string | null>(null);
 
-  const { data: realm } = useQuery({
+  const { data: realm, error: realmError } = useQuery({
     queryKey: ['realm', name],
     queryFn: () => getRealmByName(name!),
     enabled: !!name,
@@ -79,12 +79,13 @@ export default function ScimConfigPage() {
       queryClient.invalidateQueries({ queryKey: ['scim-status', name] });
     },
   });
-
-  const { data: status, isLoading: statusLoading } = useQuery({
+  const { data: status, error: statusError, isLoading: statusLoading } = useQuery({
     queryKey: ['scim-status', name],
     queryFn: () => getScimStatus(name!),
     enabled: !!name,
   });
+  const settingsDisabled =
+    !canManageServer || !realm || !status || !!realmError || !!statusError || updateRealmMutation.isPending;
 
   const { data: tokens, isLoading: tokensLoading, error: tokensError } = useQuery({
     queryKey: ['scim-tokens', name],
@@ -104,13 +105,13 @@ export default function ScimConfigPage() {
         name: tokenForm.name,
         description: tokenForm.description || undefined,
         expiresAt: tokenForm.expiresAt || undefined,
-        scopes: tokenForm.scopes.length > 0 ? tokenForm.scopes : undefined,
+        scopes: tokenForm.scopes,
       }),
     onSuccess: (result: ScimTokenCreateResult) => {
       queryClient.invalidateQueries({ queryKey: ['scim-tokens', name] });
       queryClient.invalidateQueries({ queryKey: ['scim-status', name] });
       setNewPlainToken(result.token);
-      setTokenForm({ name: '', description: '', expiresAt: '', scopes: [] });
+      setTokenForm(initialTokenForm);
       setShowCreateToken(false);
     },
   });
@@ -142,14 +143,13 @@ export default function ScimConfigPage() {
   const createMappingMutation = useMutation({
     mutationFn: () =>
       createScimAttributeMapping(name!, {
-        resourceType: mappingForm.resourceType,
-        scimAttribute: mappingForm.scimAttribute,
-        idenplaneAttribute: mappingForm.idenplaneAttribute,
-        direction: mappingForm.direction,
+        ...mappingForm,
+        resourceType: 'User',
+        direction: 'inbound',
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['scim-mappings', name] });
-      setMappingForm({ resourceType: 'User', scimAttribute: '', idenplaneAttribute: '', direction: 'inbound' });
+      setMappingForm({ scimAttribute: '', idenplaneAttribute: '' });
     },
   });
 
@@ -161,7 +161,7 @@ export default function ScimConfigPage() {
     },
   });
 
-  function toggleScope(scope: string) {
+  function toggleScope(scope: ScimScope) {
     setTokenForm((prev) => ({
       ...prev,
       scopes: prev.scopes.includes(scope)
@@ -193,7 +193,7 @@ export default function ScimConfigPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-fg">{t('status.provisioning')}</p>
-              <p className="mt-0.5 text-xs text-subtle">
+              <p id="provisioning-help" className="mt-0.5 text-xs text-subtle">
                 {t('status.provisioningHint')}
               </p>
             </div>
@@ -201,9 +201,14 @@ export default function ScimConfigPage() {
               <input
                 type="checkbox"
                 aria-label={t('status.provisioning')}
+                aria-describedby="provisioning-help"
+                disabled={settingsDisabled}
                 className="peer sr-only"
                 checked={scimEnabledToggle}
-                onChange={(e) => setScimEnabledToggle(e.target.checked)}
+                onChange={(e) => {
+                  updateRealmMutation.reset();
+                  setScimEnabledToggle(e.target.checked);
+                }}
               />
               <div className="peer h-6 w-11 rounded-full bg-active after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-line-strong after:bg-surface after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent peer-focus:ring-offset-2" />
             </label>
@@ -212,7 +217,7 @@ export default function ScimConfigPage() {
             <button
               type="button"
               onClick={() => updateRealmMutation.mutate({ scimEnabled: scimEnabledToggle, scimUserAutocreate, scimGroupSyncEnabled })}
-              disabled={!canManageServer || updateRealmMutation.isPending}
+              disabled={settingsDisabled}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {updateRealmMutation.isPending ? t('saving') : t('common:actions.save')}
@@ -228,7 +233,9 @@ export default function ScimConfigPage() {
           </div>
         </div>
 
-        {statusLoading ? (
+        {realmError || statusError ? (
+          <div role="alert" className="text-sm text-danger-fg">{t('status.loadFailed')}</div>
+        ) : statusLoading || !realm ? (
           <div className="text-sm text-subtle">{t('status.loading')}</div>
         ) : status ? (
           <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
@@ -237,34 +244,48 @@ export default function ScimConfigPage() {
               <dd className="mt-1 text-sm font-medium text-fg">{status.activeTokens}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.userAutocreate')}</dt>
+              <dt id="autocreate-label" className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.userAutocreate')}</dt>
               <dd className="mt-1 flex items-center gap-2">
                 <input
                   type="checkbox"
                   id="scimUserAutocreate"
+                  aria-labelledby="autocreate-label"
+                  aria-describedby="autocreate-help"
+                  disabled={settingsDisabled}
                   checked={scimUserAutocreate}
-                  onChange={(e) => setScimUserAutocreate(e.target.checked)}
+                  onChange={(e) => {
+                    updateRealmMutation.reset();
+                    setScimUserAutocreate(e.target.checked);
+                  }}
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <label htmlFor="scimUserAutocreate" className="text-sm text-muted">
                   {scimUserAutocreate ? t('status.on') : t('status.off')}
                 </label>
               </dd>
+              <dd id="autocreate-help" className="mt-1 text-xs text-subtle">{t('status.userAutocreateHint')}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.groupSync')}</dt>
+              <dt id="group-sync-label" className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.groupSync')}</dt>
               <dd className="mt-1 flex items-center gap-2">
                 <input
                   type="checkbox"
                   id="scimGroupSyncEnabled"
+                  aria-labelledby="group-sync-label"
+                  aria-describedby="group-sync-help"
+                  disabled={settingsDisabled}
                   checked={scimGroupSyncEnabled}
-                  onChange={(e) => setScimGroupSyncEnabled(e.target.checked)}
+                  onChange={(e) => {
+                    updateRealmMutation.reset();
+                    setScimGroupSyncEnabled(e.target.checked);
+                  }}
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <label htmlFor="scimGroupSyncEnabled" className="text-sm text-muted">
                   {scimGroupSyncEnabled ? t('common:status.enabled') : t('common:status.disabled')}
                 </label>
               </dd>
+              <dd id="group-sync-help" className="mt-1 text-xs text-subtle">{t('status.groupSyncHint')}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.totalUsers')}</dt>
@@ -292,13 +313,17 @@ export default function ScimConfigPage() {
           )}
         </div>
 
+        {!!tokens?.length && (
+          <p className="text-sm text-muted">{t('tokens.scopesNotice')}</p>
+        )}
+
         {newPlainToken && (
           <div className="rounded-md bg-warning-soft border border-warning-soft p-4">
             <p className="mb-2 text-sm font-medium text-warning-fg">
               {t('tokens.created')}
             </p>
             <div className="flex items-center gap-3">
-              <code className="flex-1 rounded bg-warning-soft px-3 py-2 font-mono text-sm text-yellow-900 break-all">
+              <code dir="ltr" className="flex-1 rounded bg-warning-soft px-3 py-2 font-mono text-sm text-warning-fg break-all">
                 {newPlainToken}
               </code>
               <button
@@ -357,8 +382,9 @@ export default function ScimConfigPage() {
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
-            <div>
-              <p className="mb-2 text-sm font-medium text-muted">{t('tokens.scopes')}</p>
+            <fieldset aria-describedby="scopes-help">
+              <legend className="text-sm font-medium text-muted">{t('tokens.scopes')}</legend>
+              <p id="scopes-help" className="mb-2 text-xs text-subtle">{t('tokens.scopesHint')}</p>
               <div className="flex flex-wrap gap-4">
                 {SCIM_SCOPES.map((scope) => (
                   <label key={scope} className="flex cursor-pointer items-center gap-2 text-sm text-muted">
@@ -372,7 +398,7 @@ export default function ScimConfigPage() {
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
             {createTokenMutation.isError && (
               <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
@@ -390,7 +416,7 @@ export default function ScimConfigPage() {
               </button>
               <button
                 type="submit"
-                disabled={!canWrite || createTokenMutation.isPending}
+                disabled={!canWrite || tokenForm.scopes.length === 0 || createTokenMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {createTokenMutation.isPending ? t('tokens.creating') : t('common:actions.create')}
@@ -412,11 +438,12 @@ export default function ScimConfigPage() {
             {t('tokens.empty')}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+          <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.name')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.scopes')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.enabled')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.expires')}</th>
                   <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
@@ -429,6 +456,14 @@ export default function ScimConfigPage() {
                       {token.name}
                       {token.revoked && (
                         <span className="ms-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">{t('tokens.revoked')}</span>
+                      )}
+                    </td>
+                    <td className="max-w-xs break-words px-6 py-4 text-sm text-muted">
+                      <Ltr>{token.scopes?.join(', ')}</Ltr>
+                      {!token.scopes?.some(isScimScope) ? (
+                        <p className="text-xs text-warning-fg">{t('tokens.noAccess')}</p>
+                      ) : !token.scopes.every(isScimScope) && (
+                        <p className="text-xs text-warning-fg">{t('tokens.unknownScopes')}</p>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -483,16 +518,16 @@ export default function ScimConfigPage() {
       {/* Attribute Mappings section */}
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-fg">{t('mappings.title')}</h2>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted break-words">
           {rich('mappings.intro', {
             title: <code>title</code>,
-            phone: <code>phoneNumbers[type eq "mobile"].value</code>,
-            extension: <code>urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department</code>,
+            phone: <code dir="ltr">phoneNumbers[type eq "mobile"].value</code>,
+            extension: <code dir="ltr">urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department</code>,
             firstName: <code>firstName</code>,
             lastName: <code>lastName</code>,
             email: <code>email</code>,
             locale: <code>locale</code>,
-            custom: <code>attributes.&lt;name&gt;</code>,
+            custom: <code dir="ltr">attributes.&lt;name&gt;</code>,
           })}
         </p>
 
@@ -500,19 +535,6 @@ export default function ScimConfigPage() {
           onSubmit={(e) => { e.preventDefault(); createMappingMutation.mutate(); }}
           className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4 shadow-sm"
         >
-          <div>
-            <label htmlFor="mapping-resource-type" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.resourceType')}</label>
-            <select
-              id="mapping-resource-type"
-              value={mappingForm.resourceType}
-              onChange={(e) => setMappingForm({ ...mappingForm, resourceType: e.target.value })}
-              className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            >
-              <option value="User" translate="no">
-                User
-              </option>
-            </select>
-          </div>
           <div>
             <label htmlFor="mapping-scim-attr" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.scimAttribute')}</label>
             <input
@@ -538,19 +560,6 @@ export default function ScimConfigPage() {
               dir="ltr"
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-          </div>
-          <div>
-            <label htmlFor="mapping-direction" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.direction')}</label>
-            <select
-              id="mapping-direction"
-              value={mappingForm.direction}
-              onChange={(e) => setMappingForm({ ...mappingForm, direction: e.target.value })}
-              className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            >
-              <option value="inbound">{t('mappings.inbound')}</option>
-              <option value="outbound">{t('mappings.outbound')}</option>
-              <option value="bidirectional">{t('mappings.bidirectional')}</option>
-            </select>
           </div>
           <button
             type="submit"
@@ -580,7 +589,7 @@ export default function ScimConfigPage() {
             {t('mappings.empty')}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+          <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
@@ -605,6 +614,7 @@ export default function ScimConfigPage() {
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {isDirection(mapping.direction) ? t(`mappings.value.${mapping.direction}`) : mapping.direction}
+                      {!mapping.enabled && <p>{t('common:status.disabled')}</p>}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-end">
                       {canWrite && (

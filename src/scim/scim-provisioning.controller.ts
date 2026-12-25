@@ -162,7 +162,7 @@ export class ScimProvisioningController {
   @ApiOperation({
     summary: 'Create a SCIM attribute mapping',
     description:
-      'Copies a SCIM User attribute into a user field or a custom attribute whenever SCIM creates or updates a user (POST, PUT, PATCH, and in Bulk). A value the target refuses fails that SCIM request with 400 invalidValue.',
+      'Enabled inbound and bidirectional mappings copy a SCIM User attribute into a user field or a custom attribute on POST, PUT, PATCH and in Bulk. A value the target refuses fails that SCIM request with 400 invalidValue. Outbound mappings are stored but not used.',
   })
   @ApiResponse({ status: 201, description: 'Mapping created' })
   @ApiResponse({ status: 400, description: 'The mapping is not valid' })
@@ -233,7 +233,11 @@ export class ScimProvisioningController {
   // ══════════════════════════════════════════════════════════════
 
   @Get('status')
-  @ApiOperation({ summary: 'Get SCIM provisioning status for the realm' })
+  @ApiOperation({
+    summary: 'Get SCIM provisioning status for the realm',
+    description:
+      'With SCIM disabled, Users, Groups and Bulk return 401. With userAutocreate off, POST /Users returns 403 and existing users can still be managed. With groupSyncEnabled off, all Group operations return 403 and User responses omit groups. Both switches also apply inside Bulk. Discovery remains public.',
+  })
   @ApiResponse({ status: 200, description: 'SCIM configuration status' })
   async getStatus(@CurrentRealm() realm: Realm) {
     const [tokenCount, userCount, groupCount] = await Promise.all([

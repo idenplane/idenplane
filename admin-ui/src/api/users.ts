@@ -208,14 +208,52 @@ export interface ImpersonationResult {
   refreshToken: string;
   tokenType: string;
   expiresIn: number;
+  impersonationSessionId: string;
 }
 
 export async function impersonateUser(
   realmName: string,
   userId: string,
 ): Promise<ImpersonationResult> {
-  const { data } = await apiClient.post<ImpersonationResult>(
-    `/realms/${encodeURIComponent(realmName)}/users/${userId}/impersonate`,
+  const { data } = await apiClient.post<{
+    access_token: string;
+    refresh_token: string;
+    token_type: string;
+    expires_in: number;
+    impersonation_session_id: string;
+  }>(
+    `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/impersonate`,
+  );
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    tokenType: data.token_type,
+    expiresIn: data.expires_in,
+    impersonationSessionId: data.impersonation_session_id,
+  };
+}
+
+export interface ActiveImpersonation {
+  impersonationSessionId: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export async function getActiveImpersonations(
+  realmName: string,
+  userId: string,
+): Promise<ActiveImpersonation[]> {
+  const { data } = await apiClient.get<ActiveImpersonation[]>(
+    `/realms/${encodeURIComponent(realmName)}/impersonation/users/${encodeURIComponent(userId)}`,
   );
   return data;
+}
+
+export async function endImpersonation(
+  realmName: string,
+  impersonationSessionId: string,
+): Promise<void> {
+  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/impersonation/end`, {
+    impersonationSessionId,
+  });
 }

@@ -91,6 +91,8 @@ export const SERVER_MESSAGES = {
   msgUsernameTooShort: 'Username must be at least 2 characters.',
   msgNoHtmlInFields: 'Fields must not contain HTML tags or angle brackets.',
   msgFormExpired: 'This page has expired. Please try again.',
+  msgFormExpiredHttp:
+    'This page has expired. Please try again. Some browsers, including Safari and other WebKit browsers, may not save secure cookies over HTTP. Use HTTPS or try another browser for local testing.',
   msgConsentExpired: 'This consent request is invalid or has expired.',
   msgAccountCreatedAwaitingVerification:
     'Your account was created. Ask an administrator to verify your email address.',
