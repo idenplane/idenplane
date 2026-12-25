@@ -122,9 +122,12 @@ function ClientCreateForm({ name }: { name: string }) {
   if (createdSecret) {
     return (
       <div className="mx-auto max-w-2xl">
-        <div className="rounded-lg border border-success-soft bg-success-soft p-6">
+        <div
+          role="status"
+          className="rounded-lg border border-success-soft bg-success-soft p-6"
+        >
           <h2 className="text-lg font-semibold text-success-fg">
-            <span role="status">{t('create.success.title')}</span>
+            {t('create.success.title')}
           </h2>
           <p className="mt-2 text-sm text-success-fg">
             {t('create.success.saveSecret')}
