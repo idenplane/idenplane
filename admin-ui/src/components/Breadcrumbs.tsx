@@ -16,6 +16,8 @@ const STATIC_LABELS: Record<string, TranslationKey<'layout'>> = {
   sessions: 'breadcrumbs.sessions',
   events: 'breadcrumbs.events',
   'admin-events': 'breadcrumbs.adminEvents',
+  'audit-streams': 'nav.auditStreams',
+  'login-risk': 'nav.loginRisk',
   'client-scopes': 'breadcrumbs.clientScopes',
   'user-federation': 'breadcrumbs.userFederation',
   'identity-providers': 'breadcrumbs.identityProviders',

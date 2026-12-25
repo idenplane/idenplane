@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react';
+import {
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/mocks/server';
 import { render } from '../../test/utils';
@@ -13,7 +18,9 @@ function renderDashboard() {
 describe('DashboardPage', () => {
   it('renders the page heading', async () => {
     renderDashboard();
-    expect(await screen.findByRole('heading', { name: /dashboard/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /dashboard/i }),
+    ).toBeInTheDocument();
   });
 
   it('shows realm count stat cards', async () => {
@@ -106,7 +113,9 @@ describe('DashboardPage', () => {
 
   it('shows the correct auto-refresh interval for the events feed (matches the 60s refetchInterval)', async () => {
     renderDashboard();
-    expect(await screen.findByText('Auto-refreshes every 60s')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Auto-refreshes every 60s'),
+    ).toBeInTheDocument();
   });
 
   it('renders quick action buttons', async () => {
@@ -135,20 +144,52 @@ describe('DashboardPage', () => {
   });
 
   it('shows empty state when no realms exist', async () => {
-    server.use(
-      http.get('/admin/realms', () => HttpResponse.json([])),
-    );
+    server.use(http.get('/admin/realms', () => HttpResponse.json([])));
     renderDashboard();
     expect(await screen.findByText(/no realms yet/i)).toBeInTheDocument();
     expect(screen.getByText(/create your first realm/i)).toBeInTheDocument();
   });
 
   it('does not show per-realm stats when there are no realms', async () => {
-    server.use(
-      http.get('/admin/realms', () => HttpResponse.json([])),
-    );
+    server.use(http.get('/admin/realms', () => HttpResponse.json([])));
     renderDashboard();
     await screen.findByText(/no realms yet/i);
     expect(screen.queryByText('Active Users (24h)')).not.toBeInTheDocument();
   });
+});
+
+it('reports a realm request failure instead of claiming that no realms exist', async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get('/admin/realms', () => HttpResponse.error(), { once: true }),
+  );
+  renderDashboard();
+  await screen.findByText('Could not load realms.');
+  expect(screen.queryByText(/no realms yet/i)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Test Realm')).toBeInTheDocument();
+});
+
+it('keeps the other event source visible and marks unavailable security panels', async () => {
+  server.use(
+    http.get('/admin/realms/:name/admin-events', () => HttpResponse.error()),
+    http.get('/admin/realms/:name/stats/failed-login-heatmap', () =>
+      HttpResponse.error(),
+    ),
+    http.get('/admin/realms/:name/brute-force/locked-users', () =>
+      HttpResponse.error(),
+    ),
+    http.get('/admin/realms/:name/brute-force/blocked-ips', () =>
+      HttpResponse.error(),
+    ),
+  );
+  renderDashboard();
+  expect(await screen.findByText('LOGIN')).toBeInTheDocument();
+  await screen.findByText('Could not load admin events.');
+  await screen.findByText('Could not load locked accounts.');
+  await screen.findByText('Could not load failed login counts.');
+  await screen.findByText('Could not load blocked IP addresses.');
+  expect(
+    screen.queryByText(/No IP addresses are currently blocked/),
+  ).not.toBeInTheDocument();
 });
