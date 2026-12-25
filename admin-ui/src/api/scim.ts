@@ -1,5 +1,12 @@
 import apiClient from './client';
 
+export const SCIM_SCOPES = ['users:read', 'users:write', 'groups:read', 'groups:write'] as const;
+export type ScimScope = (typeof SCIM_SCOPES)[number];
+
+export function isScimScope(value: string): value is ScimScope {
+  return (SCIM_SCOPES as readonly string[]).includes(value);
+}
+
 export interface ScimToken {
   id: string;
   name: string;
@@ -49,7 +56,7 @@ export async function createScimToken(
     name: string;
     description?: string;
     expiresAt?: string;
-    scopes?: string[];
+    scopes: ScimScope[];
   },
 ): Promise<ScimTokenCreateResult> {
   const { data } = await apiClient.post<ScimTokenCreateResult>(
@@ -85,10 +92,10 @@ export async function getScimAttributeMappings(realmName: string): Promise<ScimA
 export async function createScimAttributeMapping(
   realmName: string,
   payload: {
-    resourceType: string;
+    resourceType: 'User';
     scimAttribute: string;
     idenplaneAttribute: string;
-    direction?: string;
+    direction: 'inbound';
   },
 ): Promise<ScimAttributeMapping> {
   const { data } = await apiClient.post<ScimAttributeMapping>(

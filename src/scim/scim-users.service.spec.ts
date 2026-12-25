@@ -3,7 +3,9 @@ import { getPatchOperations } from './patch-request';
 import { ScimException } from './scim-errors';
 import { LdapOperationError } from '../user-federation/ldap.client';
 import { ScimUsersService } from './scim-users.service';
+import { SCIM_SCOPES } from './scim-access';
 import { PasswordPolicyService } from '../password-policy/password-policy.service';
+import type { BreachedPasswordService } from '../password-policy/breached-password.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EventsService } from '../events/events.service';
 import type { SessionsService } from '../sessions/sessions.service';
@@ -11,7 +13,13 @@ import type { CryptoService } from '../crypto/crypto.service';
 import type { PasswordVerificationService } from '../crypto/password-verification.service';
 import type { BruteForceService } from '../brute-force/brute-force.service';
 
-const realm = { id: 'realm-1', name: 'acme' };
+const realm = {
+  id: 'realm-1',
+  name: 'acme',
+  scimUserAutocreate: true,
+  scimGroupSyncEnabled: true,
+  scopes: SCIM_SCOPES,
+};
 const ENTERPRISE = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
 
 /** The realm row, with its password policy. */
@@ -105,7 +113,8 @@ function setup(
     $transaction: jest.fn(
       async (
         ops: Array<Promise<unknown>> | ((db: unknown) => Promise<unknown>),
-      ) => (typeof ops === 'function' ? ops(prisma) : Promise.all(ops)),
+      ): Promise<unknown> =>
+        typeof ops === 'function' ? ops(prisma) : Promise.all(ops),
     ),
     passwordHistory: {
       findMany: jest.fn(() => Promise.resolve([...history])),
@@ -138,9 +147,11 @@ function setup(
     ),
   };
   const bruteForce = { resetFailures: jest.fn().mockResolvedValue(undefined) };
+  const breached = { breachCount: jest.fn().mockResolvedValue(0) };
   const policy = new PasswordPolicyService(
     prisma as unknown as PrismaService,
     passwords as unknown as PasswordVerificationService,
+    breached as unknown as BreachedPasswordService,
   );
   const service = new ScimUsersService(
     prisma as unknown as PrismaService,
@@ -182,6 +193,28 @@ async function scimErrorOf(promise: Promise<unknown>) {
 }
 
 describe('ScimUsersService', () => {
+  it.each([
+    { ...realm, scopes: ['users:read', 'groups:write'] },
+    { ...realm, scimGroupSyncEnabled: false },
+  ])(
+    'omits memberships even when explicitly projected without group access',
+    async (access) => {
+      const { service, prisma } = setup(
+        makeUser({
+          userGroups: [{ group: { id: 'g-1', name: 'HR' } }],
+        }),
+      );
+      const user = await service.findById(access, 'user-1', ['groups.value']);
+      expect(user).not.toHaveProperty('groups');
+      expect(prisma.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ include: undefined }),
+      );
+      expect((await service.findById(realm, 'user-1')).groups).toMatchObject([
+        { value: 'g-1', display: 'HR' },
+      ]);
+    },
+  );
+
   describe('patch', () => {
     it('keeps an explicit deactivation when LDAP later enables the account', async () => {
       const { service, prisma } = setup({
@@ -1005,6 +1038,21 @@ describe('ScimUsersService and a WRITABLE LDAP provider', () => {
 });
 
 describe('ScimUsersService attribute mappings', () => {
+  it('selects only enabled inbound and bidirectional User mappings', async () => {
+    const { service, prisma } = setup();
+    await service.create(realm, { schemas: [], userName: 'new.user' });
+    expect(prisma.scimAttributeMapping.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          realmId: realm.id,
+          resourceType: 'User',
+          enabled: true,
+          direction: { in: ['inbound', 'bidirectional'] },
+        },
+      }),
+    );
+  });
+
   const ACME = 'urn:ietf:params:scim:schemas:extension:acme:2.0:User';
   const department = {
     id: 'attr-dept',

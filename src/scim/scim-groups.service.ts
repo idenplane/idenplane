@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsService } from '../events/events.service.js';
 import { ScimFilterParserService } from './filter-parser.service.js';
+import { canReadGroups } from './scim-access.js';
 import {
   planGroupPatch,
   memberIds,
@@ -53,17 +54,21 @@ interface DbGroupWithUserGroups {
   userGroups?: Array<{
     user: {
       id: string;
-      username: string;
+      username?: string;
     };
   }>;
 }
 
-/** Only the member columns a response needs, not whole user rows. */
-const WITH_MEMBERS = {
-  userGroups: {
-    select: { user: { select: { id: true, username: true } } },
-  },
-} as const;
+/** Only load the member columns the client can read. */
+function includeMembers(realm: ScimRealmRef, projection: ScimProjection) {
+  if (!canReadGroups(realm) || !projectionIncludes(projection, 'members')) {
+    return undefined;
+  }
+  const username = realm.scopes.includes('users:read');
+  return {
+    userGroups: { select: { user: { select: { id: true, username } } } },
+  } as const;
+}
 
 /** The top-level attributes every Group response carries. */
 const ALWAYS_RETURNED = ['schemas', 'id', 'meta', 'displayName'];
@@ -153,7 +158,7 @@ export class ScimGroupsService {
       : projection;
     const group = await this.prisma.group.findFirst({
       where: { id: requireId(groupId), realmId: realm.id },
-      include: projectionIncludes(proj, 'members') ? WITH_MEMBERS : undefined,
+      include: includeMembers(realm, proj),
     });
 
     if (!group) {
@@ -198,9 +203,7 @@ export class ScimGroupsService {
         ? []
         : await this.prisma.group.findMany({
             where,
-            include: projectionIncludes(projection, 'members')
-              ? WITH_MEMBERS
-              : undefined,
+            include: includeMembers(realm, projection),
             skip: startIndex - 1,
             take: count,
             orderBy: [{ name: 'asc' }, { id: 'asc' }],
@@ -590,7 +593,9 @@ export class ScimGroupsService {
     if (group.userGroups) {
       scimGroup.members = group.userGroups.map((ug) => ({
         value: ug.user.id,
-        display: ug.user.username,
+        ...(realm.scopes.includes('users:read')
+          ? { display: ug.user.username }
+          : {}),
         type: 'User',
         $ref: scimLocation(realm, 'Users', ug.user.id),
       }));

@@ -5,39 +5,84 @@
  */
 
 import {
+  applyDecorators,
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
+  HttpCode,
   Injectable,
   UnauthorizedException,
-  Logger,
+  UseGuards,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import { ApiResponse, ApiSecurity } from '@nestjs/swagger';
 import { createHash } from 'crypto';
-import type { Request, Response } from 'express';
+import type { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import {
+  effectiveScimScopes,
+  requireScimAccess,
+  requiredScope,
+  type ScimAction,
+} from '../scim-access.js';
+import type { ScimRealmRef } from '../types/scim.types.js';
+
+export interface ScimRequest extends Request {
+  scimRealm?: ScimRealmRef;
+}
+
+const Operation = Reflector.createDecorator<ScimAction | 'bulk'>();
+
+/** The matched handler determines access. POST .search is a read. */
+export function ScimEndpoint(action: ScimAction | 'bulk', status = 200) {
+  const common = [
+    UseGuards(ScimAuthGuard),
+    Operation(action),
+    HttpCode(status),
+    ApiSecurity('bearer'),
+    ApiResponse({ status, description: 'Success' }),
+    ApiResponse({ status: 401, description: 'Invalid token or SCIM disabled' }),
+  ];
+  if (action === 'bulk') return applyDecorators(...common);
+  const condition =
+    action === 'createUser'
+      ? ' and User Autocreate'
+      : action.startsWith('groups:')
+        ? ' and Group Sync'
+        : '';
+  return applyDecorators(
+    ...common,
+    ApiResponse({
+      status: 403,
+      description: `SCIM error. Requires ${requiredScope(action)}${condition}.`,
+    }),
+  );
+}
 
 @Injectable()
 export class ScimAuthGuard implements CanActivate {
-  private readonly logger = new Logger(ScimAuthGuard.name);
-
   constructor(
     private readonly prisma: PrismaService,
-    private readonly configService: ConfigService,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
-    const response = context.switchToHttp().getResponse<Response>();
-    void response;
-
-    // Extract realm from path: /scim/v2/{realmName}/...
-    const pathParts = request.path.split('/');
-    const realmNameIndex = pathParts.findIndex((p) => p === 'scim') + 2; // Get realm name after /scim/v2
-    const realmName = pathParts[realmNameIndex] || 'master';
+    const request = context.switchToHttp().getRequest<ScimRequest>();
+    const realmName = request.params.realmName;
+    if (typeof realmName !== 'string' || !realmName) {
+      throw new UnauthorizedException('SCIM realm not resolved');
+    }
 
     // Find realm and check SCIM is enabled
     const realm = await this.prisma.realm.findUnique({
       where: { name: realmName },
+      select: {
+        id: true,
+        name: true,
+        scimEnabled: true,
+        scimUserAutocreate: true,
+        scimGroupSyncEnabled: true,
+      },
     });
 
     if (!realm) {
@@ -67,7 +112,6 @@ export class ScimAuthGuard implements CanActivate {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const scimToken = await this.prisma.scimProvisioningToken.findUnique({
       where: { tokenHash },
-      include: { realm: true },
     });
 
     if (!scimToken) {
@@ -90,6 +134,15 @@ export class ScimAuthGuard implements CanActivate {
       throw new UnauthorizedException('SCIM token is disabled');
     }
 
+    const action = this.reflector.get(Operation, context.getHandler());
+    if (!action) throw new ForbiddenException('Missing SCIM operation');
+    const access = {
+      ...realm,
+      scopes: effectiveScimScopes(scimToken.scopes),
+    };
+    // Bulk may mix allowed and forbidden operations. Check each at dispatch.
+    if (action !== 'bulk') requireScimAccess(access, action);
+
     // Update token usage stats
     await this.prisma.scimProvisioningToken.update({
       where: { id: scimToken.id },
@@ -99,10 +152,7 @@ export class ScimAuthGuard implements CanActivate {
       },
     });
 
-    // Attach SCIM token info to request for downstream use
-    (request as Request & { scimToken: typeof scimToken }).scimToken =
-      scimToken;
-    (request as Request & { scimRealm: typeof realm }).scimRealm = realm;
+    request.scimRealm = access;
 
     return true;
   }
