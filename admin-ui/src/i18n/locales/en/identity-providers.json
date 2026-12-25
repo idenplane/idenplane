@@ -1,14 +1,13 @@
 {
   "list.title": "Identity Providers",
   "list.add": "Add Provider",
-  "list.loadFailed": "Failed to load data: {{message}}",
+  "list.loadFailed": "Could not load identity providers.",
   "list.loading": "Loading providers...",
   "list.empty": "No identity providers configured.",
   "list.columns.alias": "Alias",
   "list.columns.displayName": "Display Name",
   "list.columns.type": "Type",
   "list.columns.status": "Status",
-
   "form.general": "General",
   "form.alias": "Alias",
   "form.aliasPattern": "Lowercase alphanumeric with hyphens",
@@ -28,11 +27,9 @@
   "form.trustEmail": "Trust email from provider",
   "form.syncUserProfile": "Sync user profile on login",
   "form.linkOnly": "Link only (don't create new users)",
-
   "create.title": "Add Identity Provider",
   "create.failed": "Failed to create identity provider.",
   "create.creating": "Creating...",
-
   "detail.loading": "Loading provider...",
   "detail.notFound": "Identity provider not found.",
   "detail.updated": "Identity provider updated successfully.",
@@ -41,7 +38,6 @@
   "detail.saving": "Saving...",
   "detail.deleteTitle": "Delete Identity Provider",
   "detail.deleteMessage": "Are you sure you want to delete identity provider \"{{alias}}\"?",
-
   "saml.copyLabel": "Copy {{label}}",
   "saml.register.title": "Register Idenplane at your identity provider",
   "saml.register.hint": "Give the IdP this SP metadata URL, or the entity ID and ACS URL below.",
@@ -103,13 +99,10 @@
   "saml.mapping.usernameAttribute": "Username attribute",
   "saml.mapping.usernameAttributePlaceholder": "uid",
   "saml.mapping.hint": "Empty attribute fields try the usual names (Okta, Google, Entra ID and ADFS claim URIs, LDAP OIDs). SAML has no “email verified” flag: email addresses count as verified only when “Trust email from provider” is on.",
-
   "mappers.title": "Mappers",
   "mappers.intro.saml": "Turn what the provider sends (SAML attributes) into roles, group memberships and user attributes. FORCE mappers apply at every sign-in and take back what they gave when the attribute no longer matches; IMPORT mappers apply at the first sign-in only.",
   "mappers.intro.oidc": "Turn what the provider sends (ID token and userinfo claims) into roles, group memberships and user attributes. FORCE mappers apply at every sign-in and take back what they gave when the claim no longer matches; IMPORT mappers apply at the first sign-in only.",
   "mappers.add": "Add Mapper",
-  "mappers.addFailed": "Failed to add the mapper.",
-  "mappers.deleteFailed": "Failed to delete the mapper.",
   "mappers.loadFailed": "Could not load the mappers.",
   "mappers.empty": "No mappers: sign-ins through this provider grant no roles or groups.",
   "mappers.columns.name": "Name",
@@ -158,5 +151,14 @@
   "mappers.form.clientPlaceholder": "Empty: a realm role",
   "mappers.form.adding": "Adding...",
   "mappers.deleteTitle": "Delete Mapper",
-  "mappers.deleteMessage": "Delete mapper \"{{name}}\"? What it already gave (roles, groups, attribute values) stays."
+  "mappers.deleteMessage": "Delete mapper \"{{name}}\"? What it already gave (roles, groups, attribute values) stays.",
+  "detail.loadFailed": "Could not load the identity provider.",
+  "create.success": "Identity provider created.",
+  "detail.deleted": "Identity provider deleted.",
+  "mappers.editLabel": "Edit mapper {{name}}",
+  "mappers.save": "Save Mapper",
+  "mappers.created": "Mapper added.",
+  "mappers.updated": "Mapper updated.",
+  "mappers.deleted": "Mapper deleted.",
+  "copyFailed": "Could not copy. Select the value and copy it manually."
 }

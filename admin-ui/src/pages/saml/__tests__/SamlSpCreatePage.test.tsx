@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { Route, Routes } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -23,39 +24,71 @@ describe('SAML service provider create page', () => {
               sloUrl: 'https://app.example/slo',
               sloBinding: 'post',
               certificate: null,
-              nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+              nameIdFormat:
+                'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
             },
             warnings: ['The metadata has no signing certificate.'],
           });
         },
       ),
-      http.post('/admin/realms/:name/saml-service-providers', async ({ request }) => {
-        created = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ id: 'sp-1', ...created }, { status: 201 });
-      }),
+      http.post(
+        '/admin/realms/:name/saml-service-providers',
+        async ({ request }) => {
+          created = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ id: 'sp-1', ...created }, { status: 201 });
+        },
+      ),
     );
     const user = userEvent.setup();
-    render(<SamlSpCreatePage />, {
-      initialUrl: '/console/realms/test-realm/saml-providers/create',
-      routePattern: '/console/realms/:name/saml-providers/create',
-    });
+    render(
+      <Routes>
+        <Route
+          path="/console/realms/:name/saml-providers/create"
+          element={<SamlSpCreatePage />}
+        />
+        <Route
+          path="/console/realms/:name/saml-providers/sp-1"
+          element={<h1>Application details</h1>}
+        />
+      </Routes>,
+      { initialUrl: '/console/realms/test-realm/saml-providers/create' },
+    );
 
     expect(screen.getByLabelText('Allow IdP-initiated SSO')).not.toBeChecked();
-    expect(screen.getByText(/cannot be tied to a request the service provider made/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/cannot be tied to a request the service provider made/),
+    ).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('…or metadata URL'), 'https://app.example/metadata');
+    await user.type(
+      screen.getByLabelText('…or metadata URL'),
+      'https://app.example/metadata',
+    );
     await user.click(screen.getByRole('button', { name: 'Import metadata' }));
-    expect(await screen.findByText(/Filled from the metadata/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Filled from the metadata/),
+    ).toBeInTheDocument();
     expect(metadataBody).toEqual({ url: 'https://app.example/metadata' });
-    expect(screen.getByText('The metadata has no signing certificate.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Entity ID *')).toHaveValue('https://app.example/saml');
+    expect(
+      screen.getByText('The metadata has no signing certificate.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Entity ID *')).toHaveValue(
+      'https://app.example/saml',
+    );
     expect(screen.getByLabelText('SLO Binding')).toHaveValue('post');
 
     await user.type(screen.getByLabelText('Name *'), 'App');
-    await user.selectOptions(screen.getByLabelText('Signature Algorithm'), 'rsa-sha512');
+    await user.selectOptions(
+      screen.getByLabelText('Signature Algorithm'),
+      'rsa-sha512',
+    );
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => expect(created).not.toBeNull());
+    expect(
+      await screen.findByRole('heading', { name: 'Application details' }),
+    ).toBeVisible();
+    expect(
+      await screen.findByText('SAML service provider created.'),
+    ).toBeVisible();
     expect(created).toEqual({
       name: 'App',
       entityId: 'https://app.example/saml',

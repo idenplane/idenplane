@@ -30,7 +30,9 @@ function mockOrganization(overrides: Record<string, unknown> = {}) {
     http.get(`${ORG}/members`, () => HttpResponse.json([])),
     http.get(`${ORG}/invitations`, () => HttpResponse.json([])),
     http.get(`${ORG}/sso-connections`, () => HttpResponse.json([])),
-    http.get('/admin/realms/test-realm/identity-providers', () => HttpResponse.json([])),
+    http.get('/admin/realms/test-realm/identity-providers', () =>
+      HttpResponse.json([]),
+    ),
   );
 }
 
@@ -47,10 +49,12 @@ describe('OrganizationDetailPage settings and members', () => {
       logoUrl: 'https://example.com/logo.png',
     });
     let saved: unknown;
-    server.use(http.put(ORG, async ({ request }) => {
-      saved = await request.json();
-      return HttpResponse.json(saved);
-    }));
+    server.use(
+      http.put(ORG, async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(saved);
+      }),
+    );
 
     const user = userEvent.setup();
     renderWithProviders(<OrganizationDetailPage />, route);
@@ -59,20 +63,75 @@ describe('OrganizationDetailPage settings and members', () => {
     await user.clear(screen.getByLabelText('Logo URL'));
     expect(screen.getByLabelText('Primary Color')).toHaveValue('');
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => expect(saved).toEqual({
-      name: 'Acme',
-      enabled: true,
-      requireMfa: false,
-      displayName: null,
-      description: null,
-      logoUrl: null,
-    }));
+    await waitFor(() =>
+      expect(saved).toEqual({
+        name: 'Acme',
+        enabled: true,
+        requireMfa: false,
+        displayName: null,
+        description: null,
+        logoUrl: null,
+      }),
+    );
+  });
+
+  it('refreshes verified domains after an idempotent check without losing a branding draft', async () => {
+    mockOrganization();
+    let verified = false;
+    server.use(
+      http.get(ORG, () =>
+        HttpResponse.json({
+          id: 'org-1',
+          slug: 'acme',
+          name: 'Acme',
+          enabled: true,
+          requireMfa: false,
+          verifiedDomains: verified ? ['tenant.example'] : [],
+        }),
+      ),
+      http.post(`${ORG}/verify-domain/initiate`, () =>
+        HttpResponse.json({
+          domain: 'tenant.example',
+          txtRecord: '_idenplane-challenge.tenant.example',
+          txtValue: 'challenge',
+        }),
+      ),
+      http.post(`${ORG}/verify-domain`, () => {
+        verified = true;
+        return HttpResponse.json({
+          domain: 'tenant.example',
+          verified: true,
+          alreadyVerified: true,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    const display = await screen.findByLabelText('Display Name');
+    await user.type(display, 'Pending');
+    fireEvent.change(screen.getByLabelText('Email domain'), {
+      target: { value: 'tenant.example' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Start verification' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Verify domain' }),
+    );
+    expect(
+      await screen.findByText('This domain is already verified.'),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('list', { name: 'Verified domains' }),
+    ).toHaveTextContent('tenant.example');
+    expect(display).toHaveValue('Pending');
   });
 
   it('validates short and full hex colours while allowing the input to be empty', async () => {
     mockOrganization();
     renderWithProviders(<OrganizationDetailPage />, route);
-    const color = await screen.findByLabelText<HTMLInputElement>('Primary Color');
+    const color =
+      await screen.findByLabelText<HTMLInputElement>('Primary Color');
 
     for (const value of ['red', '#12345678', '#12']) {
       fireEvent.change(color, { target: { value } });
@@ -87,10 +146,12 @@ describe('OrganizationDetailPage settings and members', () => {
   it('sends null when a chosen colour is removed', async () => {
     mockOrganization({ primaryColor: '#008877' });
     let saved: unknown;
-    server.use(http.put(ORG, async ({ request }) => {
-      saved = await request.json();
-      return HttpResponse.json(saved);
-    }));
+    server.use(
+      http.put(ORG, async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(saved);
+      }),
+    );
 
     const user = userEvent.setup();
     renderWithProviders(<OrganizationDetailPage />, route);
@@ -99,22 +160,86 @@ describe('OrganizationDetailPage settings and members', () => {
     await waitFor(() => expect(saved).toMatchObject({ primaryColor: null }));
   });
 
+  it('saves roles independently and keeps each refusal in its own row', async () => {
+    mockOrganization();
+    const members = ['alice', 'bob'].map((userId) => ({
+      id: userId,
+      userId,
+      role: 'member',
+      user: null,
+      joinedAt: '2026-01-01T00:00:00Z',
+    }));
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    server.use(
+      http.get(`${ORG}/members`, () => HttpResponse.json(members)),
+      http.put(`${ORG}/members/alice`, async () => {
+        await pending;
+        return HttpResponse.json(
+          { message: 'Cannot change this role.' },
+          { status: 400 },
+        );
+      }),
+      http.put(`${ORG}/members/bob`, () => {
+        members[1].role = 'admin';
+        return HttpResponse.json(members[1]);
+      }),
+    );
+    renderWithProviders(<OrganizationDetailPage />, route);
+    const alice = within(await screen.findByRole('row', { name: /alice/ }));
+    const bob = within(screen.getByRole('row', { name: /bob/ }));
+    fireEvent.change(alice.getByRole('combobox'), {
+      target: { value: 'owner' },
+    });
+    fireEvent.click(alice.getByRole('button', { name: 'Update' }));
+    await waitFor(() =>
+      expect(alice.getByRole('button', { name: 'Update' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      ),
+    );
+    fireEvent.change(bob.getByRole('combobox'), { target: { value: 'admin' } });
+    fireEvent.click(bob.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText('Member role updated.')).toBeVisible();
+    finish();
+    expect(await alice.findByRole('alert')).toHaveTextContent(
+      'Cannot change this role.',
+    );
+    expect(alice.getByRole('combobox')).toHaveValue('owner');
+    expect(bob.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows member profiles and searches for realm users to add', async () => {
     mockOrganization();
     let added: unknown;
     let search: string | null = null;
     server.use(
-      http.get(`${ORG}/members`, () => HttpResponse.json([{
-        id: 'membership-1',
-        organizationId: 'org-1',
-        userId: 'alice-id',
-        role: 'member',
-        joinedAt: '2026-01-12T12:00:00.000Z',
-        user: { id: 'alice-id', username: 'alice', email: 'alice@example.com', firstName: null, lastName: null },
-      }])),
+      http.get(`${ORG}/members`, () =>
+        HttpResponse.json([
+          {
+            id: 'membership-1',
+            organizationId: 'org-1',
+            userId: 'alice-id',
+            role: 'member',
+            joinedAt: '2026-01-12T12:00:00.000Z',
+            user: {
+              id: 'alice-id',
+              username: 'alice',
+              email: 'alice@example.com',
+              firstName: null,
+              lastName: null,
+            },
+          },
+        ]),
+      ),
       http.get('/admin/realms/test-realm/users', ({ request }) => {
         search = new URL(request.url).searchParams.get('search');
-        return HttpResponse.json({ users: [{ id: 'bob-id', username: 'bob', email: 'bob@example.com' }], total: 1 });
+        return HttpResponse.json({
+          users: [{ id: 'bob-id', username: 'bob', email: 'bob@example.com' }],
+          total: 1,
+        });
       }),
       http.post(`${ORG}/members`, async ({ request }) => {
         added = await request.json();
@@ -126,14 +251,24 @@ describe('OrganizationDetailPage settings and members', () => {
     renderWithProviders(<OrganizationDetailPage />, route);
     const row = await screen.findByRole('row', { name: /alice@example.com/ });
     expect(within(row).getByText('alice', { exact: true })).toBeVisible();
-    expect(within(row).getByText(new Date('2026-01-12T12:00:00.000Z').toLocaleDateString('en'))).toBeVisible();
+    expect(
+      within(row).getByText(
+        new Date('2026-01-12T12:00:00.000Z').toLocaleDateString('en'),
+      ),
+    ).toBeVisible();
     await user.type(screen.getByRole('textbox', { name: 'Search' }), 'bob');
-    await user.click(screen.getByRole('button', { name: 'Search', exact: true }));
-    const option = await screen.findByRole('option', { name: 'bob (bob@example.com)' });
+    await user.click(
+      screen.getByRole('button', { name: 'Search', exact: true }),
+    );
+    const option = await screen.findByRole('option', {
+      name: 'bob (bob@example.com)',
+    });
     expect(search).toBe('bob');
     await user.selectOptions(screen.getByLabelText('Username'), option);
     await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
-    await waitFor(() => expect(added).toEqual({ userId: 'bob-id', role: 'member' }));
+    await waitFor(() =>
+      expect(added).toEqual({ userId: 'bob-id', role: 'member' }),
+    );
   });
 });
 
@@ -184,8 +319,17 @@ describe('OrganizationDetailPage invitations', () => {
       'https://id.example.test/realms/test-realm/account/organization-invitation?token=tok-123',
     );
 
+    expect(
+      screen
+        .getByLabelText('Invitation link')
+        .closest('[role="status"],[role="alert"],[aria-live]'),
+    ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByTestId('created-invitation')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('created-invitation'),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('says when no email was sent', async () => {
@@ -298,9 +442,7 @@ describe('OrganizationDetailPage invitations', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /create invitation/i }));
 
-    expect(
-      await screen.findByText('Failed to create the invitation.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('nope')).toBeInTheDocument();
     expect(screen.queryByTestId('created-invitation')).not.toBeInTheDocument();
   });
 });
