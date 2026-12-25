@@ -12871,6 +12871,8 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256
         '404':
           description: Not found
       security:
@@ -12984,6 +12986,8 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256
         '404':
           description: Not found
       security:
@@ -16056,6 +16060,63 @@ paths:
       security:
         - admin-api-key: []
       summary: Uninstall a plugin
+      tags:
+        - Plugins
+  /api/v1/admin/plugins/{name}/config:
+    get:
+      operationId: PluginsController_getConfig
+      parameters:
+        - name: name
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Current settings, or an empty object when unset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginConfigDto'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Plugin read access required
+        '404':
+          description: Plugin not found
+      security:
+        - admin-api-key: []
+      summary: Read the configuration of an installed plugin
+      tags:
+        - Plugins
+    put:
+      operationId: PluginsController_replaceConfig
+      parameters:
+        - name: name
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginConfigDto'
+      responses:
+        '204':
+          description: Configuration replaced
+        '400':
+          description: Invalid or oversized configuration
+        '401':
+          description: Unauthorized
+        '403':
+          description: Plugin write access required
+        '404':
+          description: Plugin not found
+      security:
+        - admin-api-key: []
+      summary: Replace all settings of an installed plugin
       tags:
         - Plugins
   /api/v1/admin/plugins/{name}/enable:
@@ -24098,6 +24159,17 @@ components:
           type: string
       required:
         - subject_token
+    PluginConfigDto:
+      type: object
+      properties:
+        config:
+          type: object
+          additionalProperties: true
+          description: Non-secret settings. Replacements may contain at most 16384 UTF-8 bytes of compact JSON. An empty object clears the settings.
+          example:
+            logLevel: info
+      required:
+        - config
     FlowStepConditionDto:
       type: object
       properties:

@@ -13,6 +13,8 @@ import { isAuthInterruption } from '../../api/client';
 import { normalizeApiError } from '../../api/errors';
 import type { User } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import UserConsentPanel from '../../components/consent/UserConsentPanel';
+import UserAttributesSection from '../../components/users/UserAttributesSection';
 import UserProfileSection from '../../components/users/UserProfileSection';
 import UserSecuritySection from '../../components/users/UserSecuritySection';
 import UserRolesSection from '../../components/users/UserRolesSection';
@@ -42,7 +44,12 @@ export default function UserDetailPage() {
       notFound={t('detail.notFound')}
     >
       {name && id && query.data && (
-        <UserDetails key={`${name}/${id}`} name={name} id={id} user={query.data} />
+        <UserDetails
+          key={`${name}/${id}`}
+          name={name}
+          id={id}
+          user={query.data}
+        />
       )}
     </QueryState>
   );
@@ -60,8 +67,18 @@ function TokenValue({ label, value }: { label: string; value: string }) {
     <div>
       <span className="text-xs font-medium text-warning-fg">{label}</span>
       <div className="mt-1 flex items-center gap-2">
-        <code dir="ltr" className="flex-1 truncate rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">{value}</code>
-        <Button variant="secondary" size="xs" loading={copy.isPending} onClick={() => copy.mutate()}>
+        <code
+          dir="ltr"
+          className="flex-1 truncate rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg"
+        >
+          {value}
+        </code>
+        <Button
+          variant="secondary"
+          size="xs"
+          loading={copy.isPending}
+          onClick={() => copy.mutate()}
+        >
           {t('common:actions.copy')}
         </Button>
       </div>
@@ -71,7 +88,15 @@ function TokenValue({ label, value }: { label: string; value: string }) {
   );
 }
 
-function UserDetails({ name, id, user }: { name: string; id: string; user: User }) {
+function UserDetails({
+  name,
+  id,
+  user,
+}: {
+  name: string;
+  id: string;
+  user: User;
+}) {
   const { t, rich } = useT('users');
   const format = useFormat();
   const notify = useNotify();
@@ -79,7 +104,13 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
   const [endSessionId, setEndSessionId] = useState<string | null>(null);
-  const { known, canManageServer, canWriteRealm, isApiKey, username: admin } = usePermissions();
+  const {
+    known,
+    canManageServer,
+    canWriteRealm,
+    isApiKey,
+    username: admin,
+  } = usePermissions();
   const canImpersonate = known && canWriteRealm(name) && !isApiKey;
 
   const deleteMutation = useActionMutation({
@@ -88,6 +119,8 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
     onSuccess: () => {
       notify('success', ['users', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['users', name] });
+      queryClient.invalidateQueries({ queryKey: ['roleUsers', name] });
+      queryClient.invalidateQueries({ queryKey: ['lockedUsers', name] });
       navigate(`/console/realms/${name}/users`);
     },
   });
@@ -97,7 +130,7 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
     queryKey: impersonationsKey,
     queryFn: () => getActiveImpersonations(name, id),
     enabled: canImpersonate,
-    refetchInterval: (query) => query.state.data?.length ? 30_000 : false,
+    refetchInterval: (query) => (query.state.data?.length ? 30_000 : false),
     gcTime: 0,
     meta: { feedback: 'local' },
   });
@@ -116,14 +149,19 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
       // Only session metadata belongs in the list. Dismissing tokens must leave End available.
       await queryClient.cancelQueries({ queryKey: impersonationsKey });
       const now = Date.now();
-      queryClient.setQueryData<ActiveImpersonation[]>(impersonationsKey, (sessions = []) => [
-        {
-          impersonationSessionId,
-          createdAt: new Date(now).toISOString(),
-          expiresAt: new Date(now + expiresIn * 1000).toISOString(),
-        },
-        ...sessions.filter((s) => s.impersonationSessionId !== impersonationSessionId),
-      ]);
+      queryClient.setQueryData<ActiveImpersonation[]>(
+        impersonationsKey,
+        (sessions = []) => [
+          {
+            impersonationSessionId,
+            createdAt: new Date(now).toISOString(),
+            expiresAt: new Date(now + expiresIn * 1000).toISOString(),
+          },
+          ...sessions.filter(
+            (s) => s.impersonationSessionId !== impersonationSessionId,
+          ),
+        ],
+      );
       refreshSessions();
     },
   });
@@ -137,18 +175,26 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
         impersonateMutation.reset();
       }
       await queryClient.cancelQueries({ queryKey: impersonationsKey });
-      queryClient.setQueryData<ActiveImpersonation[]>(impersonationsKey, (sessions) =>
-        sessions?.filter((s) => s.impersonationSessionId !== sessionId),
+      queryClient.setQueryData<ActiveImpersonation[]>(
+        impersonationsKey,
+        (sessions) =>
+          sessions?.filter((s) => s.impersonationSessionId !== sessionId),
       );
       refreshSessions();
     },
   });
 
-  const active = canImpersonate ? impersonations.data ?? [] : [];
+  const active = canImpersonate ? (impersonations.data ?? []) : [];
   const impersonationResult = active.some(
-    (s) => s.impersonationSessionId === impersonateMutation.data?.impersonationSessionId,
-  ) ? impersonateMutation.data : undefined;
-  const selected = active.find((s) => s.impersonationSessionId === endSessionId);
+    (s) =>
+      s.impersonationSessionId ===
+      impersonateMutation.data?.impersonationSessionId,
+  )
+    ? impersonateMutation.data
+    : undefined;
+  const selected = active.find(
+    (s) => s.impersonationSessionId === endSessionId,
+  );
   const busy = impersonateMutation.isPending || endMutation.isPending;
 
   return (
@@ -177,6 +223,7 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
           {canManageServer && (
             <Button
               variant="danger"
+              loading={deleteMutation.isPending}
               onClick={() => setShowDelete(true)}
             >
               {t('detail.delete')}
@@ -189,9 +236,13 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
         <div className="rounded-lg border border-warning-soft bg-warning-soft p-4">
           <div className="flex items-start justify-between">
             <div>
-              <h3 className="text-sm font-semibold text-warning-fg">{t('detail.impersonation.title')}</h3>
+              <h3 className="text-sm font-semibold text-warning-fg">
+                {t('detail.impersonation.title')}
+              </h3>
               <p className="break-all text-xs text-warning-fg">
-                {rich('detail.impersonation.session', { id: <Ltr>{impersonationResult.impersonationSessionId}</Ltr> })}
+                {rich('detail.impersonation.session', {
+                  id: <Ltr>{impersonationResult.impersonationSessionId}</Ltr>,
+                })}
               </p>
               <p role="status" className="mt-0.5 text-xs text-warning-fg">
                 {rich('detail.impersonation.description', {
@@ -206,68 +257,103 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
               aria-label={t('common:actions.close')}
               className="text-warning-fg hover:text-warning"
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M6 18L18 6M6 6l12 12"
+                />
+              </svg>
             </button>
           </div>
           <div className="mt-3 space-y-2">
-            <TokenValue label={t('detail.impersonation.accessToken')} value={impersonationResult.accessToken} />
+            <TokenValue
+              label={t('detail.impersonation.accessToken')}
+              value={impersonationResult.accessToken}
+            />
             {impersonationResult.refreshToken && (
-              <TokenValue label={t('detail.impersonation.refreshToken')} value={impersonationResult.refreshToken} />
+              <TokenValue
+                label={t('detail.impersonation.refreshToken')}
+                value={impersonationResult.refreshToken}
+              />
             )}
           </div>
         </div>
       )}
 
-      {impersonateMutation.isError && !isAuthInterruption(impersonateMutation.error) && (
-        <Alert title={t('detail.impersonateFailed')}>
-          {normalizeApiError(impersonateMutation.error).message}
-        </Alert>
-      )}
+      {impersonateMutation.isError &&
+        !isAuthInterruption(impersonateMutation.error) && (
+          <Alert title={t('detail.impersonateFailed')}>
+            {normalizeApiError(impersonateMutation.error).message}
+          </Alert>
+        )}
 
-      {impersonations.isLoading && (
-        <p role="status" className="text-sm text-subtle">{t('common:status.loading')}</p>
-      )}
-      {active.length > 0 && (
-        <section className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">{t('detail.impersonation.active')}</h2>
-          {active.map(({ impersonationSessionId, expiresAt }) => (
-            <div key={impersonationSessionId} className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm text-fg">
-                <p className="break-all">
-                  {rich('detail.impersonation.session', { id: <Ltr>{impersonationSessionId}</Ltr> })}
-                </p>
-                <p className="text-xs text-subtle">
-                  {t('detail.impersonation.expires', { date: format.dateTime(expiresAt) })}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  endMutation.reset();
-                  setEndSessionId(impersonationSessionId);
-                }}
-                disabled={busy}
-                className="rounded-md border border-danger-soft px-3 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
+      {canImpersonate && (
+        <QueryState
+          query={impersonations}
+          loading={t('common:status.loading')}
+          failed={t('detail.impersonation.loadFailed')}
+          empty={
+            !active.length && (
+              <p className="text-sm text-muted">
+                {t('detail.impersonation.none')}
+              </p>
+            )
+          }
+        >
+          <section className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-sm">
+            <h2 className="text-lg font-semibold text-fg">
+              {t('detail.impersonation.active')}
+            </h2>
+            {active.map(({ impersonationSessionId, expiresAt }) => (
+              <div
+                key={impersonationSessionId}
+                className="flex flex-wrap items-center justify-between gap-2"
               >
-                {endMutation.isPending && endMutation.variables === impersonationSessionId
-                  ? t('detail.impersonation.ending') : t('detail.impersonation.end')}
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-      {canImpersonate && impersonations.isError && (
-        <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('detail.impersonation.loadFailed')}
-        </div>
+                <div className="text-sm text-fg">
+                  <p className="break-all">
+                    {rich('detail.impersonation.session', {
+                      id: <Ltr>{impersonationSessionId}</Ltr>,
+                    })}
+                  </p>
+                  <p className="text-xs text-subtle">
+                    {t('detail.impersonation.expires', {
+                      date: format.dateTime(expiresAt),
+                    })}
+                  </p>
+                </div>
+                <Button
+                  variant="danger"
+                  loading={
+                    endMutation.isPending &&
+                    endMutation.variables === impersonationSessionId
+                  }
+                  loadingLabel={t('detail.impersonation.ending')}
+                  onClick={() => {
+                    endMutation.reset();
+                    setEndSessionId(impersonationSessionId);
+                  }}
+                  disabled={busy}
+                >
+                  {t('detail.impersonation.end')}
+                </Button>
+              </div>
+            ))}
+          </section>
+        </QueryState>
       )}
       {endMutation.isSuccess && (
-        <div role="status" className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
+        <div
+          role="status"
+          className="rounded-md bg-success-soft p-3 text-sm text-success-fg"
+        >
           {t('detail.impersonation.ended')}
-        </div>
-      )}
-      {endMutation.isError && (
-        <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('detail.impersonation.endFailed')}
         </div>
       )}
       {selected && (
@@ -279,16 +365,21 @@ function UserDetails({ name, id, user }: { name: string; id: string; user: User 
             id: <Ltr>{selected.impersonationSessionId}</Ltr>,
           })}
           confirmText={t('detail.impersonation.end')}
-          onCancel={() => setEndSessionId(null)}
-          onConfirm={() => {
-            setEndSessionId(null);
-            endMutation.mutate(selected.impersonationSessionId);
-          }}
+          onClose={() => setEndSessionId(null)}
+          onConfirm={() =>
+            endMutation.mutateAsync(selected.impersonationSessionId)
+          }
         />
       )}
 
       <UserProfileSection realmName={name} userId={id} user={user} />
-      <UserSecuritySection realmName={name} userId={id} username={user.username} />
+      <UserSecuritySection
+        realmName={name}
+        userId={id}
+        username={user.username}
+      />
+      <UserAttributesSection realmName={name} userId={id} />
+      <UserConsentPanel realmName={name} userId={id} username={user.username} />
       <UserRolesSection realmName={name} userId={id} />
       <UserGroupsSection realmName={name} userId={id} />
       <UserSessionsSection realmName={name} userId={id} />

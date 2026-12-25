@@ -5,7 +5,7 @@
   "list.fingerprintSha1": "بصمة SHA-1",
   "list.title": "مزوّدو خدمة SAML",
   "list.add": "إضافة مزوّد خدمة",
-  "list.loadFailed": "تعذّر تحميل البيانات: {{message}}",
+  "list.loadFailed": "تعذّر تحميل مزوّدي خدمة SAML.",
   "list.loading": "جارٍ تحميل مزوّدي الخدمة...",
   "list.empty": "لم يُضبط أي مزوّد خدمة SAML.",
   "list.columns.name": "الاسم",
@@ -83,5 +83,11 @@
   "attributes.userAttribute": "خاصية المستخدم",
   "attributes.valuePlaceholder": "email أو id أو خاصية مخصصة",
   "attributes.removeLabel": "إزالة الخاصية {{name}}",
-  "attributes.add": "إضافة خاصية"
+  "attributes.add": "إضافة خاصية",
+  "detail.loadFailed": "تعذّر تحميل مزوّد خدمة SAML.",
+  "create.success": "تم إنشاء مزوّد خدمة SAML.",
+  "detail.deleted": "تم حذف مزوّد خدمة SAML.",
+  "list.fingerprintsFailed": "تعذّر تحميل بصمات الشهادة.",
+  "list.downloadStarted": "بدأ تنزيل الشهادة.",
+  "list.downloadFailed": "تعذّر تنزيل شهادة التوقيع."
 }

@@ -170,7 +170,8 @@ export interface ThemeComponentStyle {
 
 // ─── Theme Component Props ─────────────────────────────────────────────────
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type ButtonVariant =
+  'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type InputType = 'text' | 'email' | 'tel' | 'url' | 'number';
 export type AlertType = 'error' | 'warning' | 'success' | 'info';
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
@@ -395,15 +396,6 @@ export interface ThemeAssets {
   socialLogoUrls: Record<string, string>;
 }
 
-export interface UploadedAsset {
-  id: string;
-  url: string;
-  filename: string;
-  mimeType: string;
-  size: number;
-  uploadedAt: string;
-}
-
 // ─── Theme Settings ───────────────────────────────────────────────────────
 
 export interface ThemeSettings {
@@ -419,20 +411,6 @@ export interface ThemeSettings {
   customFooterText: string | null;
   recaptchaEnabled: boolean;
   recaptchaSiteKey: string | null;
-}
-
-// ─── Theme Templates ──────────────────────────────────────────────────────
-
-export interface ThemeTemplate {
-  id: string;
-  name: string;
-  description: string;
-  previewImage: string;
-  themeType: ThemeType;
-  styles: ThemeStyles;
-  components: ThemeComponent[];
-  assets: Partial<ThemeAssets>;
-  settings: Partial<ThemeSettings>;
 }
 
 // ─── Default Values ────────────────────────────────────────────────────────
@@ -456,7 +434,8 @@ export const DEFAULT_THEME_STYLES: ThemeStyles = {
   },
   typography: {
     fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
-    fontFamilyFallback: 'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
+    fontFamilyFallback:
+      'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
     fontSizeBase: '16px',
     fontSizeSmall: '14px',
     fontSizeLarge: '18px',
@@ -492,11 +471,15 @@ export const DEFAULT_THEME_STYLES: ThemeStyles = {
   shadows: {
     shadowSm: '0 1px 2px 0 rgb(0 0 0 / 0.05)',
     shadow: '0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)',
-    shadowMd: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
-    shadowLg: '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)',
-    shadowXl: '0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)',
+    shadowMd:
+      '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
+    shadowLg:
+      '0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)',
+    shadowXl:
+      '0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)',
     shadowFocus: '0 0 0 3px rgba(37, 99, 235, 0.2)',
-    shadowCard: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
+    shadowCard:
+      '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
   },
   customCss: '',
 };
@@ -615,7 +598,14 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     defaultProps: { size: 'medium', alignment: 'center', alt: 'Logo' },
     allowedProps: ['size', 'alignment', 'alt', 'url'],
     styles: [
-      { property: 'maxWidth', label: 'Max Width', type: 'number', unit: 'px', min: 50, max: 300 },
+      {
+        property: 'maxWidth',
+        label: 'Max Width',
+        type: 'number',
+        unit: 'px',
+        min: 50,
+        max: 300,
+      },
       { property: 'padding', label: 'Padding', type: 'text', unit: 'px' },
     ],
   },
@@ -624,10 +614,27 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     label: 'Form',
     icon: 'form-input',
     description: 'Login/registration form',
-    defaultProps: { showUsername: true, showEmail: false, showFirstName: false, showLastName: false },
-    allowedProps: ['showUsername', 'showEmail', 'showFirstName', 'showLastName'],
+    defaultProps: {
+      showUsername: true,
+      showEmail: false,
+      showFirstName: false,
+      showLastName: false,
+    },
+    allowedProps: [
+      'showUsername',
+      'showEmail',
+      'showFirstName',
+      'showLastName',
+    ],
     styles: [
-      { property: 'gap', label: 'Field Gap', type: 'number', unit: 'px', min: 8, max: 32 },
+      {
+        property: 'gap',
+        label: 'Field Gap',
+        type: 'number',
+        unit: 'px',
+        min: 8,
+        max: 32,
+      },
     ],
   },
   {
@@ -638,7 +645,14 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     defaultProps: { label: 'Username', placeholder: '', required: true },
     allowedProps: ['label', 'placeholder', 'required', 'autocomplete'],
     styles: [
-      { property: 'marginBottom', label: 'Margin Bottom', type: 'number', unit: 'px', min: 0, max: 24 },
+      {
+        property: 'marginBottom',
+        label: 'Margin Bottom',
+        type: 'number',
+        unit: 'px',
+        min: 0,
+        max: 24,
+      },
     ],
   },
   {
@@ -646,7 +660,12 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     label: 'Password Input',
     icon: 'password',
     description: 'Password field with visibility toggle',
-    defaultProps: { label: 'Password', placeholder: '', required: true, showForgotPassword: true },
+    defaultProps: {
+      label: 'Password',
+      placeholder: '',
+      required: true,
+      showForgotPassword: true,
+    },
     allowedProps: ['label', 'placeholder', 'required', 'showForgotPassword'],
     styles: [],
   },
@@ -659,8 +678,20 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     allowedProps: ['label', 'variant', 'fullWidth', 'disabled'],
     styles: [
       { property: 'backgroundColor', label: 'Background', type: 'color' },
-      { property: 'height', label: 'Height', type: 'number', unit: 'px', min: 32, max: 64 },
-      { property: 'borderRadius', label: 'Border Radius', type: 'text', unit: 'px' },
+      {
+        property: 'height',
+        label: 'Height',
+        type: 'number',
+        unit: 'px',
+        min: 32,
+        max: 64,
+      },
+      {
+        property: 'borderRadius',
+        label: 'Border Radius',
+        type: 'text',
+        unit: 'px',
+      },
     ],
   },
   {
@@ -696,8 +727,20 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     allowedProps: ['padding', 'shadow', 'bordered'],
     styles: [
       { property: 'backgroundColor', label: 'Background', type: 'color' },
-      { property: 'borderRadius', label: 'Border Radius', type: 'text', unit: 'px' },
-      { property: 'padding', label: 'Padding', type: 'number', unit: 'px', min: 0, max: 48 },
+      {
+        property: 'borderRadius',
+        label: 'Border Radius',
+        type: 'text',
+        unit: 'px',
+      },
+      {
+        property: 'padding',
+        label: 'Padding',
+        type: 'number',
+        unit: 'px',
+        min: 0,
+        max: 48,
+      },
     ],
   },
   {
@@ -741,7 +784,14 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     defaultProps: { providers: [], layout: 'vertical' },
     allowedProps: ['providers', 'layout'],
     styles: [
-      { property: 'gap', label: 'Button Gap', type: 'number', unit: 'px', min: 4, max: 24 },
+      {
+        property: 'gap',
+        label: 'Button Gap',
+        type: 'number',
+        unit: 'px',
+        min: 4,
+        max: 24,
+      },
     ],
   },
   {
@@ -753,7 +803,14 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     allowedProps: ['label', 'margin'],
     styles: [
       { property: 'borderColor', label: 'Color', type: 'color' },
-      { property: 'borderWidth', label: 'Width', type: 'number', unit: 'px', min: 1, max: 4 },
+      {
+        property: 'borderWidth',
+        label: 'Width',
+        type: 'number',
+        unit: 'px',
+        min: 1,
+        max: 4,
+      },
     ],
   },
   {
@@ -772,19 +829,18 @@ export const COMPONENT_DEFINITIONS: ComponentDefinition[] = [
     description: 'Forgot password link',
     defaultProps: { alignment: 'right' },
     allowedProps: ['alignment'],
-    styles: [
-      { property: 'color', label: 'Color', type: 'color' },
-    ],
+    styles: [{ property: 'color', label: 'Color', type: 'color' }],
   },
   {
     type: 'registrationLink',
     label: 'Register',
     icon: 'user-plus',
     description: 'New user registration link',
-    defaultProps: { text: "Don't have an account? Sign up", alignment: 'center' },
+    defaultProps: {
+      text: "Don't have an account? Sign up",
+      alignment: 'center',
+    },
     allowedProps: ['text', 'alignment'],
-    styles: [
-      { property: 'color', label: 'Color', type: 'color' },
-    ],
+    styles: [{ property: 'color', label: 'Color', type: 'color' }],
   },
 ];

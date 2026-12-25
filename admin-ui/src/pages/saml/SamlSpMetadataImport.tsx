@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { Button } from '../../components/ui';
 import { readSamlSpMetadata } from '../../api/samlServiceProviders';
 import { useT } from '../../i18n';
 import type { SamlSpMetadataFields } from '../../types';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useFormFeedback } from '../identity-providers/useFormFeedback';
 
 const INPUT =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
 const LABEL = 'mb-1.5 block text-sm font-medium text-muted';
 
 interface Props {
+  onPendingChange: (pending: boolean) => void;
   realmName: string;
   /** Fills the form; nothing is saved until the admin saves. */
   onImport: (fields: SamlSpMetadataFields) => void;
@@ -23,6 +25,7 @@ interface Props {
  * by the server into SP fields (it stores nothing), with its warnings.
  */
 export default function SamlSpMetadataImport({
+  onPendingChange,
   realmName,
   onImport,
   title,
@@ -32,7 +35,11 @@ export default function SamlSpMetadataImport({
   const [metadataXml, setMetadataXml] = useState('');
   const [metadataUrl, setMetadataUrl] = useState('');
 
-  const importMutation = useMutation({
+  const importMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    onMutate: () => onPendingChange(true),
+    onSettled: () => onPendingChange(false),
     mutationFn: () =>
       readSamlSpMetadata(
         realmName,
@@ -40,18 +47,25 @@ export default function SamlSpMetadataImport({
       ),
     onSuccess: (result) => onImport(result.fields),
   });
+  const source = useFormFeedback(
+    importMutation.error,
+    t('metadata.readFailed'),
+  );
 
   // Warnings come from the server and are shown as it sends them.
   const warnings = importMutation.data?.warnings ?? [];
 
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-semibold text-fg">{title ?? t('metadata.title')}</h3>
+      <h3 className="text-sm font-semibold text-fg">
+        {title ?? t('metadata.title')}
+      </h3>
       <div>
         <label htmlFor="saml-sp-metadata-xml" className={LABEL}>
           {t('metadata.xml')}
         </label>
         <textarea
+          {...source.field('xml')}
           id="saml-sp-metadata-xml"
           rows={4}
           dir="ltr"
@@ -59,8 +73,9 @@ export default function SamlSpMetadataImport({
           onChange={(e) => setMetadataXml(e.target.value)}
           placeholder={t('metadata.xmlPlaceholder')}
           className={`${INPUT} font-mono text-xs`}
-          disabled={disabled}
+          disabled={disabled || importMutation.isPending}
         />
+        {source.message('xml')}
       </div>
       <div className="flex items-end gap-2">
         <div className="flex-1">
@@ -68,6 +83,7 @@ export default function SamlSpMetadataImport({
             {t('metadata.url')}
           </label>
           <input
+            {...source.field('url')}
             id="saml-sp-metadata-url"
             type="url"
             dir="ltr"
@@ -75,20 +91,24 @@ export default function SamlSpMetadataImport({
             onChange={(e) => setMetadataUrl(e.target.value)}
             placeholder="https://sp.example.com/saml/metadata"
             className={INPUT}
-            disabled={disabled}
+            disabled={disabled || importMutation.isPending}
           />
+          {source.message('url')}
         </div>
-        <button
-          type="button"
-          disabled={disabled || importMutation.isPending || (!metadataXml.trim() && !metadataUrl.trim())}
+        <Button
+          variant="secondary"
+          loading={importMutation.isPending}
+          loadingLabel={t('metadata.reading')}
+          disabled={disabled || (!metadataXml.trim() && !metadataUrl.trim())}
           onClick={() => importMutation.mutate()}
-          className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
         >
-          {importMutation.isPending ? t('metadata.reading') : t('metadata.import')}
-        </button>
+          {t('metadata.import')}
+        </Button>
       </div>
       {importMutation.isSuccess && (
-        <p className="text-xs text-success-fg">{t('metadata.filled')}</p>
+        <p role="status" className="text-xs text-success-fg">
+          {t('metadata.filled')}
+        </p>
       )}
       {importMutation.isSuccess && warnings.length > 0 && (
         <div className="rounded-md bg-warning-soft p-3 text-xs text-warning-fg">
@@ -100,11 +120,7 @@ export default function SamlSpMetadataImport({
           </ul>
         </div>
       )}
-      {importMutation.isError && (
-        <p role="alert" className="text-xs text-danger-fg">
-          {getErrorMessage(importMutation.error, t('metadata.readFailed'))}
-        </p>
-      )}
+      {source.summary}
     </div>
   );
 }

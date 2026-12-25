@@ -1,5 +1,7 @@
 import { useState, type FormEvent, useCallback } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { isAuthInterruption } from '../../../api/client';
+import { useWizardFields } from './useWizardFields';
+import { useActionMutation } from '../../../hooks/useActionMutation';
 import { saveAdminAccount, type AdminAccountData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
@@ -66,15 +68,21 @@ export default function AdminAccountStep() {
 
   const passwordStrength = evaluatePasswordStrength(form.password);
   const { checks } = passwordStrength;
-  const passwordsMatch = confirmPassword === '' || form.password === confirmPassword;
-  const unchanged = !!draft.adminUsername && form.username === draft.adminUsername && form.email === draft.adminEmail;
+  const passwordsMatch =
+    confirmPassword === '' || form.password === confirmPassword;
+  const unchanged =
+    !!draft.adminUsername &&
+    form.username === draft.adminUsername &&
+    form.email === draft.adminEmail;
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    success: ['setup-wizard', 'admin.saved'],
     mutationKey: ['setup-wizard'],
     gcTime: 0,
     mutationFn: () => saveAdminAccount(form),
     onSuccess: next,
   });
+  const field = useWizardFields(mutation.error);
 
   const handleSubmit = useCallback(
     (e: FormEvent) => {
@@ -96,7 +104,12 @@ export default function AdminAccountStep() {
         return;
       }
 
-      if (!checks.length || !checks.uppercase || !checks.lowercase || !checks.number) {
+      if (
+        !checks.length ||
+        !checks.uppercase ||
+        !checks.lowercase ||
+        !checks.number
+      ) {
         setLocalError(t('admin.tooWeak'));
         return;
       }
@@ -110,19 +123,21 @@ export default function AdminAccountStep() {
     <div className="max-w-xl">
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-fg">{t('admin.title')}</h2>
-        <p className="mt-1 text-sm text-subtle">
-          {t('admin.subtitle')}
-        </p>
+        <p className="mt-1 text-sm text-subtle">{t('admin.subtitle')}</p>
       </div>
 
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <label htmlFor="username" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="username"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('form.username')}
           </label>
           <input
             id="username"
             name="username"
+            {...field('username')}
             type="text"
             minLength={3}
             required
@@ -131,18 +146,20 @@ export default function AdminAccountStep() {
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             placeholder={t('admin.usernamePlaceholder')}
           />
-          <p className="mt-1 text-xs text-subtle">
-            {t('admin.usernameHint')}
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('admin.usernameHint')}</p>
         </div>
 
         <div>
-          <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="email"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('admin.email')}
           </label>
           <input
             id="email"
             name="email"
+            {...field('email')}
             type="email"
             dir="ltr"
             required
@@ -151,30 +168,40 @@ export default function AdminAccountStep() {
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             placeholder="admin@example.com"
           />
-          <p className="mt-1 text-xs text-subtle">
-            {t('admin.emailHint')}
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('admin.emailHint')}</p>
         </div>
 
         <div>
-          <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="password"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('form.password')}
           </label>
           <PasswordInput
             id="password"
             name="password"
+            {...field('password')}
             autoComplete="new-password"
             required={!unchanged || !!confirmPassword}
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
-          {unchanged && <p className="mt-1 text-xs text-subtle">{t('admin.savedPassword')}</p>}
+          {unchanged && (
+            <p className="mt-1 text-xs text-subtle">
+              {t('admin.savedPassword')}
+            </p>
+          )}
           {form.password && (
             <div className="mt-2">
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-xs text-subtle">{t('admin.strength')}</span>
-                <span className={`text-xs font-medium ${passwordStrength.level === 'weak' ? 'text-danger' : passwordStrength.level === 'fair' ? 'text-warning' : passwordStrength.level === 'good' ? 'text-info' : 'text-success'}`}>
+                <span className="text-xs text-subtle">
+                  {t('admin.strength')}
+                </span>
+                <span
+                  className={`text-xs font-medium ${passwordStrength.level === 'weak' ? 'text-danger' : passwordStrength.level === 'fair' ? 'text-warning' : passwordStrength.level === 'good' ? 'text-info' : 'text-success'}`}
+                >
                   {t(`admin.strength.${passwordStrength.level}`)}
                 </span>
               </div>
@@ -206,7 +233,10 @@ export default function AdminAccountStep() {
         </div>
 
         <div>
-          <label htmlFor="confirmPassword" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="confirmPassword"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('admin.confirmPassword')}
           </label>
           <PasswordInput
@@ -234,7 +264,7 @@ export default function AdminAccountStep() {
           </div>
         )}
 
-        {mutation.isError && (
+        {mutation.isError && !isAuthInterruption(mutation.error) && (
           <div
             role="alert"
             aria-live="assertive"

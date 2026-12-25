@@ -55,5 +55,16 @@
   "bindings.client": "العميل",
   "bindings.flow": "المسار",
   "bindings.flowForClient": "مسار العميل {{clientId}}",
-  "bindings.saved": "حُفظ الربط."
+  "bindings.saved": "حُفظ الربط.",
+  "list.seed": "إضافة المسارات الافتراضية",
+  "list.seedMessage": "هل تريد إضافة المسارات المدمجة الناقصة إلى هذا المجال؟ ستُتخطى الأسماء الموجودة وتبقى كل الارتباطات كما هي.",
+  "list.seeded": "المسارات الافتراضية متاحة الآن.",
+  "list.created": "أُنشئ مسار المصادقة.",
+  "list.duplicated": "نُسخ مسار المصادقة.",
+  "list.deleted": "حُذف مسار المصادقة.",
+  "editor.validate": "التحقق من المسار المحفوظ",
+  "editor.valid": "المسار المحفوظ صالح.",
+  "editor.invalid": "توجد أخطاء في المسار المحفوظ.",
+  "editor.saved": "حُفظ مسار المصادقة.",
+  "editor.notFound": "مسار المصادقة غير موجود."
 }

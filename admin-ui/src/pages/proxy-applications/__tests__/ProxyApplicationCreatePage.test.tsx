@@ -68,6 +68,29 @@ describe('ProxyApplicationCreatePage', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps the form mounted while the client list is retried', async () => {
+    let failed = true;
+    server.use(
+      http.get('/admin/realms/:name/clients', () =>
+        failed
+          ? HttpResponse.json({}, { status: 500 })
+          : HttpResponse.json([{ id: 'db-app', clientId: 'app' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderCreate();
+    const submit = screen.getByRole('button', { name: 'Create Application' });
+    await user.type(screen.getByLabelText('Name'), 'Reports');
+    expect(submit).toBeDisabled();
+    failed = false;
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('option', { name: 'app' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Reports');
+    expect(submit).toBeEnabled();
+  });
+
   it('sends the allowed roles and groups, one per line', async () => {
     let body: Record<string, unknown> | undefined;
     server.use(
@@ -102,6 +125,13 @@ describe('ProxyApplicationCreatePage', () => {
     );
 
     await waitFor(() => expect(body).toBeDefined());
+    expect(body).toMatchObject({
+      cookieTtl: 28800,
+      userHeader: 'X-Forwarded-User',
+      emailHeader: 'X-Forwarded-Email',
+      nameHeader: 'X-Forwarded-Preferred-Username',
+      groupsHeader: 'X-Forwarded-Groups',
+    });
     expect(body!.allowedRoles).toEqual(['admin', 'my-app:viewer']);
     expect(body!.allowedGroups).toEqual(['/ops']);
   });
