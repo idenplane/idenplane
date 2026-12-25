@@ -60,7 +60,9 @@ describe('UserListPage', () => {
   it('renders the Create User button', async () => {
     renderUserList();
     await screen.findByText('alice');
-    expect(screen.getByRole('button', { name: /create user/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /create user/i }),
+    ).toBeInTheDocument();
   });
 
   it('shows an empty-state message when there are no users', async () => {
@@ -75,31 +77,46 @@ describe('UserListPage', () => {
 
   it('keeps load failures distinct from empty results and retries', async () => {
     server.use(
-      http.get('/admin/realms/:name/users', () =>
-        HttpResponse.json({ message: 'private diagnostic' }, { status: 500 }), { once: true }),
+      http.get(
+        '/admin/realms/:name/users',
+        () =>
+          HttpResponse.json({ message: 'private diagnostic' }, { status: 500 }),
+        { once: true },
+      ),
     );
     renderUserList();
-    expect(await screen.findByRole('alert')).toHaveTextContent(/failed to load users/i);
-    expect(screen.queryByText(/no users|private diagnostic/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /failed to load users/i,
+    );
+    expect(
+      screen.queryByText(/no users|private diagnostic/i),
+    ).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('alice')).toBeInTheDocument();
   });
 
   it('keeps a 403 on the list in a single inline alert', async () => {
-    server.use(http.get('/admin/realms/:name/users', () =>
-      HttpResponse.json({ message: 'hidden details' }, { status: 403 })));
+    server.use(
+      http.get('/admin/realms/:name/users', () =>
+        HttpResponse.json({ message: 'hidden details' }, { status: 403 }),
+      ),
+    );
     renderUserList();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/failed to load users/i);
     expect(alert).toHaveTextContent(/admin role/i);
-    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Dismiss' }),
+    ).not.toBeInTheDocument();
   });
 
   it('does not render pagination when only one page exists', async () => {
     renderUserList();
     await screen.findByText('alice');
     // Default mock returns 2 users with PAGE_SIZE=20 – no pagination needed
-    expect(screen.queryByRole('button', { name: /previous/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /previous/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps the previous rows busy and prevents repeated paging while the next page loads', async () => {
@@ -138,7 +155,10 @@ describe('UserListPage', () => {
       await userEvent.click(next);
       expect(previous).toBeDisabled();
       expect(next).toBeDisabled();
-      expect(screen.getByText('user0').closest('tbody')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByText('user0').closest('tbody')).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
     } finally {
       nextPage.resolve();
     }
@@ -156,6 +176,32 @@ describe('UserListPage', () => {
 });
 
 describe('UserListPage search filters', () => {
+  it('retries just the failed group picker without losing search text', async () => {
+    server.use(
+      http.get(
+        '/admin/realms/:name/groups',
+        () => new HttpResponse(null, { status: 503 }),
+        { once: true },
+      ),
+      http.get('/admin/realms/:name/groups', () =>
+        HttpResponse.json([{ id: 'g1', name: 'Reviewers' }]),
+      ),
+      http.get('/admin/realms/:name/clients', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/roles', () => HttpResponse.json([])),
+    );
+    renderUserList();
+    await userEvent.type(screen.getByLabelText('Search'), 'review');
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to load available groups.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('option', { name: 'Reviewers' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Search')).toHaveValue('review');
+  });
+
   it('sends the search, attribute, group and exact filters', async () => {
     const seen: URLSearchParams[] = [];
     server.use(

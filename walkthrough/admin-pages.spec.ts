@@ -795,7 +795,11 @@ for (const owner of ['user', 'group'] as const) {
       expect(await reloadAssignments(page, api, reopen)).toContainEqual(expect.objectContaining({ id: role.id }));
       const removeRole = page.locator('span').filter({ hasText: /^report-reader$/ }).getByRole('button');
       await expect(removeRole).toBeVisible();
-      await consoleMutation(page, 'DELETE', api, () => removeRole.click());
+      await consoleMutation(page, 'DELETE', api, async () => {
+        await removeRole.click();
+        if (owner === 'user')
+          await button(page.getByRole('alertdialog'), 'Confirm').click();
+      });
       expect(await reloadAssignments(page, api, reopen)).not.toContainEqual(expect.objectContaining({ id: role.id }));
       await expect(picker.locator('option[value="report-reader"]')).toHaveText('report-reader');
       await expect(removeRole).toHaveCount(0);
@@ -819,7 +823,10 @@ for (const owner of ['Realm', 'Client']) {
     await consoleMutation(page, 'POST', api, () => button(page, 'Add').click());
     await reloadAssignments(page, api, reopen);
     await expect(composite).toHaveAttribute('aria-checked', 'true');
-    await consoleMutation(page, 'DELETE', api, () => button(page, 'Remove reader').click());
+    await button(page, 'Remove reader').click();
+    await consoleMutation(page, 'DELETE', api, () =>
+      button(page.getByRole('alertdialog'), 'Confirm').click(),
+    );
     expect(await reloadAssignments(page, api, reopen)).toEqual([]);
     await expect(composite).toHaveAttribute('aria-checked', 'false');
   });
@@ -837,7 +844,10 @@ test('User / Groups', async ({ page, realm }) => {
   await reloadAssignments(page, api);
   const leave = button(page, 'Remove from Readers');
   await expect(leave).toBeVisible();
-  await consoleMutation(page, 'DELETE', api + '/' + group.id, () => leave.click());
+  await leave.click();
+  await consoleMutation(page, 'DELETE', api + '/' + group.id, () =>
+    button(page.getByRole('alertdialog'), 'Confirm').click(),
+  );
   expect(await reloadAssignments(page, api)).toEqual([]);
   await expect(picker.locator(`option[value="${group.id}"]`)).toHaveText('Readers');
 });
@@ -902,7 +912,10 @@ test('User / Password and security', async ({ page, realm }) => {
   await page.goto(realm.ui + path);
   const next = 'Changed-' + suffix() + '-42!';
   await page.locator('#field-user-newPassword').fill(next);
-  await consoleMutation(page, 'PUT', realm.api + path + '/reset-password', () => button(page, 'Reset Password').click());
+  await button(page, 'Reset Password').click();
+  await consoleMutation(page, 'PUT', realm.api + path + '/reset-password', () =>
+    button(page.getByRole('alertdialog'), 'Confirm').click(),
+  );
   await loadWithQueries(page, () => page.reload(), realm.api + path + '/mfa/status');
   await expect(page.getByRole('heading', { name: username })).toBeVisible();
   await expect(page.locator('#field-user-newPassword')).toHaveValue('');
