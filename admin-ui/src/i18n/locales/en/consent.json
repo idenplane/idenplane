@@ -80,7 +80,7 @@
   "userPanel.noScopes": "No scopes",
   "userPanel.granted": "Granted {{date}}",
   "userPanel.empty.title": "No consents found",
-  "userPanel.empty.message": "This user has not granted any consents yet.",
+  "userPanel.empty.message": "This user has no active consents.",
   "userPanel.emptyHistory.title": "No consent history",
   "userPanel.emptyHistory.message": "This user has no recorded consent activity.",
   "userPanel.history.action": "Action",
@@ -91,5 +91,17 @@
   "userPanel.action.revoked": "Revoked",
   "userPanel.action.updated": "Updated",
   "userPanel.action.expired": "Expired",
-  "userPanel.pagination": "Showing {{from}} to {{to}} of {{total}} entries"
+  "userPanel.pagination": "Showing {{from}} to {{to}} of {{total}} entries",
+  "userPanel.current": "Current Consents",
+  "userPanel.loadFailed": "Failed to load current consents.",
+  "userPanel.historyFailed": "Failed to load consent history.",
+  "userPanel.revoke": "Revoke consent",
+  "userPanel.revokeLabel": "Revoke consent for {{client}}",
+  "userPanel.revokeAll": "Revoke all consents",
+  "userPanel.confirm": "Revoke the consent {{username}} granted to {{client}}? This leaves existing sessions active.",
+  "userPanel.confirmAll": "Revoke all consents granted by {{username}}? This leaves existing sessions active.",
+  "userPanel.revoked": "Consent revoked.",
+  "userPanel.allRevoked_one": "{{count}} consent revoked.",
+  "userPanel.allRevoked_other": "{{count}} consents revoked.",
+  "userPanel.alreadyRevoked": "There was no matching consent left to revoke."
 }

@@ -159,6 +159,7 @@ describe('Admin settings request bodies', () => {
     const existing = await screen.findByRole('checkbox', { name: 'Require MFA for reviewer' });
     expect(existing).toBeChecked();
     await user.click(existing);
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(updated).toEqual({ requireMfa: false }));
     await user.click(screen.getByRole('button', { name: 'Create Role' }));
     await user.type(screen.getByLabelText('Role Name'), 'manager');

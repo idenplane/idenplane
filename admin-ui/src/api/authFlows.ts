@@ -106,7 +106,15 @@ export async function deleteAuthFlow(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/auth-flows/${id}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/${id}`,
+  );
+}
+
+export async function seedDefaultFlows(realmName: string): Promise<void> {
+  await apiClient.post(
+    `/realms/${encodeURIComponent(realmName)}/auth-flows/seed-defaults`,
+  );
 }
 
 export async function validateAuthFlow(

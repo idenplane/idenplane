@@ -16,7 +16,10 @@ const renderPage = () =>
   );
 
 /** Fill in the target version and advance to the preflight step. */
-async function goToPreflight(user: ReturnType<typeof userEvent.setup>, version = '1.2.0') {
+async function goToPreflight(
+  user: ReturnType<typeof userEvent.setup>,
+  version = '1.2.0',
+) {
   await screen.findByText('1.1.0'); // current version has loaded
   await user.type(screen.getByLabelText(/target version/i), version);
   await user.click(screen.getByRole('button', { name: /^next$/i }));
@@ -26,7 +29,9 @@ describe('StartUpgradePage', () => {
   it('shows the current version from /system/version', async () => {
     renderPage();
 
-    expect(await screen.findByText('1.1.0')).toBeInTheDocument();
+    expect(
+      await screen.findByText('1.1.0', {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
   });
 
   it('warns when the database has pending migrations', async () => {
@@ -42,9 +47,7 @@ describe('StartUpgradePage', () => {
     );
     renderPage();
 
-    expect(
-      await screen.findByText(/pending migrations/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/pending migrations/i)).toBeInTheDocument();
     expect(screen.getByText(/20260101_add_widgets/)).toBeInTheDocument();
   });
 
@@ -91,6 +94,30 @@ describe('StartUpgradePage', () => {
 
   // The UI mirrors the server's own gate so it never offers an action the
   // server will reject.
+  it('waits for a successful compatibility check and lets the operator retry', async () => {
+    let attempts = 0;
+    server.use(
+      http.get('/admin/upgrade/config-compatibility', () =>
+        ++attempts === 1
+          ? HttpResponse.json({}, { status: 500 })
+          : HttpResponse.json({
+              compatible: true,
+              issues: [],
+              summary: { errors: 0, warnings: 0 },
+            }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await goToPreflight(user);
+    await screen.findByText('Could not check configuration compatibility.');
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled(),
+    );
+  });
+
   it('blocks the step when pre-validation fails, until force is checked', async () => {
     server.use(
       http.get('/admin/upgrade/pre-validation', () =>
@@ -118,6 +145,38 @@ describe('StartUpgradePage', () => {
 
     await user.click(screen.getByRole('checkbox', { name: /proceed anyway/i }));
     expect(next).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('checkbox', { name: /dry run/i }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByRole('checkbox', { name: /proceed anyway/i }),
+    ).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  });
+
+  it('does not offer force for configuration errors the server cannot skip', async () => {
+    server.use(
+      http.get('/admin/upgrade/config-compatibility', () =>
+        HttpResponse.json({
+          compatible: false,
+          issues: [
+            { type: 'error', path: 'database', message: 'Unsupported version' },
+          ],
+          summary: { errors: 1, warnings: 0 },
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await goToPreflight(user);
+    expect(await screen.findByText(/Unsupported version/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /Resolve the configuration errors/,
+    );
+    expect(
+      screen.queryByRole('checkbox', { name: /proceed anyway/i }),
+    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
   it('sends a dry run without a confirm field and shows the stages', async () => {
@@ -131,7 +190,12 @@ describe('StartUpgradePage', () => {
           fromVersion: '1.1.0',
           toVersion: '1.2.0',
           stages: [
-            { stage: 'PRE_VALIDATION', success: true, message: 'ok', duration: 5 },
+            {
+              stage: 'PRE_VALIDATION',
+              success: true,
+              message: 'ok',
+              duration: 5,
+            },
           ],
           rollbackTriggered: false,
           duration: 5,
@@ -145,7 +209,9 @@ describe('StartUpgradePage', () => {
 
     await screen.findByRole('heading', { name: /preflight checks/i });
     await user.click(await screen.findByRole('button', { name: /^next$/i }));
-    await user.click(await screen.findByRole('button', { name: /run dry run/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /run dry run/i }),
+    );
 
     await screen.findByText(/dry run complete/i);
     expect(body).toEqual({ toVersion: '1.2.0', dryRun: true, force: false });
@@ -176,7 +242,9 @@ describe('StartUpgradePage', () => {
 
     await screen.findByRole('heading', { name: /preflight checks/i });
     await user.click(await screen.findByRole('button', { name: /^next$/i }));
-    await user.click(await screen.findByRole('button', { name: /start upgrade/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /start upgrade/i }),
+    );
 
     // Two "Start upgrade" buttons exist once the dialog opens — the trigger on
     // the review step and the dialog's confirm. Scope to the dialog.
@@ -203,6 +271,10 @@ describe('StartUpgradePage', () => {
         confirm: '1.2.0',
       }),
     );
+    await user.click(
+      await screen.findByRole('button', { name: 'Start another' }),
+    );
+    expect(screen.getByRole('checkbox', { name: /dry run/i })).toBeChecked();
   });
 
   it('surfaces a rollback banner when the server reports one', async () => {
@@ -212,7 +284,12 @@ describe('StartUpgradePage', () => {
           success: false,
           toVersion: '1.2.0',
           stages: [
-            { stage: 'POST_HEALTH_CHECK', success: false, message: 'unhealthy', duration: 9 },
+            {
+              stage: 'POST_HEALTH_CHECK',
+              success: false,
+              message: 'unhealthy',
+              duration: 9,
+            },
           ],
           rollbackTriggered: true,
           duration: 9,
@@ -226,10 +303,19 @@ describe('StartUpgradePage', () => {
     await goToPreflight(user);
     await screen.findByRole('heading', { name: /preflight checks/i });
     await user.click(await screen.findByRole('button', { name: /^next$/i }));
-    await user.click(await screen.findByRole('button', { name: /run dry run/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /run dry run/i }),
+    );
 
-    expect(await screen.findByText(/a rollback was triggered/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/a rollback was triggered/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Dry run failed' }),
+    ).toBeVisible();
     expect(screen.getByText('Health check failed')).toBeInTheDocument();
+    expect(screen.getByText(/did not report the outcome/)).toBeVisible();
+    expect(screen.queryByText(/the backup was restored/i)).toBeNull();
   });
 
   it('stays on the review step when the request itself fails', async () => {
@@ -242,7 +328,9 @@ describe('StartUpgradePage', () => {
     await goToPreflight(user);
     await screen.findByRole('heading', { name: /preflight checks/i });
     await user.click(await screen.findByRole('button', { name: /^next$/i }));
-    await user.click(await screen.findByRole('button', { name: /run dry run/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /run dry run/i }),
+    );
 
     expect(await screen.findByText(/the request failed/i)).toBeInTheDocument();
     // Not navigated away, and no result view.

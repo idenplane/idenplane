@@ -8,7 +8,7 @@
   "status.provisioning": "التزويد عبر SCIM",
   "status.provisioningHint": "عند التعطيل، تُرجع طلبات المستخدمين والمجموعات والعمليات المجمّعة الرمز 401. تظل نقاط نهاية الاكتشاف متاحة للجميع. يسري الحفظ على الإعدادات الثلاثة.",
   "status.loading": "جارٍ تحميل الحالة...",
-  "status.loadFailed": "تعذّر تحميل إعدادات SCIM. أعد تحميل الصفحة قبل إجراء أي تغييرات.",
+  "status.loadFailed": "تعذّر تحميل إعدادات SCIM.",
   "status.activeTokens": "الرموز النشطة",
   "status.userAutocreate": "إنشاء المستخدمين تلقائيًا",
   "status.userAutocreateHint": "عند التعطيل، يُرجع إنشاء المستخدمين الرمز 403، حتى ضمن العمليات المجمّعة. يظل بإمكان العملاء الذين لديهم النطاقات اللازمة قراءة بيانات المستخدمين الحاليين وتحديثها وتعطيل حساباتهم.",
@@ -63,5 +63,18 @@
   "mappings.loading": "جارٍ تحميل التعيينات...",
   "mappings.empty": "لا توجد تعيينات خصائص مخصصة.",
   "mappings.deleteTitle": "حذف تعيين الخاصية",
-  "mappings.deleteMessage": "هل تريد بالتأكيد إزالة تعيين الخاصية هذا؟"
+  "mappings.deleteMessage": "هل تريد بالتأكيد إزالة تعيين الخاصية هذا؟",
+  "tokens.enabled": "فُعّل رمز SCIM.",
+  "tokens.disableTitle": "هل تريد تعطيل رمز SCIM؟",
+  "tokens.disableMessage": "ستفقد التطبيقات التي تستخدم هذا الرمز إمكانية الوصول إلى أن تعيد تفعيله.",
+  "tokens.revokeTitle": "هل تريد إبطال رمز SCIM؟",
+  "tokens.revokeMessage": "ستفقد التطبيقات التي تستخدم هذا الرمز إمكانية الوصول فورًا. لا يمكنك التراجع عن هذا الإجراء.",
+  "tokens.revokeDone": "أُبطل رمز SCIM.",
+  "tokens.deleteDone": "حُذف رمز SCIM.",
+  "tokens.disableDone": "عُطّل رمز SCIM.",
+  "tokens.copyFailed": "تعذّر نسخ الرمز. حدّده وانسخه يدويًا.",
+  "mappings.added": "أُضيف تعيين الخاصية.",
+  "mappings.deleted": "حُذف تعيين الخاصية.",
+  "status.disableTitle": "هل تريد تعطيل تزويد SCIM؟",
+  "status.disableMessage": "سيفقد العملاء إمكانية الوصول إلى المستخدمين والمجموعات والعمليات المجمّعة إلى أن تعيد تفعيل SCIM."
 }
