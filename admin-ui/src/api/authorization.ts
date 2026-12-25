@@ -91,6 +91,28 @@ export interface PolicyTestResult {
   detail: unknown;
 }
 
+export interface PolicyEvaluationRequest extends PolicyTestRequest {
+  clientId?: string;
+}
+
+export interface PolicyEvaluation {
+  decision: 'ALLOW' | 'DENY';
+  reason: string;
+  matchedPolicies: unknown[];
+  evaluatedCount: number;
+}
+
+export async function evaluatePolicies(
+  realmName: string,
+  request: PolicyEvaluationRequest,
+): Promise<PolicyEvaluation> {
+  const { data } = await apiClient.post<PolicyEvaluation>(
+    `/realms/${encodeURIComponent(realmName)}/policies/evaluate`,
+    request,
+  );
+  return data;
+}
+
 export async function getPolicies(realmName: string): Promise<AuthPolicy[]> {
   const { data } = await apiClient.get<AuthPolicy[]>(
     `/realms/${encodeURIComponent(realmName)}/policies`,
@@ -98,7 +120,10 @@ export async function getPolicies(realmName: string): Promise<AuthPolicy[]> {
   return data;
 }
 
-export async function getPolicy(realmName: string, id: string): Promise<AuthPolicy> {
+export async function getPolicy(
+  realmName: string,
+  id: string,
+): Promise<AuthPolicy> {
   const { data } = await apiClient.get<AuthPolicy>(
     `/realms/${encodeURIComponent(realmName)}/policies/${id}`,
   );
@@ -128,8 +153,13 @@ export async function updatePolicy(
   return data;
 }
 
-export async function deletePolicy(realmName: string, id: string): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/policies/${id}`);
+export async function deletePolicy(
+  realmName: string,
+  id: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/policies/${id}`,
+  );
 }
 
 export async function testPolicy(
@@ -150,11 +180,15 @@ export interface UserDecisionRequest {
   action: string;
   /** Decide as this client: its client-scoped policies apply too. */
   clientId?: string;
-  resource?: { type?: string; id?: string; attributes?: Record<string, unknown> };
+  resource?: PolicyTestRequest['resource'];
+  environment?: PolicyTestRequest['environment'] & {
+    attributes?: Record<string, unknown>;
+  };
 }
 
 export interface UserDecision {
   decision: 'PERMIT' | 'DENY' | 'NOT_APPLICABLE';
+  reason?: string;
   policies: string[];
   /** The subject the server built from the user. */
   subject: Record<string, unknown>;

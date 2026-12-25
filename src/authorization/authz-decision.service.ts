@@ -22,7 +22,7 @@ export interface DecisionQuestion {
 
 export interface UserDecisions {
   subject: DecisionSubject;
-  results: DecisionOutcome[];
+  results: (DecisionOutcome & { reason?: string })[];
 }
 
 /**
@@ -87,7 +87,12 @@ export class AuthzDecisionService {
     realm: Pick<Realm, 'id' | 'name'>,
     userId: string,
     questions: DecisionQuestion[],
-    options: { clientId?: string; claims?: Record<string, unknown> } = {},
+    options: {
+      clientId?: string;
+      claims?: Record<string, unknown>;
+      /** Only the admin test may disclose policy names. */
+      includeReason?: boolean;
+    } = {},
   ): Promise<UserDecisions | null> {
     const subject = await this.subjects.forUser(
       realm.id,
@@ -96,13 +101,22 @@ export class AuthzDecisionService {
     );
     if (!subject) return null;
     const now = new Date();
-    const results: DecisionOutcome[] = [];
+    const results: UserDecisions['results'] = [];
     for (const question of questions) {
-      const { decision, policies } = await this.authorization.decide(
-        realm,
-        decisionRequest(subject, question, options.clientId, now),
-      );
-      results.push({ decision, policies });
+      const { decision, policies, evaluation } =
+        await this.authorization.decide(
+          realm,
+          decisionRequest(subject, question, options.clientId, now),
+        );
+      const result: UserDecisions['results'][number] = { decision, policies };
+      if (options.includeReason) {
+        // The two-valued evaluator calls a non-match a default deny.
+        result.reason =
+          decision === 'NOT_APPLICABLE'
+            ? 'No matching policy'
+            : evaluation.reason;
+      }
+      results.push(result);
     }
     return { subject, results };
   }

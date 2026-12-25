@@ -457,6 +457,8 @@ POST /admin/realms/import
 
 Creates a realm from an export file. Requires the `super-admin` role.
 
+In the admin console, **Import Realm** keeps existing realms by default. To replace one, select **Overwrite existing realm** before choosing the file. Check the realm name and confirm the replacement. This deletes all existing data in that realm, including users, sessions and signing keys. You cannot replace the master realm.
+
 ### Query Parameters
 
 | Parameter | Default | Description |

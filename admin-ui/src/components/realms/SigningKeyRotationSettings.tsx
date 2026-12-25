@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useFormSeed } from '../../hooks/useFormSeed';
+import { useRealmSettings } from './useRealmSettings';
+import { QueryState } from '../ui';
+import { useQuery } from '@tanstack/react-query';
 import type { Realm } from '../../types';
-import { getSigningKeyRotation, updateRealm } from '../../api/realms';
-import { usePermissions } from '../../hooks/usePermissions';
-import { MutationStatusBanner } from '../ui/MutationStatusBanner';
+import { getSigningKeyRotation } from '../../api/realms';
 import { useT, useFormat } from '../../i18n';
 
 type Props = { realm: Realm };
@@ -29,44 +29,23 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
   const format = useFormat();
   const when = (iso: string | null): string =>
     iso ? format.dateTime(iso) : '-';
-  const { canManageServer } = usePermissions();
-  const queryClient = useQueryClient();
   const scheduleKey = ['realm-signing-key-rotation', realm.name];
-  const { data: schedule } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: scheduleKey,
     queryFn: () => getSigningKeyRotation(realm.name),
   });
 
-  const [form, setForm] = useState(() => seedFromRealm(realm));
-  const [seededRealm, setSeededRealm] = useState(realm);
-  if (realm !== seededRealm) {
-    setSeededRealm(realm);
-    setForm(seedFromRealm(realm));
-  }
-
-  const save = useMutation({
-    mutationFn: () => updateRealm(realm.name, form),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
-      queryClient.invalidateQueries({ queryKey: scheduleKey });
-      queryClient.invalidateQueries({
-        queryKey: ['realm-signing-keys', realm.name],
-      });
-    },
-  });
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    save.mutate();
-  }
-
-  const on = form.signingKeyRotationDays > 0;
+  const schedule = query.data;
+  const [form, setForm] = useFormSeed(realm, seedFromRealm);
+  const { formProps, field, footer } = useRealmSettings(
+    realm.name,
+    'rotation',
+    form,
+  );
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="space-y-4 border-t border-line pt-6"
-    >
+    <form {...formProps} className="space-y-4 border-t border-line pt-6">
       <div>
         <h3 className="text-base font-semibold text-fg">
           {t('rotation.title')}
@@ -87,6 +66,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             type="number"
             min={0}
             max={3650}
+            {...field('signingKeyRotationDays')}
             value={form.signingKeyRotationDays}
             onChange={(e) =>
               setForm({
@@ -112,6 +92,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             type="number"
             min={0}
             max={720}
+            {...field('signingKeyPrePublishHours')}
             value={form.signingKeyPrePublishHours}
             onChange={(e) =>
               setForm({
@@ -137,6 +118,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             type="number"
             min={0}
             max={3650}
+            {...field('signingKeyRetainDays')}
             value={form.signingKeyRetainDays}
             onChange={(e) =>
               setForm({ ...form, signingKeyRetainDays: Number(e.target.value) })
@@ -144,7 +126,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             className={inputClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            {schedule
+            {schedule && !query.isError
               ? t('rotation.retainHintDays', {
                   count: schedule.effectiveRetainDays,
                 })
@@ -153,48 +135,40 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
         </div>
       </div>
 
-      {schedule && (
-        <dl className="grid grid-cols-1 gap-2 rounded-md bg-sunken p-4 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-subtle">{t('rotation.nextPublished')}</dt>
-            <dd className="text-fg" data-testid="next-publish">
-              {schedule.rotationDays > 0 || schedule.nextPublishAt
-                ? when(schedule.nextPublishAt)
-                : t('rotation.off')}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-subtle">{t('rotation.nextSigns')}</dt>
-            <dd className="text-fg" data-testid="next-activation">
-              {when(schedule.nextActivationAt)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-subtle">{t('rotation.replacedKept')}</dt>
-            <dd className="text-fg">
-              {schedule.rotationDays > 0
-                ? t('rotation.days', { count: schedule.effectiveRetainDays })
-                : t('rotation.untilRetired')}
-            </dd>
-          </div>
-        </dl>
-      )}
-
-      <MutationStatusBanner
-        mutation={save}
-        successMessage={on ? t('rotation.saved') : t('rotation.turnedOff')}
-        errorFallback={t('rotation.saveFailed')}
-      />
-
-      <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={!canManageServer || save.isPending}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-        >
-          {save.isPending ? t('saving') : t('rotation.save')}
-        </button>
-      </div>
+      <QueryState
+        query={query}
+        loading={t('rotation.loading')}
+        failed={t('rotation.loadFailed')}
+        notFound={t('rotation.notFound')}
+      >
+        {schedule && (
+          <dl className="grid grid-cols-1 gap-2 rounded-md bg-sunken p-4 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-subtle">{t('rotation.nextPublished')}</dt>
+              <dd className="text-fg" data-testid="next-publish">
+                {schedule.rotationDays > 0 || schedule.nextPublishAt
+                  ? when(schedule.nextPublishAt)
+                  : t('rotation.off')}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-subtle">{t('rotation.nextSigns')}</dt>
+              <dd className="text-fg" data-testid="next-activation">
+                {when(schedule.nextActivationAt)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-subtle">{t('rotation.replacedKept')}</dt>
+              <dd className="text-fg">
+                {schedule.rotationDays > 0
+                  ? t('rotation.days', { count: schedule.effectiveRetainDays })
+                  : t('rotation.untilRetired')}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </QueryState>
+      {footer}
     </form>
   );
 }
