@@ -5,7 +5,7 @@
   "list.fingerprintSha1": "SHA-1 fingerprint",
   "list.title": "SAML Service Providers",
   "list.add": "Add Service Provider",
-  "list.loadFailed": "Failed to load data: {{message}}",
+  "list.loadFailed": "Could not load SAML service providers.",
   "list.loading": "Loading service providers...",
   "list.empty": "No SAML service providers configured.",
   "list.columns.name": "Name",
@@ -83,5 +83,11 @@
   "attributes.userAttribute": "User Attribute",
   "attributes.valuePlaceholder": "email, id or a custom attribute",
   "attributes.removeLabel": "Remove attribute {{name}}",
-  "attributes.add": "Add Attribute"
+  "attributes.add": "Add Attribute",
+  "detail.loadFailed": "Could not load the SAML service provider.",
+  "create.success": "SAML service provider created.",
+  "detail.deleted": "SAML service provider deleted.",
+  "list.fingerprintsFailed": "Could not load the certificate fingerprints.",
+  "list.downloadStarted": "Certificate download started.",
+  "list.downloadFailed": "Could not download the signing certificate."
 }

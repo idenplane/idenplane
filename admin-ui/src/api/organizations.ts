@@ -48,12 +48,19 @@ export interface OrgInvitation {
   createdAt: string;
 }
 
-export async function getOrganizations(realmName: string): Promise<Organization[]> {
-  const { data } = await apiClient.get<Organization[]>(`/realms/${encodeURIComponent(realmName)}/organizations`);
+export async function getOrganizations(
+  realmName: string,
+): Promise<Organization[]> {
+  const { data } = await apiClient.get<Organization[]>(
+    `/realms/${encodeURIComponent(realmName)}/organizations`,
+  );
   return data;
 }
 
-export async function getOrganization(realmName: string, slug: string): Promise<Organization> {
+export async function getOrganization(
+  realmName: string,
+  slug: string,
+): Promise<Organization> {
   const { data } = await apiClient.get<Organization>(
     `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`,
   );
@@ -102,11 +109,19 @@ export async function updateOrganization(
   return data;
 }
 
-export async function deleteOrganization(realmName: string, slug: string): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`);
+export async function deleteOrganization(
+  realmName: string,
+  slug: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`,
+  );
 }
 
-export async function getOrgMembers(realmName: string, slug: string): Promise<OrgMemberWithUser[]> {
+export async function getOrgMembers(
+  realmName: string,
+  slug: string,
+): Promise<OrgMemberWithUser[]> {
   const { data } = await apiClient.get<OrgMemberWithUser[]>(
     `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members`,
   );
@@ -143,7 +158,9 @@ export async function removeOrgMember(
   slug: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members/${userId}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members/${userId}`,
+  );
 }
 
 export async function getOrgInvitations(
@@ -181,12 +198,48 @@ export async function createOrgInvitation(
   return data;
 }
 
+export interface DomainChallenge {
+  domain: string;
+  txtRecord: string;
+  txtValue: string;
+}
+
+function domainVerificationPath(realmName: string, slug: string) {
+  return `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/verify-domain`;
+}
+
+export async function initiateDomainVerification(
+  realmName: string,
+  slug: string,
+  domain: string,
+) {
+  const { data } = await apiClient.post<DomainChallenge>(
+    `${domainVerificationPath(realmName, slug)}/initiate`,
+    { domain },
+  );
+  return data;
+}
+
+export async function verifyDomain(
+  realmName: string,
+  slug: string,
+  domain: string,
+) {
+  const { data } = await apiClient.post<{
+    domain: string;
+    verified: boolean;
+    alreadyVerified?: boolean;
+  }>(domainVerificationPath(realmName, slug), { domain });
+  return data;
+}
+
 export interface OrgSsoConnection {
   id: string;
   organizationId: string;
   type: 'oidc' | 'saml';
   name: string;
   enabled: boolean;
+  managedIdentityProvider?: boolean;
   /** The realm identity provider the connection signs in through. */
   identityProviderAlias: string | null;
   createdAt: string;
@@ -225,7 +278,11 @@ export async function updateOrgSsoConnection(
   realmName: string,
   slug: string,
   connectionId: string,
-  payload: { name?: string; enabled?: boolean; identityProviderAlias?: string | null },
+  payload: {
+    name?: string;
+    enabled?: boolean;
+    identityProviderAlias?: string | null;
+  },
 ): Promise<OrgSsoConnection> {
   const { data } = await apiClient.put<OrgSsoConnection>(
     `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections/${connectionId}`,
@@ -239,7 +296,9 @@ export async function deleteOrgSsoConnection(
   slug: string,
   connectionId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections/${connectionId}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections/${connectionId}`,
+  );
 }
 
 /** Revokes an invitation that has not been accepted: its link stops working. */
