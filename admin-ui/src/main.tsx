@@ -1,19 +1,24 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 // Self-hosted webfonts (shipped via node_modules, no external CDN).
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import './index.css';
 import App from './App';
+import { claimForbidden } from './api/client';
+import { retryQuery } from './api/errors';
 import { AuthProvider } from './context/AuthContext';
+import { NotificationProvider } from './context/NotificationProvider';
 import { initI18n } from './i18n';
 
 const queryClient = new QueryClient({
+  // Claim refusals before a page's potentially asynchronous onError callback.
+  mutationCache: new MutationCache({ onError: claimForbidden }),
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: retryQuery,
       refetchOnWindowFocus: false,
       staleTime: 30_000,
     },
@@ -29,7 +34,9 @@ createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <App />
+          <NotificationProvider>
+            <App />
+          </NotificationProvider>
         </AuthProvider>
       </QueryClientProvider>
     </BrowserRouter>

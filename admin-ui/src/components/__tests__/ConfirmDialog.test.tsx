@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ConfirmDialog from '../ConfirmDialog';
 
@@ -12,6 +12,44 @@ const defaultProps = {
 };
 
 describe('ConfirmDialog', () => {
+  it('locks every dismissal path and ignores duplicate confirms until the promise resolves', async () => {
+    const request = Promise.withResolvers<void>();
+    const onConfirm = vi.fn(() => request.promise);
+    const onClose = vi.fn();
+    const { container } = render(<ConfirmDialog {...defaultProps} onConfirm={onConfirm} onClose={onClose} />);
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    fireEvent.click(confirm);
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute('aria-busy', 'true');
+    expect(cancel).toBeDisabled();
+    expect(screen.getByRole('alertdialog')).toHaveFocus();
+    fireEvent.click(confirm);
+    fireEvent.click(cancel);
+    fireEvent.click(container.querySelector('[aria-hidden=true]')!);
+    await userEvent.keyboard('{Escape}{Tab}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfirm).toHaveBeenCalledOnce();
+    await act(async () => request.resolve());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('shows a safe error inside the dialog, allows retry and clears it on reopening', async () => {
+    const onConfirm = vi.fn().mockRejectedValue({ response: { status: 503 } });
+    const onClose = vi.fn();
+    const dialog = <ConfirmDialog {...defaultProps} onConfirm={onConfirm} onClose={onClose} />;
+    const { rerender } = render(dialog);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    const panel = within(screen.getByRole('alertdialog'));
+    expect(await panel.findByRole('alert')).toHaveTextContent(/server returned an error/i);
+    expect(panel.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(panel.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(<ConfirmDialog {...defaultProps} isOpen={false} />);
+    rerender(dialog);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('renders nothing when isOpen is false', () => {
     render(<ConfirmDialog {...defaultProps} isOpen={false} />);
     expect(screen.queryByText('Delete item')).not.toBeInTheDocument();

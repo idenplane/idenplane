@@ -25,6 +25,8 @@ describe('Input', () => {
     render(<Input label="Field" hint="A helpful hint" error="Required" />);
     expect(screen.getByText('Required')).toBeInTheDocument();
     expect(screen.queryByText('A helpful hint')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Field')).toHaveAccessibleDescription('Required');
+    expect(screen.getByLabelText('Field')).toBeInvalid();
   });
 
   it('shows the hint when there is no error', () => {

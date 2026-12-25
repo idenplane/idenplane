@@ -3,9 +3,8 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router';
 import { getUsers, type UserListFilters } from '../../api/users';
 import UserSearchFilters from '../../components/users/UserSearchFilters';
-import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
-import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons, Ltr, cn } from '../../components/ui';
+import { SectionHeader, Button, Card, Badge, QueryState, EmptyState, Icons, Ltr, cn } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
 const PAGE_SIZE = 20;
@@ -19,29 +18,18 @@ export default function UserListPage() {
   const [filters, setFilters] = useState<UserListFilters>({});
   const filtered = Object.values(filters).some(Boolean);
 
-  const { data, isLoading, error, isPlaceholderData } = useQuery({
+  const query = useQuery({
     queryKey: ['users', name, page, filters],
     queryFn: () => getUsers(name!, page, PAGE_SIZE, filters),
     enabled: !!name,
+    meta: { feedback: 'local' },
     staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 
-  const users = data?.users ?? [];
-  const total = data?.total ?? 0;
+  const users = query.data?.users ?? [];
+  const total = query.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('list.loading')}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return <Alert variant="danger">{getErrorMessage(error, t('list.loadFailed'))}</Alert>;
-  }
 
   const realm = <Ltr className="font-medium">{name}</Ltr>;
   const strong = (n: number) => <span className="font-medium">{format.number(n)}</span>;
@@ -75,33 +63,40 @@ export default function UserListPage() {
         }}
       />
 
-      <Card padding="none">
-        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
-          <thead className="bg-sunken">
-            <tr>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.username')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.email')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.name')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.enabled')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.created')}
-              </th>
-            </tr>
-          </thead>
-          <tbody
-            className={cn('divide-y divide-line', isPlaceholderData && 'opacity-60')}
-            aria-busy={isPlaceholderData}
-          >
-            {users.length > 0 ? (
-              users.map((user) => (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={!users.length && (
+          <EmptyState icon={Icons.Users} title={filtered ? t('list.noMatch') : t('list.empty')} />
+        )}
+      >
+        <Card padding="none">
+          <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
+            <thead className="bg-sunken">
+              <tr>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.username')}
+                </th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.email')}
+                </th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.name')}
+                </th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.enabled')}
+                </th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.created')}
+                </th>
+              </tr>
+            </thead>
+            <tbody
+              className={cn('divide-y divide-line', query.isPlaceholderData && 'opacity-60')}
+              aria-busy={query.isFetching}
+            >
+              {users.map((user) => (
                 <tr
                   key={user.id}
                   onClick={() => navigate(`/console/realms/${name}/users/${user.id}`)}
@@ -134,57 +129,48 @@ export default function UserListPage() {
                     {format.date(user.createdAt)}
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={5} className="p-0">
-                  <EmptyState
-                    icon={Icons.Users}
-                    title={filtered ? t('list.noMatch') : t('list.empty')}
-                  />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              ))}
+            </tbody>
+          </table>
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <nav
-            aria-label={t('list.pagination')}
-            className="flex items-center justify-between border-t border-line px-6 py-3"
-          >
-            <p className="text-sm text-muted" aria-live="polite" aria-atomic="true">
-              {rich('list.showing', {
-                count: total,
-                from: strong((page - 1) * PAGE_SIZE + 1),
-                to: strong(Math.min(page * PAGE_SIZE, total)),
-                total: strong(total),
-              })}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1}
-                aria-label={t('list.previousPage')}
-              >
-                {t('common:actions.previous')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                aria-label={t('list.nextPage')}
-              >
-                {t('common:actions.next')}
-              </Button>
-            </div>
-          </nav>
-        )}
-      </Card>
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <nav
+              aria-label={t('list.pagination')}
+              className="flex items-center justify-between border-t border-line px-6 py-3"
+            >
+              <p className="text-sm text-muted" aria-live="polite" aria-atomic="true">
+                {rich('list.showing', {
+                  count: total,
+                  from: strong((page - 1) * PAGE_SIZE + 1),
+                  to: strong(Math.min(page * PAGE_SIZE, total)),
+                  total: strong(total),
+                })}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1 || query.isPlaceholderData}
+                  aria-label={t('list.previousPage')}
+                >
+                  {t('common:actions.previous')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages || query.isPlaceholderData}
+                  aria-label={t('list.nextPage')}
+                >
+                  {t('common:actions.next')}
+                </Button>
+              </div>
+            </nav>
+          )}
+        </Card>
+      </QueryState>
     </div>
   );
 }

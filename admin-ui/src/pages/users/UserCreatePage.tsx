@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { createUser } from '../../api/users';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { normalizeApiError, type ApiError } from '../../api/errors';
+import { useActionMutation } from '../../hooks/useActionMutation';
 import PasswordInput from '../../components/PasswordInput';
-import { SectionHeader, Card, Input, Switch, Button, Alert, Ltr } from '../../components/ui';
+import { SectionHeader, Card, Input, Switch, Button, Ltr } from '../../components/ui';
 import { useT } from '../../i18n';
 
 export default function UserCreatePage() {
@@ -22,7 +23,10 @@ export default function UserCreatePage() {
     enabled: true,
   });
 
-  const mutation = useMutation({
+  const formRef = useRef<HTMLFormElement>(null);
+  const mutation = useActionMutation({
+    success: ['users', 'create.success'],
+    gcTime: 0,
     mutationFn: () => {
       const payload = {
         ...form,
@@ -38,6 +42,11 @@ export default function UserCreatePage() {
     },
   });
 
+  const errors: ApiError['fieldErrors'] = mutation.isError ? normalizeApiError(mutation.error).fieldErrors : {};
+  useEffect(() => {
+    if (mutation.isError) formRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+  }, [mutation.isError, mutation.error]);
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     mutation.mutate();
@@ -51,12 +60,13 @@ export default function UserCreatePage() {
       />
 
       <Card padding="lg">
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-2 gap-4">
             <Input
               id="username"
               name="username"
               label={t('fields.username')}
+              error={errors.username?.join(' ')}
               type="text"
               dir="ltr"
               required
@@ -67,6 +77,7 @@ export default function UserCreatePage() {
               id="email"
               name="email"
               label={t('fields.email')}
+              error={errors.email?.join(' ')}
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -78,6 +89,7 @@ export default function UserCreatePage() {
               id="firstName"
               name="firstName"
               label={t('fields.firstName')}
+              error={errors.firstName?.join(' ')}
               type="text"
               value={form.firstName}
               onChange={(e) => setForm({ ...form, firstName: e.target.value })}
@@ -86,6 +98,7 @@ export default function UserCreatePage() {
               id="lastName"
               name="lastName"
               label={t('fields.lastName')}
+              error={errors.lastName?.join(' ')}
               type="text"
               value={form.lastName}
               onChange={(e) => setForm({ ...form, lastName: e.target.value })}
@@ -99,11 +112,16 @@ export default function UserCreatePage() {
             <PasswordInput
               id="password"
               name="password"
+              aria-invalid={errors.password ? true : undefined}
+              aria-describedby={errors.password ? 'password-error' : undefined}
               required
               value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm text-fg outline-none focus:border-accent"
             />
+            {errors.password && (
+              <p id="password-error" className="mt-1 text-xs text-danger">{errors.password.join(' ')}</p>
+            )}
           </div>
 
           <Switch
@@ -112,22 +130,17 @@ export default function UserCreatePage() {
             label={t('common:status.enabled')}
           />
 
-          {mutation.isError && (
-            <Alert variant="danger" aria-live="assertive" aria-atomic="true">
-              {getErrorMessage(mutation.error, t('create.failed'))}
-            </Alert>
-          )}
-
           <div className="flex justify-end gap-3 border-t border-line pt-4">
             <Button
               type="button"
               variant="secondary"
+              disabled={mutation.isPending}
               onClick={() => navigate(`/console/realms/${name}/users`)}
             >
               {t('common:actions.cancel')}
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? t('create.creating') : t('create.submit')}
+            <Button type="submit" loading={mutation.isPending} loadingLabel={t('create.creating')}>
+              {t('create.submit')}
             </Button>
           </div>
         </form>

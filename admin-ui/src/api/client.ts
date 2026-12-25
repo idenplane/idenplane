@@ -8,8 +8,9 @@
  */
 
 import axios, { type InternalAxiosRequestConfig } from 'axios';
-import { translate } from '../i18n/core';
+import { normalizeApiError } from './errors';
 import { loginPath } from '../auth/returnTo';
+import { hasInlineFeedback } from '../utils/getErrorMessage';
 
 // ---------------------------------------------------------------------------
 // In-memory credential store — module-level, never written to Web Storage.
@@ -17,9 +18,11 @@ import { loginPath } from '../auth/returnTo';
 let _apiKey: string | null = null;
 let _token: string | null = null;
 let pendingRefresh: Promise<string | null> | null = null;
+let redirectingToLogin = false;
 
 /** Called by AuthContext after a successful login. */
 export function setCredentials(opts: { apiKey?: string; token?: string }) {
+  redirectingToLogin = false;
   _apiKey = opts.apiKey ?? null;
   _token = opts.token ?? null;
 }
@@ -67,21 +70,30 @@ export interface ForbiddenDetail {
   message: string;
 }
 
-/** Tells the console a request was refused with 403, with the server's reason. */
+/** Compatibility notice for direct requests outside the query caches. */
 export function announceForbidden(body: unknown) {
-  const raw =
-    body && typeof body === 'object' && 'message' in body
-      ? (body as { message: unknown }).message
-      : undefined;
-  const message =
-    typeof raw === 'string' && raw.length > 0
-      ? raw
-      : Array.isArray(raw) && typeof raw[0] === 'string'
-        ? raw[0]
-        : translate('layout', 'forbidden.fallback');
+  const { message } = normalizeApiError({ response: { status: 403, data: body } }, {});
   window.dispatchEvent(
     new CustomEvent<ForbiddenDetail>(FORBIDDEN_EVENT, { detail: { message } }),
   );
+}
+
+const interrupted = new WeakSet<object>();
+const pendingRefusals = new WeakMap<object, number>();
+
+/** The login redirect or MFA prompt owns this response. */
+export function isAuthInterruption(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && interrupted.has(error);
+}
+
+/** A query, mutation or dialog already owns this refusal. */
+export function claimForbidden(error: unknown) {
+  if (typeof error !== 'object' || error === null) return;
+  const timer = pendingRefusals.get(error);
+  if (timer !== undefined) {
+    window.clearTimeout(timer);
+    pendingRefusals.delete(error);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +163,7 @@ function createClient(baseURL: string) {
   instance.interceptors.response.use(
     (response) => response,
     async (error) => {
-      const isOnLoginPage = window.location.pathname === '/console/login';
+      const isOnLoginPage = /^\/console\/login\/?$/.test(window.location.pathname);
       if (error.response?.status === 401 && !isOnLoginPage) {
         const request = error.config as AdminRequestConfig | undefined;
         const authorization = request?.headers.get('Authorization');
@@ -166,23 +178,34 @@ function createClient(baseURL: string) {
             return instance.request(request);
           }
         }
-        clearCredentials();
-        window.location.href = loginPath(window.location.pathname + window.location.search + window.location.hash);
+        interrupted.add(error);
+        // Concurrent 401s must not overwrite the first redirect after it clears
+        // the credentials, losing the reason for signing in again.
+        if (!redirectingToLogin) {
+          redirectingToLogin = true;
+          const expired = hasCredentials();
+          clearCredentials();
+          const { pathname, search, hash } = window.location;
+          window.location.href = loginPath(pathname + search + hash) + (expired ? '&expired=1' : '');
+        }
       }
-      // 403: signed in, but the admin role doesn't allow it. Tell the admin
-      // (ForbiddenNotice) and keep the session; the page still gets the error.
-      // An admin-MFA refusal goes to StepUpPrompt instead: enrol, or verify
-      // the second factor again.
+      // An MFA refusal belongs exclusively to StepUpPrompt.
       if (error.response?.status === 403) {
         const mfaCode = adminMfaCodeOf(error.response?.data);
         if (mfaCode) {
+          interrupted.add(error);
           window.dispatchEvent(
             new CustomEvent<AdminMfaEventDetail>(ADMIN_MFA_EVENT, {
               detail: { code: mfaCode },
             }),
           );
         } else {
-          announceForbidden(error.response?.data);
+          // Give the rejected promise to Query first. Direct API calls still
+          // get the role-aware refusal if no cache took responsibility.
+          pendingRefusals.set(error, window.setTimeout(() => {
+            pendingRefusals.delete(error);
+            if (!hasInlineFeedback(error)) announceForbidden(error.response.data);
+          }, 0));
         }
       }
       return Promise.reject(error);

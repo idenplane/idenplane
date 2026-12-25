@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getUserById,
   deleteUser,
@@ -9,20 +9,72 @@ import {
   endImpersonation,
   type ActiveImpersonation,
 } from '../../api/users';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import type { User } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import UserProfileSection from '../../components/users/UserProfileSection';
 import UserSecuritySection from '../../components/users/UserSecuritySection';
 import UserRolesSection from '../../components/users/UserRolesSection';
 import UserGroupsSection from '../../components/users/UserGroupsSection';
 import UserSessionsSection from '../../components/users/UserSessionsSection';
-import { Ltr } from '../../components/ui';
+import { Alert, Button, Ltr, QueryState } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
 
 export default function UserDetailPage() {
+  const { t } = useT('users');
+  const { name, id } = useParams<{ name: string; id: string }>();
+  const query = useQuery({
+    queryKey: ['user', name, id],
+    queryFn: () => getUserById(name!, id!),
+    enabled: !!name && !!id,
+    meta: { feedback: 'local' },
+  });
+
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {name && id && query.data && (
+        <UserDetails key={`${name}/${id}`} name={name} id={id} user={query.data} />
+      )}
+    </QueryState>
+  );
+}
+
+function TokenValue({ label, value }: { label: string; value: string }) {
+  const { t } = useT('users');
+  const copy = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    networkMode: 'always',
+    mutationFn: async () => navigator.clipboard.writeText(value),
+  });
+  return (
+    <div>
+      <span className="text-xs font-medium text-warning-fg">{label}</span>
+      <div className="mt-1 flex items-center gap-2">
+        <code dir="ltr" className="flex-1 truncate rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">{value}</code>
+        <Button variant="secondary" size="xs" loading={copy.isPending} onClick={() => copy.mutate()}>
+          {t('common:actions.copy')}
+        </Button>
+      </div>
+      {copy.isSuccess && <p role="status">{t('common:status.copied')}</p>}
+      {copy.isError && <Alert>{t('detail.copyFailed')}</Alert>}
+    </div>
+  );
+}
+
+function UserDetails({ name, id, user }: { name: string; id: string; user: User }) {
   const { t, rich } = useT('users');
   const format = useFormat();
-  const { name, id } = useParams<{ name: string; id: string }>();
+  const notify = useNotify();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
@@ -30,15 +82,11 @@ export default function UserDetailPage() {
   const { known, canManageServer, canWriteRealm, isApiKey, username: admin } = usePermissions();
   const canImpersonate = known && canWriteRealm(name) && !isApiKey;
 
-  const { data: user, isLoading } = useQuery({
-    queryKey: ['user', name, id],
-    queryFn: () => getUserById(name!, id!),
-    enabled: !!name && !!id,
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteUser(name!, id!),
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteUser(name, id),
     onSuccess: () => {
+      notify('success', ['users', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['users', name] });
       navigate(`/console/realms/${name}/users`);
     },
@@ -47,10 +95,11 @@ export default function UserDetailPage() {
   const impersonationsKey = ['impersonations', name, id, admin];
   const impersonations = useQuery({
     queryKey: impersonationsKey,
-    queryFn: () => getActiveImpersonations(name!, id!),
-    enabled: canImpersonate && !!user,
+    queryFn: () => getActiveImpersonations(name, id),
+    enabled: canImpersonate,
     refetchInterval: (query) => query.state.data?.length ? 30_000 : false,
     gcTime: 0,
+    meta: { feedback: 'local' },
   });
 
   function refreshSessions() {
@@ -58,10 +107,11 @@ export default function UserDetailPage() {
     queryClient.invalidateQueries({ queryKey: ['sessions', name] });
   }
 
-  const impersonateMutation = useMutation({
+  const impersonateMutation = useActionMutation({
+    feedback: 'local',
     mutationKey: ['start', ...impersonationsKey],
     gcTime: 0,
-    mutationFn: () => impersonateUser(name!, id!),
+    mutationFn: () => impersonateUser(name, id),
     onSuccess: async ({ impersonationSessionId, expiresIn }) => {
       // Only session metadata belongs in the list. Dismissing tokens must leave End available.
       await queryClient.cancelQueries({ queryKey: impersonationsKey });
@@ -78,9 +128,10 @@ export default function UserDetailPage() {
     },
   });
 
-  const endMutation = useMutation({
+  const endMutation = useActionMutation({
+    feedback: 'local',
     mutationKey: ['end', ...impersonationsKey],
-    mutationFn: (sessionId: string) => endImpersonation(name!, sessionId),
+    mutationFn: (sessionId: string) => endImpersonation(name, sessionId),
     onSuccess: async (_, sessionId) => {
       if (impersonateMutation.data?.impersonationSessionId === sessionId) {
         impersonateMutation.reset();
@@ -100,22 +151,6 @@ export default function UserDetailPage() {
   const selected = active.find((s) => s.impersonationSessionId === endSessionId);
   const busy = impersonateMutation.isPending || endMutation.isPending;
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('detail.loading')}</div>
-      </div>
-    );
-  }
-
-  if (!user || !name || !id) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('detail.notFound')}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -126,24 +161,26 @@ export default function UserDetailPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canImpersonate && (
-            <button
+            <Button
+              variant="secondary"
               onClick={() => {
                 endMutation.reset();
                 impersonateMutation.mutate();
               }}
+              loading={impersonateMutation.isPending}
+              loadingLabel={t('detail.generating')}
               disabled={busy || impersonations.isLoading}
-              className="rounded-md border border-warning-soft bg-warning-soft px-4 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft disabled:opacity-50"
             >
-              {impersonateMutation.isPending ? t('detail.generating') : t('detail.impersonate')}
-            </button>
+              {t('detail.impersonate')}
+            </Button>
           )}
           {canManageServer && (
-            <button
+            <Button
+              variant="danger"
               onClick={() => setShowDelete(true)}
-              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
             >
               {t('detail.delete')}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -165,7 +202,7 @@ export default function UserDetailPage() {
               </p>
             </div>
             <button
-              onClick={() => impersonateMutation.reset()}
+              onClick={impersonateMutation.reset}
               aria-label={t('common:actions.close')}
               className="text-warning-fg hover:text-warning"
             >
@@ -173,36 +210,18 @@ export default function UserDetailPage() {
             </button>
           </div>
           <div className="mt-3 space-y-2">
-            <div>
-              <span className="text-xs font-medium text-warning-fg">{t('detail.impersonation.accessToken')}</span>
-              <div className="mt-1 flex items-center gap-2">
-                <code dir="ltr" className="flex-1 truncate rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">{impersonationResult.accessToken}</code>
-                <button
-                  onClick={() => navigator.clipboard.writeText(impersonationResult.accessToken)}
-                  className="shrink-0 rounded border border-warning-soft px-2 py-1 text-xs text-warning-fg hover:bg-warning-soft"
-                >{t('common:actions.copy')}</button>
-              </div>
-            </div>
+            <TokenValue label={t('detail.impersonation.accessToken')} value={impersonationResult.accessToken} />
             {impersonationResult.refreshToken && (
-              <div>
-                <span className="text-xs font-medium text-warning-fg">{t('detail.impersonation.refreshToken')}</span>
-                <div className="mt-1 flex items-center gap-2">
-                  <code dir="ltr" className="flex-1 truncate rounded bg-warning-soft px-2 py-1 text-xs text-warning-fg">{impersonationResult.refreshToken}</code>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(impersonationResult.refreshToken)}
-                    className="shrink-0 rounded border border-warning-soft px-2 py-1 text-xs text-warning-fg hover:bg-warning-soft"
-                  >{t('common:actions.copy')}</button>
-                </div>
-              </div>
+              <TokenValue label={t('detail.impersonation.refreshToken')} value={impersonationResult.refreshToken} />
             )}
           </div>
         </div>
       )}
 
-      {impersonateMutation.isError && (
-        <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('detail.impersonateFailed')}
-        </div>
+      {impersonateMutation.isError && !isAuthInterruption(impersonateMutation.error) && (
+        <Alert title={t('detail.impersonateFailed')}>
+          {normalizeApiError(impersonateMutation.error).message}
+        </Alert>
       )}
 
       {impersonations.isLoading && (
@@ -278,8 +297,8 @@ export default function UserDetailPage() {
         isOpen={showDelete}
         title={t('detail.delete')}
         message={t('detail.deleteMessage', { username: user.username })}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
+        onConfirm={() => deleteMutation.mutateAsync()}
+        onClose={() => setShowDelete(false)}
       />
     </div>
   );

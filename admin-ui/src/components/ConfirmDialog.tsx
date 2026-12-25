@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { Button } from './ui';
+import { useEffect, useRef, useState } from 'react';
+import { claimForbidden, isAuthInterruption } from '../api/client';
+import { normalizeApiError } from '../api/errors';
+import { markInlineFeedback } from '../utils/getErrorMessage';
+import { Alert, Button } from './ui';
 import { useT } from '../i18n';
 
 interface ConfirmDialogProps {
@@ -7,16 +10,18 @@ interface ConfirmDialogProps {
   open?: boolean;
   title: string;
   message: React.ReactNode;
-  onConfirm: () => void;
+  onConfirm: (() => void) | (() => Promise<unknown>);
   onCancel?: () => void;
   onClose?: () => void;
   confirmText?: string;
   confirmDisabled?: boolean;
 }
 
-export default function ConfirmDialog({
-  isOpen,
-  open,
+export default function ConfirmDialog(props: ConfirmDialogProps) {
+  return (props.isOpen ?? props.open) ? <OpenDialog {...props} /> : null;
+}
+
+function OpenDialog({
   title,
   message,
   onConfirm,
@@ -28,33 +33,55 @@ export default function ConfirmDialog({
   const { t } = useT('common');
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const isDialogOpen = isOpen ?? open ?? false;
-  const handleClose = useMemo(
-    () => onClose ?? onCancel ?? (() => {}),
-    [onClose, onCancel],
-  );
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const handleClose = onClose ?? onCancel;
+
+  async function confirm() {
+    if (confirmDisabled || submitting.current) return;
+    submitting.current = true;
+    setFailure(undefined);
+    try {
+      const result = onConfirm();
+      // Existing synchronous callbacks manage their own open state.
+      if (!result || typeof result.then !== 'function') return;
+      setPending(true);
+      dialogRef.current?.focus();
+      await result;
+      handleClose?.();
+    } catch (error) {
+      claimForbidden(error);
+      markInlineFeedback(error);
+      if (!isAuthInterruption(error)) setFailure(normalizeApiError(error).message);
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
 
   // Move focus into the dialog when it opens; restore focus when it closes.
   useEffect(() => {
-    if (!isDialogOpen) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     cancelRef.current?.focus();
 
     return () => {
       previouslyFocused?.focus();
     };
-  }, [isDialogOpen]);
+  }, []);
 
   // Trap focus inside the dialog while it is open.
   useEffect(() => {
-    if (!isDialogOpen) return;
-
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        handleClose();
+        if (!submitting.current) handleClose?.();
         return;
       }
       if (e.key !== 'Tab') return;
+      if (submitting.current) {
+        e.preventDefault();
+        return;
+      }
 
       const dialog = dialogRef.current;
       if (!dialog) return;
@@ -71,7 +98,7 @@ export default function ConfirmDialog({
       const last = focusable[focusable.length - 1];
 
       if (e.shiftKey) {
-        if (document.activeElement === first) {
+        if (document.activeElement === first || document.activeElement === dialog) {
           e.preventDefault();
           last.focus();
         }
@@ -85,9 +112,7 @@ export default function ConfirmDialog({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isDialogOpen, handleClose]);
-
-  if (!isDialogOpen) return null;
+  }, [handleClose]);
 
   const titleId = 'confirm-dialog-title';
   const descId = 'confirm-dialog-desc';
@@ -97,25 +122,29 @@ export default function ConfirmDialog({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/50"
-        onClick={handleClose}
+        onClick={() => { if (!submitting.current) handleClose?.(); }}
         aria-hidden="true"
       />
       {/* Dialog panel */}
       <div
         ref={dialogRef}
         role="alertdialog"
+        tabIndex={-1}
+        aria-busy={pending}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-lift"
+        className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-lift [[data-theme=midnight]_&]:bg-canvas"
       >
         <h3 id={titleId} className="text-lg font-semibold text-fg">{title}</h3>
         <p id={descId} className="mt-2 text-sm text-muted">{message}</p>
+        {failure && <Alert className="mt-4">{failure}</Alert>}
         <div className="mt-6 flex justify-end gap-3">
           <Button
             ref={cancelRef}
             type="button"
             variant="secondary"
+            disabled={pending}
             onClick={handleClose}
           >
             {t('actions.cancel')}
@@ -123,7 +152,8 @@ export default function ConfirmDialog({
           <Button
             type="button"
             variant="dangerSolid"
-            onClick={onConfirm}
+            onClick={confirm}
+            loading={pending}
             disabled={confirmDisabled}
           >
             {confirmText ?? t('actions.confirm')}

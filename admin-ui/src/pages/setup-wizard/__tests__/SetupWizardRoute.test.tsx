@@ -321,7 +321,7 @@ describe('saved setup', () => {
   it('keeps edited answers when reset fails and clears unsaved input when it succeeds', async () => {
     let attempts = 0;
     server.use(http.post('/setup-wizard/reset', () => ++attempts === 1
-      ? HttpResponse.json({ message: 'Reset failed' }, { status: 500 })
+      ? HttpResponse.json({ message: 'Reset failed' }, { status: 409 })
       : HttpResponse.json({ currentStep: 0, skipped: false })));
     resume(0);
     const reset = () => {

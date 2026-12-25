@@ -1,7 +1,35 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/mocks/server';
-import apiClient, { clearCredentials, setCredentials } from '../client';
+import apiClient, { clearCredentials, hasCredentials, isAuthInterruption, setCredentials } from '../client';
+
+it.each(['/console/realms/acme/users', '/console/login', '/console/login/'])('owns an expired 401 only outside login on %s', async (pathname) => {
+  const location = { pathname, search: '?page=2', hash: '#details', href: '' };
+  const error = { response: { status: 401 } };
+  vi.stubGlobal('window', { location });
+  setCredentials({ apiKey: 'sample-key' });
+  try {
+    await expect(apiClient.get('/realms', { adapter: async () => { throw error; } })).rejects.toBe(error);
+    const redirecting = !pathname.startsWith('/console/login');
+    expect(isAuthInterruption(error)).toBe(redirecting);
+    expect(hasCredentials()).toBe(!redirecting);
+    if (redirecting) {
+      const second = { response: { status: 401 } };
+      await expect(apiClient.get('/realms', { adapter: async () => { throw second; } })).rejects.toBe(second);
+      expect(isAuthInterruption(second)).toBe(true);
+      const url = new URL(location.href, 'https://console.invalid');
+      expect(url.pathname).toBe('/console/login');
+      expect(url.searchParams.get('expired')).toBe('1');
+      expect(url.searchParams.get('returnTo')).toBe(pathname + '?page=2#details');
+      expect(url.href).not.toContain('sample-key');
+    } else {
+      expect(location.href).toBe('');
+    }
+  } finally {
+    clearCredentials();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('recovers a request after another tab renewed the cookie', async () => {
   const sent: Array<string | null> = [];
