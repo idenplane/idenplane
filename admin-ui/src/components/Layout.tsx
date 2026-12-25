@@ -64,6 +64,16 @@ export default function Layout() {
         { to: `/console/realms/${currentRealm}/sessions`, label: t('nav.sessions'), icon: Icons.Sessions },
         { to: `/console/realms/${currentRealm}/events`, label: t('nav.events'), icon: Icons.Events },
         { to: `/console/realms/${currentRealm}/admin-events`, label: t('nav.adminEvents'), icon: Icons.Clock },
+        {
+          to: `/console/realms/${currentRealm}/audit-streams`,
+          label: t('nav.auditStreams'),
+          icon: Icons.Globe,
+        },
+        {
+          to: `/console/realms/${currentRealm}/login-risk`,
+          label: t('nav.loginRisk'),
+          icon: Icons.Trend,
+        },
         { to: `/console/realms/${currentRealm}/user-federation`, label: t('nav.userFederation'), icon: Icons.Database },
         { to: `/console/realms/${currentRealm}/identity-providers`, label: t('nav.identityProviders'), icon: Icons.Idp },
         { to: `/console/realms/${currentRealm}/saml-providers`, label: t('nav.samlProviders'), icon: Icons.Globe },
@@ -84,6 +94,7 @@ export default function Layout() {
           ? [{ to: `/console/realms/${currentRealm}/theme-builder`, label: t('nav.themeBuilder'), icon: Icons.Sun }]
           : []),
         { to: `/console/realms/${currentRealm}/nhi`, label: t('nav.nhi'), icon: Icons.Server },
+        { to: `/console/realms/${currentRealm}/nhi-analytics`, label: t('breadcrumbs.nhiAnalytics'), icon: Icons.Trend },
         // Imports run through /admin/migration, a server-wide (super-admin) API.
         ...(permissions.canManageServer
           ? [{ to: `/console/realms/${currentRealm}/migration`, label: t('nav.migration'), icon: Icons.Download }]

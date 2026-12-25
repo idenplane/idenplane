@@ -26,7 +26,9 @@ describe('FlowCanvas', () => {
   it('shows empty-state message when steps is empty', () => {
     render(<FlowCanvas steps={[]} onChange={vi.fn()} />);
     expect(
-      screen.getByText(/Drag a step from the palette or click a type to add it/i),
+      screen.getByText(
+        /Drag a step from the palette or click a type to add it/i,
+      ),
     ).toBeInTheDocument();
   });
 
@@ -44,7 +46,9 @@ describe('FlowCanvas', () => {
 
   it('hides the step palette in preview mode', () => {
     render(<FlowCanvas steps={[]} onChange={vi.fn()} isPreview />);
-    expect(screen.queryByTestId('palette-step-password')).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('palette-step-password'),
+    ).not.toBeInTheDocument();
   });
 
   it('adds a step when clicking a palette item', () => {
@@ -52,19 +56,35 @@ describe('FlowCanvas', () => {
     render(<FlowCanvas steps={[]} onChange={onChange} />);
     fireEvent.click(screen.getByTestId('palette-step-totp'));
     expect(onChange).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ type: 'totp' }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ type: 'totp' })]),
     );
   });
 
-  it('removes a step when delete button is clicked', () => {
+  it('removes a step and its fallback references only after confirmation', () => {
     const onChange = vi.fn();
-    render(<FlowCanvas steps={twoSteps} onChange={onChange} />);
+    const steps = [
+      { ...twoSteps[0], fallbackStepId: twoSteps[1].id },
+      twoSteps[1],
+    ];
+    render(<FlowCanvas steps={steps} onChange={onChange} />);
     const deleteButtons = screen.getAllByLabelText('Delete step');
-    fireEvent.click(deleteButtons[0]);
-    const newSteps: FlowStep[] = onChange.mock.calls[0][0];
-    expect(newSteps.length).toBe(1);
+    fireEvent.click(deleteButtons[1]);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('totp-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(deleteButtons[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(onChange).toHaveBeenCalledWith([twoSteps[0]]);
+  });
+
+  it('lets a read-only admin inspect settings without changing the steps', () => {
+    render(<FlowCanvas steps={twoSteps} onChange={vi.fn()} readOnly />);
+    expect(screen.queryByTestId('palette-step-totp')).toBeNull();
+    expect(screen.queryByLabelText('Delete step')).toBeNull();
+    fireEvent.click(screen.getByTestId('flow-step-node-totp-1'));
+    expect(screen.getByLabelText('Type')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'config' }));
+    expect(screen.getByText(/no effect at sign-in/)).toBeVisible();
   });
 
   it('opens the step editor when a node is clicked', () => {
@@ -77,7 +97,9 @@ describe('FlowCanvas', () => {
     render(<FlowCanvas steps={twoSteps} onChange={vi.fn()} />);
     fireEvent.click(screen.getByTestId('flow-step-node-password-1'));
     fireEvent.click(screen.getByLabelText('Close step editor'));
-    expect(screen.queryByLabelText('Close step editor')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Close step editor'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a validation warning when all steps are conditional', () => {
@@ -103,7 +125,12 @@ describe('FlowCanvas', () => {
 
   it('shows warning for invalid fallback reference', () => {
     const badFallback: FlowStep[] = [
-      makeStep({ id: 'password-1', type: 'password', order: 1, fallbackStepId: 'nonexistent' }),
+      makeStep({
+        id: 'password-1',
+        type: 'password',
+        order: 1,
+        fallbackStepId: 'nonexistent',
+      }),
     ];
     render(<FlowCanvas steps={badFallback} onChange={vi.fn()} />);
     expect(screen.getByText(/non-existent fallback/i)).toBeInTheDocument();

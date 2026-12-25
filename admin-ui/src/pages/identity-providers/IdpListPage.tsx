@@ -2,19 +2,20 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getIdentityProviders } from '../../api/identityProviders';
 import { CanWrite } from '../../components/PermissionGate';
-import { Ltr } from '../../components/ui';
 import { useT } from '../../i18n';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { EmptyState, Ltr, QueryState } from '../../components/ui';
 
 export default function IdpListPage() {
   const { t } = useT('identity-providers');
   const { name } = useParams<{ name: string }>();
 
-  const { data: providers, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['identity-providers', name],
     queryFn: () => getIdentityProviders(name!),
     enabled: !!name,
   });
+  const providers = query.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -30,27 +31,28 @@ export default function IdpListPage() {
         </CanWrite>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: getErrorMessage(error) })}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : !providers || providers.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={providers.length === 0 && <EmptyState title={t('list.empty')} />}
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.alias')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.displayName')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.type')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.alias')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.displayName')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.type')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.status')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -80,7 +82,9 @@ export default function IdpListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {idp.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+                      {idp.enabled
+                        ? t('common:status.enabled')
+                        : t('common:status.disabled')}
                     </span>
                   </td>
                 </tr>
@@ -88,7 +92,7 @@ export default function IdpListPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
     </div>
   );
 }

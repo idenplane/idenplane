@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import ConfirmDialog from '../ConfirmDialog';
 import type { FlowStep, StepType } from '../../api/authFlows';
 import FlowStepNode from './FlowStepNode';
 import FlowStepPalette from './FlowStepPalette';
@@ -83,14 +84,18 @@ interface FlowCanvasProps {
   steps: FlowStep[];
   onChange: (steps: FlowStep[]) => void;
   isPreview?: boolean;
+  readOnly?: boolean;
 }
 
 export default function FlowCanvas({
   steps,
   onChange,
   isPreview = false,
+  readOnly = false,
 }: FlowCanvasProps) {
   const { t } = useT('flow-editor');
+  const editable = !isPreview && !readOnly;
+  const [removing, setRemoving] = useState<string | null>(null);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -150,13 +155,13 @@ export default function FlowCanvas({
   // ── Drag-and-drop (palette → canvas) ─────────────────────
 
   function handleCanvasDragOver(e: React.DragEvent<HTMLDivElement>) {
-    if (isPreview) return;
+    if (!editable) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   }
 
   function handleCanvasDrop(e: React.DragEvent<HTMLDivElement>) {
-    if (isPreview) return;
+    if (!editable) return;
     e.preventDefault();
     const type = e.dataTransfer.getData('application/x-step-type') as StepType;
     if (type) addStep(type);
@@ -170,20 +175,20 @@ export default function FlowCanvas({
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   function handleNodeDragStart(e: React.DragEvent, id: string) {
-    if (isPreview) return;
+    if (!editable) return;
     setDraggingId(id);
     e.dataTransfer.effectAllowed = 'move';
   }
 
   function handleNodeDragOver(e: React.DragEvent, index: number) {
-    if (isPreview || !draggingId) return;
+    if (!editable || !draggingId) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     setDragOverIndex(index);
   }
 
   function handleNodeDrop(e: React.DragEvent, dropIndex: number) {
-    if (isPreview) return;
+    if (!editable) return;
     e.preventDefault();
     const dragId = draggingId;
     if (!dragId) return;
@@ -250,8 +255,7 @@ export default function FlowCanvas({
 
   return (
     <div className="flex h-full gap-0">
-      {/* Palette — hidden in preview mode */}
-      {!isPreview && (
+      {editable && (
         <div className="w-52 shrink-0 overflow-y-auto border-e border-line bg-sunken p-4">
           <FlowStepPalette onAddStep={addStep} />
         </div>
@@ -294,7 +298,7 @@ export default function FlowCanvas({
               />
             </svg>
             <p className="text-sm">
-              {isPreview ? t('canvas.emptyPreview') : t('canvas.empty')}
+              {editable ? t('canvas.empty') : t('canvas.emptyPreview')}
             </p>
           </div>
         ) : (
@@ -320,7 +324,7 @@ export default function FlowCanvas({
               {sorted.map((step, index) => (
                 <div
                   key={step.id}
-                  draggable={!isPreview}
+                  draggable={editable}
                   onDragStart={(e) => handleNodeDragStart(e, step.id)}
                   onDragOver={(e) => handleNodeDragOver(e, index)}
                   onDrop={(e) => handleNodeDrop(e, index)}
@@ -333,24 +337,22 @@ export default function FlowCanvas({
                   <FlowStepNode
                     step={step}
                     isSelected={selectedStepId === step.id}
-                    isPreview={isPreview}
+                    isPreview={!editable}
                     onSelect={(s) =>
                       setSelectedStepId(s.id === selectedStepId ? null : s.id)
                     }
                     onMoveUp={() => moveStep(index, -1)}
                     onMoveDown={() => moveStep(index, 1)}
-                    onDelete={() => removeStep(step.id)}
+                    onDelete={() => setRemoving(step.id)}
                     canMoveUp={index > 0}
                     canMoveDown={index < sorted.length - 1}
                   />
                 </div>
               ))}
 
-              {/* "Add step" placeholder at the bottom */}
-              {!isPreview && (
-                <button
-                  onClick={() => {}}
-                  className="flex items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-strong py-3 text-sm text-subtle hover:border-accent-soft hover:text-accent"
+              {editable && (
+                <div
+                  className="flex items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-strong py-3 text-sm text-subtle"
                   style={{ width: NODE_WIDTH }}
                   title={t('canvas.addHint')}
                 >
@@ -366,7 +368,7 @@ export default function FlowCanvas({
                     />
                   </svg>
                   {t('canvas.add')}
-                </button>
+                </div>
               )}
             </div>
           </div>
@@ -377,12 +379,26 @@ export default function FlowCanvas({
       {!isPreview && selectedStep && (
         <div className="w-72 shrink-0 overflow-y-auto border-s border-line bg-surface">
           <FlowStepEditor
+            key={selectedStep.id}
+            readOnly={readOnly}
             step={selectedStep}
             allSteps={sorted}
             onChange={handleStepChange}
             onClose={() => setSelectedStepId(null)}
           />
         </div>
+      )}
+      {editable && removing && (
+        <ConfirmDialog
+          isOpen
+          title={t('node.delete')}
+          message={t('node.deleteConfirm', { id: removing })}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => {
+            removeStep(removing);
+            setRemoving(null);
+          }}
+        />
       )}
     </div>
   );

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, useRef, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getFlowBindings,
   updateFlowBindings,
@@ -9,7 +9,11 @@ import {
   type FlowValidationError,
   type UpdateFlowBindingsPayload,
 } from '../../api/authFlows';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { Alert, Button, QueryState } from '../../components/ui';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useT } from '../../i18n';
 
@@ -29,7 +33,9 @@ function toDraft(b: FlowBindings): Draft {
   return {
     browserFlowId: b.browserFlowId,
     authFlowsEnabled: b.authFlowsEnabled,
-    overrides: Object.fromEntries(b.clients.map((c) => [c.clientId, c.authFlowId ?? ''])),
+    overrides: Object.fromEntries(
+      b.clients.map((c) => [c.clientId, c.authFlowId ?? '']),
+    ),
   };
 }
 
@@ -40,7 +46,8 @@ function toDraft(b: FlowBindings): Draft {
 function errorTarget(
   e: FlowValidationError,
   submittedClients: string[],
-): { kind: 'realm' } | { kind: 'client'; clientId: string } | { kind: 'other' } {
+):
+  { kind: 'realm' } | { kind: 'client'; clientId: string } | { kind: 'other' } {
   if (e.path.startsWith('browserFlowId')) return { kind: 'realm' };
   const byIndex = /^clients\[(\d+)\]/.exec(e.path);
   if (byIndex) {
@@ -52,10 +59,16 @@ function errorTarget(
   return { kind: 'other' };
 }
 
-function ErrorList({ errors }: { errors: FlowValidationError[] }) {
+function ErrorList({
+  errors,
+  id,
+}: {
+  errors: FlowValidationError[];
+  id?: string;
+}) {
   if (errors.length === 0) return null;
   return (
-    <ul className="mt-1 space-y-0.5 text-xs text-danger" role="alert">
+    <ul id={id} className="mt-1 space-y-0.5 text-xs text-danger" role="alert">
       {errors.map((e, i) => (
         <li key={`${e.path}-${e.code}-${i}`}>
           {e.message}
@@ -79,55 +92,81 @@ function ErrorList({ errors }: { errors: FlowValidationError[] }) {
  * and per-client overrides. Bindings are stored now; login only reads them
  * once the server runs with AUTH_FLOW_RUNTIME_ENABLED.
  */
-export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPanelProps) {
-  const canWrite = useCanWriteRealm(realmName);
-  const { t, rich } = useT('auth-flows');
-  const qc = useQueryClient();
-  const { data: bindings, isLoading, error } = useQuery({
+export default function FlowBindingsPanel({
+  realmName,
+  flows,
+}: FlowBindingsPanelProps) {
+  const { t } = useT('auth-flows');
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['auth-flow-bindings', realmName],
     queryFn: () => getFlowBindings(realmName),
   });
 
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [seeded, setSeeded] = useState<FlowBindings | undefined>(undefined);
-  if (bindings && bindings !== seeded) {
-    setSeeded(bindings);
-    setDraft(toDraft(bindings));
-  }
+  return (
+    <QueryState
+      query={query}
+      loading={t('bindings.loading')}
+      failed={t('bindings.loadFailed')}
+      notFound={t('common:errors.notFound')}
+    >
+      {query.data && (
+        <BindingForm
+          key={realmName}
+          realmName={realmName}
+          flows={flows}
+          bindings={query.data}
+        />
+      )}
+    </QueryState>
+  );
+}
 
+function BindingForm({
+  realmName,
+  flows,
+  bindings,
+}: FlowBindingsPanelProps & { bindings: FlowBindings }) {
+  const canWrite = useCanWriteRealm(realmName);
+  const { t, rich } = useT('auth-flows');
+  const qc = useQueryClient();
+  const notify = useNotify();
+  const section = useRef<HTMLElement>(null);
+  const [edits, setEdits] = useState<Draft | null>(null);
+  const original = toDraft(bindings);
+  const draft = edits ?? original;
   const [errors, setErrors] = useState<FlowValidationError[]>([]);
   const [submittedClients, setSubmittedClients] = useState<string[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  const saveMutation = useMutation({
-    mutationFn: (payload: UpdateFlowBindingsPayload) => updateFlowBindings(realmName, payload),
+  useEffect(() => {
+    if (errors.length)
+      section.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [errors]);
+  const saveMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: (payload: UpdateFlowBindingsPayload) =>
+      updateFlowBindings(realmName, payload),
     onSuccess: (updated) => {
+      notify('success', ['auth-flows', 'bindings.saved']);
       qc.setQueryData(['auth-flow-bindings', realmName], updated);
       setErrors([]);
       setSaveError(null);
-      setSaved(true);
+      setEdits(null);
     },
     onError: (err) => {
+      if (isAuthInterruption(err)) return;
       const list = getFlowValidationErrors(err);
       setErrors(list);
-      setSaveError(list.length ? null : getErrorMessage(err));
+      setSaveError(list.length ? null : normalizeApiError(err, {}).message);
     },
   });
 
-  if (isLoading || !draft || !bindings) {
-    return error ? (
-      <div className="mb-6 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-        {t('bindings.loadFailed')}
-      </div>
-    ) : (
-      <div className="mb-6 text-sm text-subtle">{t('bindings.loading')}</div>
-    );
-  }
-
-  const original = toDraft(bindings);
   const changedClients = bindings.clients.filter(
-    (c) => (draft.overrides[c.clientId] ?? '') !== (original.overrides[c.clientId] ?? ''),
+    (c) =>
+      (draft.overrides[c.clientId] ?? '') !==
+      (original.overrides[c.clientId] ?? ''),
   );
   const isDirty =
     draft.browserFlowId !== original.browserFlowId ||
@@ -135,14 +174,14 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
     changedClients.length > 0;
 
   function update(next: Partial<Draft>) {
-    setDraft((d) => (d ? { ...d, ...next } : d));
-    setSaved(false);
+    setEdits({ ...draft, ...next });
   }
 
   function handleSave() {
-    if (!draft || !bindings) return;
+    if (!canWrite || !isDirty) return;
     const payload: UpdateFlowBindingsPayload = {};
-    if (draft.browserFlowId !== original.browserFlowId) payload.browserFlowId = draft.browserFlowId;
+    if (draft.browserFlowId !== original.browserFlowId)
+      payload.browserFlowId = draft.browserFlowId;
     if (draft.authFlowsEnabled !== original.authFlowsEnabled) {
       payload.authFlowsEnabled = draft.authFlowsEnabled;
     }
@@ -158,8 +197,12 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
     saveMutation.mutate(payload);
   }
 
-  const realmErrors = errors.filter((e) => errorTarget(e, submittedClients).kind === 'realm');
-  const otherErrors = errors.filter((e) => errorTarget(e, submittedClients).kind === 'other');
+  const realmErrors = errors.filter(
+    (e) => errorTarget(e, submittedClients).kind === 'realm',
+  );
+  const otherErrors = errors.filter(
+    (e) => errorTarget(e, submittedClients).kind === 'other',
+  );
   const clientErrors = (clientId: string) =>
     errors.filter((e) => {
       const t = errorTarget(e, submittedClients);
@@ -171,29 +214,30 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
 
   return (
     <section
+      ref={section}
       aria-labelledby="flow-bindings-heading"
       className="mb-6 rounded-lg border border-line bg-surface p-5 shadow-sm"
     >
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h2 id="flow-bindings-heading" className="text-lg font-semibold text-fg">
+          <h2
+            id="flow-bindings-heading"
+            className="text-lg font-semibold text-fg"
+          >
             {t('bindings.title')}
           </h2>
-          <p className="mt-1 text-sm text-subtle">
-            {t('bindings.intro')}
-          </p>
+          <p className="mt-1 text-sm text-subtle">{t('bindings.intro')}</p>
           {!canWrite && (
             <p className="mt-1 text-xs text-subtle">{t('readOnly')}</p>
           )}
         </div>
-        <button
-          type="button"
+        <Button
           onClick={handleSave}
-          disabled={!canWrite || !isDirty || saveMutation.isPending}
-          className="shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          disabled={!canWrite || !isDirty}
+          loading={saveMutation.isPending}
         >
-          {saveMutation.isPending ? t('saving') : t('bindings.save')}
-        </button>
+          {t('bindings.save')}
+        </Button>
       </div>
 
       {bindings.runtimeEnabled ? (
@@ -218,101 +262,123 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <label htmlFor="realm-browser-flow" className="mb-1 block text-xs font-medium text-muted">
-            {t('bindings.realmBrowserFlow')}
-          </label>
-          <select
-            id="realm-browser-flow"
-            value={draft.browserFlowId ?? ''}
-            onChange={(e) => update({ browserFlowId: e.target.value || null })}
-            className={selectClass}
-            aria-invalid={realmErrors.length > 0}
-          >
-            <option value="">{t('bindings.none')}</option>
-            {flows.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          <ErrorList errors={realmErrors} />
+      <fieldset disabled={!canWrite || saveMutation.isPending}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label
+              htmlFor="realm-browser-flow"
+              className="mb-1 block text-xs font-medium text-muted"
+            >
+              {t('bindings.realmBrowserFlow')}
+            </label>
+            <select
+              id="realm-browser-flow"
+              value={draft.browserFlowId ?? ''}
+              onChange={(e) =>
+                update({ browserFlowId: e.target.value || null })
+              }
+              className={selectClass}
+              aria-invalid={realmErrors.length > 0}
+              aria-describedby={
+                realmErrors.length ? 'browser-flow-errors' : undefined
+              }
+            >
+              <option value="">{t('bindings.none')}</option>
+              {flows.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <ErrorList id="browser-flow-errors" errors={realmErrors} />
+          </div>
+
+          <div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-muted select-none">
+              <input
+                type="checkbox"
+                checked={draft.authFlowsEnabled}
+                onChange={(e) => update({ authFlowsEnabled: e.target.checked })}
+                className="rounded border-line-strong text-accent focus:ring-accent"
+              />
+              {t('bindings.useCustom')}
+            </label>
+            <p className="mt-1 text-xs text-subtle">
+              {t('bindings.useCustomHelp')}
+            </p>
+          </div>
         </div>
 
-        <div>
-          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-muted select-none">
-            <input
-              type="checkbox"
-              checked={draft.authFlowsEnabled}
-              onChange={(e) => update({ authFlowsEnabled: e.target.checked })}
-              className="rounded border-line-strong text-accent focus:ring-accent"
-            />
-            {t('bindings.useCustom')}
-          </label>
-          <p className="mt-1 text-xs text-subtle">
-            {t('bindings.useCustomHelp')}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-5">
-        <h3 className="mb-2 text-sm font-semibold text-fg">{t('bindings.overrides')}</h3>
-        {bindings.clients.length === 0 ? (
-          <p className="text-sm text-subtle">{t('bindings.noClients')}</p>
-        ) : (
-          <table className="min-w-full divide-y divide-line text-sm">
-            <thead>
-              <tr>
-                <th className="py-2 pe-4 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  {t('bindings.client')}
-                </th>
-                <th className="py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  {t('bindings.flow')}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {bindings.clients.map((c) => {
-                const ce = clientErrors(c.clientId);
-                return (
-                  <tr key={c.id}>
-                    <td className="py-2 pe-4 align-top">
-                      <span className="font-mono text-fg">{c.clientId}</span>
-                      {c.name && <span className="ms-2 text-subtle">{c.name}</span>}
-                    </td>
-                    <td className="py-2 align-top">
-                      <select
-                        aria-label={t('bindings.flowForClient', { clientId: c.clientId })}
-                        value={draft.overrides[c.clientId] ?? ''}
-                        onChange={(e) =>
-                          update({
-                            overrides: { ...draft.overrides, [c.clientId]: e.target.value },
-                          })
-                        }
-                        className={selectClass}
-                        aria-invalid={ce.length > 0}
-                      >
-                        <option value="">{t('bindings.realmBrowserFlow')}</option>
-                        {flows.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
+        <div className="mt-5">
+          <h3 className="mb-2 text-sm font-semibold text-fg">
+            {t('bindings.overrides')}
+          </h3>
+          {bindings.clients.length === 0 ? (
+            <p className="text-sm text-subtle">{t('bindings.noClients')}</p>
+          ) : (
+            <table className="min-w-full divide-y divide-line text-sm">
+              <thead>
+                <tr>
+                  <th className="py-2 pe-4 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('bindings.client')}
+                  </th>
+                  <th className="py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('bindings.flow')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {bindings.clients.map((c) => {
+                  const ce = clientErrors(c.clientId);
+                  return (
+                    <tr key={c.id}>
+                      <td className="py-2 pe-4 align-top">
+                        <span className="font-mono text-fg">{c.clientId}</span>
+                        {c.name && (
+                          <span className="ms-2 text-subtle">{c.name}</span>
+                        )}
+                      </td>
+                      <td className="py-2 align-top">
+                        <select
+                          aria-label={t('bindings.flowForClient', {
+                            clientId: c.clientId,
+                          })}
+                          value={draft.overrides[c.clientId] ?? ''}
+                          onChange={(e) =>
+                            update({
+                              overrides: {
+                                ...draft.overrides,
+                                [c.clientId]: e.target.value,
+                              },
+                            })
+                          }
+                          className={selectClass}
+                          aria-invalid={ce.length > 0}
+                          aria-describedby={
+                            ce.length ? 'flow-errors-' + c.id : undefined
+                          }
+                        >
+                          <option value="">
+                            {t('bindings.realmBrowserFlow')}
                           </option>
-                        ))}
-                      </select>
-                      <ErrorList errors={ce} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
-
+                          {flows.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ErrorList id={'flow-errors-' + c.id} errors={ce} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </fieldset>
       <ErrorList errors={otherErrors} />
-      {saveError && <p className="mt-3 text-sm text-danger">{saveError}</p>}
-      {saved && !isDirty && <p className="mt-3 text-sm text-success-fg">{t('bindings.saved')}</p>}
+      {saveError && <Alert className="mt-3">{saveError}</Alert>}
     </section>
   );
 }

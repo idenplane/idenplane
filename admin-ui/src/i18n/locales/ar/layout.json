@@ -31,6 +31,8 @@
   "nav.sessions": "الجلسات",
   "nav.events": "الأحداث",
   "nav.adminEvents": "أحداث الإدارة",
+  "nav.auditStreams": "تدفّقات التدقيق",
+  "nav.loginRisk": "مخاطر تسجيل الدخول",
   "nav.userFederation": "اتحاد المستخدمين",
   "nav.identityProviders": "مزوّدو الهوية",
   "nav.samlProviders": "مزوّدو SAML",

@@ -1,20 +1,43 @@
-import { useState, type FormEvent } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AdminMe } from '../../api/adminAccess';
+import { getLockedUsers } from '../../api/bruteForce';
+import {
+  ADMIN_MFA_EVENT,
+  isAuthInterruption,
+  waitForStepUp,
+} from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
 import {
   getMfaStatus,
   getPasskeys,
   removePasskey,
   resetMfa,
+  resetTotpMfa,
   resetSmsMfa,
   resetEmailMfa,
   resetPassword,
+  unlockUser,
   type UserPasskey,
 } from '../../api/users';
+import { useAuthContext } from '../../context/AuthContext';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { usePermissions } from '../../hooks/usePermissions';
+import { useFormat, useT, type TranslationKey } from '../../i18n';
+import { withStepUp } from '../../utils/stepUp';
 import ConfirmDialog from '../ConfirmDialog';
 import PasswordInput from '../PasswordInput';
-import { Switch } from '../ui/Switch';
-import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { useFormat, useT, type TranslationKey } from '../../i18n';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  QueryState,
+  Switch,
+} from '../ui';
+import { invalidateUserSessions } from './invalidateUserSessions';
 
 type UserSecuritySectionProps = {
   realmName: string;
@@ -29,334 +52,399 @@ const METHOD_LABELS: Record<string, TranslationKey<'users'>> = {
   webauthn: 'security.methods.webauthn',
 };
 
-export default function UserSecuritySection({ realmName, userId, username }: UserSecuritySectionProps) {
+type SecurityAction =
+  | 'unlock'
+  | 'resetMfa'
+  | 'removeTotp'
+  | 'removePhone'
+  | 'turnOffEmail'
+  | 'removePasskey';
+
+// These controllers can return a session-ending 401 for an old MFA proof.
+// Let the shared prompt finish before opening a second modal.
+async function ensureRecentMfa(proof: NonNullable<AdminMe['mfa']>) {
+  if (
+    proof.verified &&
+    proof.authTime &&
+    proof.authTime > Date.now() / 1000 - 15 * 60
+  )
+    return true;
+  const verified = proof.enrolled && waitForStepUp();
+  window.dispatchEvent(
+    new CustomEvent(ADMIN_MFA_EVENT, {
+      detail: {
+        code: proof.enrolled
+          ? 'admin_recent_mfa_required'
+          : 'admin_mfa_enrolment_required',
+      },
+    }),
+  );
+  return verified;
+}
+
+function PasswordForm({
+  realmName,
+  userId,
+  username,
+}: UserSecuritySectionProps) {
   const { t } = useT('users');
-  const format = useFormat();
-  const canWrite = useCanWriteRealm(realmName);
+  const canWrite = usePermissions().canWriteRealm(realmName);
   const queryClient = useQueryClient();
-  const [showResetMfa, setShowResetMfa] = useState(false);
-  const [showResetSms, setShowResetSms] = useState(false);
-  const [showResetEmail, setShowResetEmail] = useState(false);
-  const [keepPasskeys, setKeepPasskeys] = useState(false);
-  const [passkeyToRemove, setPasskeyToRemove] = useState<UserPasskey | null>(null);
+  const notify = useNotify();
   const [newPassword, setNewPassword] = useState('');
   const [temporary, setTemporary] = useState(false);
-  const [passwordResult, setPasswordResult] = useState<'success' | 'error' | null>(null);
-
-  const { data: mfaStatus } = useQuery({
-    queryKey: ['mfaStatus', realmName, userId],
-    queryFn: () => getMfaStatus(realmName, userId),
-  });
-
-  const passkeyCount = mfaStatus?.passkeys ?? 0;
-  const { data: passkeys = [] } = useQuery({
-    queryKey: ['userPasskeys', realmName, userId],
-    queryFn: () => getPasskeys(realmName, userId),
-    enabled: passkeyCount > 0,
-  });
-
-  const invalidateSecurity = () => {
-    queryClient.invalidateQueries({ queryKey: ['mfaStatus', realmName, userId] });
-    queryClient.invalidateQueries({ queryKey: ['userPasskeys', realmName, userId] });
-  };
-
-  const resetPwMutation = useMutation({
+  const [confirm, setConfirm] = useState(false);
+  const reset = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () => resetPassword(realmName, userId, newPassword, temporary),
     onSuccess: () => {
       setNewPassword('');
       setTemporary(false);
       queryClient.invalidateQueries({ queryKey: ['user', realmName, userId] });
-      setPasswordResult('success');
-    },
-    onError: () => {
-      setPasswordResult('error');
+      invalidateUserSessions(queryClient, realmName, userId);
+      notify('success', ['users', 'password.success']);
     },
   });
+  const failure =
+    reset.isError && !isAuthInterruption(reset.error)
+      ? normalizeApiError(reset.error)
+      : null;
+  const error = failure?.fieldErrors.password?.join(' ');
+  useEffect(() => {
+    if (!confirm && error)
+      document.getElementById('field-user-newPassword')?.focus();
+  }, [confirm, error]);
 
-  const resetMfaMutation = useMutation({
-    mutationFn: () => resetMfa(realmName, userId, { keepPasskeys }),
-    onSuccess: () => {
-      invalidateSecurity();
-      setShowResetMfa(false);
-    },
-  });
-
-  const resetSmsMutation = useMutation({
-    mutationFn: () => resetSmsMfa(realmName, userId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['mfaStatus', realmName, userId] });
-      setShowResetSms(false);
-    },
-  });
-
-  const resetEmailMutation = useMutation({
-    mutationFn: () => resetEmailMfa(realmName, userId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['mfaStatus', realmName, userId] });
-      setShowResetEmail(false);
-    },
-  });
-
-  const removePasskeyMutation = useMutation({
-    mutationFn: (id: string) => removePasskey(realmName, userId, id),
-    onSuccess: () => {
-      invalidateSecurity();
-      setPasskeyToRemove(null);
-    },
-  });
-
-  const methods = mfaStatus?.methods ?? [];
-  const hasAnyFactor = !!mfaStatus?.enabled || passkeyCount > 0;
-
-  function handleResetPassword(e: FormEvent) {
-    e.preventDefault();
-    setPasswordResult(null);
-    resetPwMutation.mutate();
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (canWrite && newPassword) setConfirm(true);
   }
 
   return (
     <>
-      {/* Set Password */}
-      <form onSubmit={handleResetPassword} className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        onSubmit={submit}
+        className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <h2 className="text-lg font-semibold text-fg">{t('password.title')}</h2>
-
         <div>
-          <label htmlFor="field-user-newPassword" className="mb-1.5 block text-sm font-medium text-muted">{t('password.new')}</label>
+          <label
+            htmlFor="field-user-newPassword"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            {t('password.new')}
+          </label>
           <PasswordInput
             id="field-user-newPassword"
             required
             value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
+            disabled={!canWrite || reset.isPending}
+            aria-invalid={!!error}
+            aria-describedby={error ? 'reset-password-error' : undefined}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (reset.isError) reset.reset();
+            }}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
+          {error && (
+            <p id="reset-password-error" className="text-sm text-danger-fg">
+              {error}
+            </p>
+          )}
         </div>
-
         <Switch
           label={t('password.temporary')}
           checked={temporary}
           onChange={setTemporary}
-          disabled={!canWrite || resetPwMutation.isPending}
+          disabled={!canWrite || reset.isPending}
         />
-
-        {passwordResult && (
-          <div
-            className={`rounded-md p-3 text-sm ${
-              passwordResult === 'success'
-                ? 'bg-success-soft text-success-fg'
-                : 'bg-danger-soft text-danger-fg'
-            }`}
-          >
-            {passwordResult === 'success' ? t('password.success') : t('password.failed')}
-          </div>
-        )}
-
-        {!canWrite && (
-          <p className="text-xs text-subtle">{t('readOnly')}</p>
-        )}
+        {!confirm && failure && !error && <Alert>{failure.message}</Alert>}
+        {!canWrite && <p className="text-xs text-subtle">{t('readOnly')}</p>}
         <div className="flex justify-end">
-          <button
+          <Button
             type="submit"
-            disabled={!canWrite || resetPwMutation.isPending}
-            className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+            variant="danger"
+            disabled={!canWrite}
+            loading={reset.isPending}
+            loadingLabel={t('password.resetting')}
           >
-            {resetPwMutation.isPending ? t('password.resetting') : t('password.reset')}
-          </button>
+            {t('password.reset')}
+          </Button>
         </div>
       </form>
-
-      {/* Security - MFA Status */}
-      <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">{t('security.title')}</h2>
-
-        <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">{t('security.mfaStatus')}</h3>
-          <div className="flex flex-wrap items-center gap-3">
-            {mfaStatus?.enabled ? (
-              <>
-                <span className="inline-flex rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success-fg">
-                  {t('common:status.enabled')}
-                </span>
-                {methods.map((m) => (
-                  <span
-                    key={m}
-                    className="inline-flex rounded-full bg-active px-2.5 py-0.5 text-xs font-medium text-muted"
-                  >
-                    {METHOD_LABELS[m] ? t(METHOD_LABELS[m]) : m}
-                  </span>
-                ))}
-                {canWrite && methods.includes('sms') && methods.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowResetSms(true)}
-                    className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
-                  >
-                    {t('security.removePhone')}
-                  </button>
-                )}
-                {canWrite && methods.includes('email') && methods.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowResetEmail(true)}
-                    className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
-                  >
-                    {t('security.turnOffEmail')}
-                  </button>
-                )}
-              </>
-            ) : (
-              <span className="inline-flex rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning-fg">
-                {t('security.notConfigured')}
-              </span>
-            )}
-            {/* Shown for a passkey-only user too: a passkey registered by
-                someone who took the account over must be removable. */}
-            {canWrite && hasAnyFactor && (
-              <button
-                type="button"
-                onClick={() => {
-                  setKeepPasskeys(false);
-                  setShowResetMfa(true);
-                }}
-                className="rounded-md border border-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-danger-soft"
-              >
-                {t('security.resetMfa')}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">{t('security.passkeys')}</h3>
-          {passkeyCount === 0 ? (
-            <p className="text-sm text-subtle">{t('security.noPasskeys')}</p>
-          ) : (
-            <ul className="divide-y divide-line rounded-md border border-line">
-              {passkeys.map((p) => (
-                <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-fg">{p.friendlyName || t('security.passkey')}</p>
-                    <p className="text-xs text-subtle">
-                      {p.lastUsedAt
-                        ? t('security.passkeyUsed', {
-                            added: format.date(p.createdAt),
-                            used: format.date(p.lastUsedAt),
-                          })
-                        : t('security.passkeyNeverUsed', { added: format.date(p.createdAt) })}
-                    </p>
-                  </div>
-                  {canWrite && (
-                    <button
-                      type="button"
-                      onClick={() => setPasskeyToRemove(p)}
-                      aria-label={t('security.removePasskeyLabel', { name: p.friendlyName || p.id })}
-                      className="shrink-0 rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
-                    >
-                      {t('common:actions.remove')}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {resetMfaMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('security.resetMfaSuccess')}
-          </div>
-        )}
-        {resetMfaMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('security.resetMfaFailed')}
-          </div>
-        )}
-        {resetSmsMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('security.removePhoneSuccess')}
-          </div>
-        )}
-        {resetSmsMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('security.removePhoneFailed')}
-          </div>
-        )}
-        {resetEmailMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('security.turnOffEmailSuccess')}
-          </div>
-        )}
-        {resetEmailMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('security.turnOffEmailFailed')}
-          </div>
-        )}
-        {removePasskeyMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('security.removePasskeySuccess')}
-          </div>
-        )}
-        {removePasskeyMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('security.removePasskeyFailed')}
-          </div>
-        )}
-      </div>
-
       <ConfirmDialog
-        isOpen={showResetMfa}
-        title={t('security.resetMfa')}
+        isOpen={confirm && canWrite}
+        title={t('password.reset')}
         message={
-          <span className="block space-y-3">
-            <span className="block">
-              {keepPasskeys
-                ? t('security.confirmResetMfaKeepPasskeys', { username })
-                : t('security.confirmResetMfa', { username })}
-            </span>
-            {passkeyCount > 0 && (
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={keepPasskeys}
-                  onChange={(e) => setKeepPasskeys(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>{t('security.keepPasskeys', { count: passkeyCount })}</span>
-              </label>
+          <>
+            {t('password.confirm', { username })}
+            {error && (
+              <span className="mt-2 block text-danger-fg">{error}</span>
             )}
-          </span>
+          </>
         }
-        onConfirm={() => resetMfaMutation.mutate()}
-        onCancel={() => setShowResetMfa(false)}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => reset.mutateAsync()}
       />
+    </>
+  );
+}
 
-      <ConfirmDialog
-        isOpen={showResetSms}
-        title={t('security.removePhone')}
-        message={t('security.confirmRemovePhone', { username })}
-        onConfirm={() => resetSmsMutation.mutate()}
-        onCancel={() => setShowResetSms(false)}
-      />
+export default function UserSecuritySection(props: UserSecuritySectionProps) {
+  const { realmName, userId, username } = props;
+  const { t } = useT('users');
+  const format = useFormat();
+  const { canWriteRealm, isApiKey, known } = usePermissions();
+  const { token, apiKey } = useAuthContext();
+  const canManage =
+    canWriteRealm(realmName) && !isApiKey && !apiKey && (!token || known);
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const [action, setAction] = useState<SecurityAction | null>(null);
+  const [keepPasskeys, setKeepPasskeys] = useState(false);
+  const [passkey, setPasskey] = useState<UserPasskey | null>(null);
 
-      <ConfirmDialog
-        isOpen={showResetEmail}
-        title={t('security.turnOffEmail')}
-        message={t('security.confirmTurnOffEmail', { username })}
-        onConfirm={() => resetEmailMutation.mutate()}
-        onCancel={() => setShowResetEmail(false)}
-      />
+  const locks = useQuery({
+    queryKey: ['lockedUsers', realmName],
+    queryFn: () => getLockedUsers(realmName),
+    refetchInterval: 30_000,
+    meta: { feedback: 'local' },
+  });
+  const lock = locks.data?.find(
+    (row) =>
+      row.id === userId && Date.parse(row.lockedUntil) > locks.dataUpdatedAt,
+  );
+  const mfa = useQuery({
+    queryKey: ['mfaStatus', realmName, userId],
+    queryFn: () => getMfaStatus(realmName, userId),
+    meta: { feedback: 'local' },
+  });
+  const methods = mfa.data?.methods ?? [];
+  const passkeyCount = mfa.data?.passkeys ?? 0;
+  const passkeys = useQuery({
+    queryKey: ['userPasskeys', realmName, userId],
+    queryFn: () => getPasskeys(realmName, userId),
+    enabled: passkeyCount > 0,
+    meta: { feedback: 'local' },
+  });
 
-      <ConfirmDialog
-        isOpen={!!passkeyToRemove}
-        title={t('security.removePasskey')}
-        message={t('security.confirmRemovePasskey', {
-          name: passkeyToRemove?.friendlyName || t('security.passkey'),
-          username,
-        })}
-        onConfirm={() => {
-          if (passkeyToRemove) removePasskeyMutation.mutate(passkeyToRemove.id);
-        }}
-        onCancel={() => setPasskeyToRemove(null)}
-      />
+  async function requestConfirmation(
+    next: SecurityAction,
+    credential?: UserPasskey,
+  ) {
+    const proof = queryClient.getQueryData<AdminMe>(['admin-me', token])?.mfa;
+    if (proof && !(await ensureRecentMfa(proof))) return;
+    setKeepPasskeys(false);
+    setPasskey(credential ?? null);
+    setAction(next);
+  }
+
+  const operations = {
+    unlock: () => unlockUser(realmName, userId),
+    resetMfa: () => resetMfa(realmName, userId, { keepPasskeys }),
+    removeTotp: () => resetTotpMfa(realmName, userId),
+    removePhone: () => resetSmsMfa(realmName, userId),
+    turnOffEmail: () => resetEmailMfa(realmName, userId),
+    removePasskey: () => removePasskey(realmName, userId, passkey!.id),
+  };
+  const change = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: (target: SecurityAction) => withStepUp(operations[target]),
+    onSuccess: (_, target) => {
+      if (target === 'unlock') {
+        queryClient.invalidateQueries({ queryKey: ['lockedUsers', realmName] });
+        queryClient.invalidateQueries({
+          queryKey: ['user', realmName, userId],
+        });
+        queryClient.invalidateQueries({ queryKey: ['users', realmName] });
+      } else {
+        queryClient.invalidateQueries({
+          queryKey: ['mfaStatus', realmName, userId],
+        });
+        queryClient.invalidateQueries({
+          queryKey: ['userPasskeys', realmName, userId],
+        });
+        invalidateUserSessions(queryClient, realmName, userId);
+      }
+      notify('success', ['users', `security.${target}Success`]);
+    },
+  });
+
+  function control(target: SecurityAction, credential?: UserPasskey) {
+    return (
+      canManage && (
+        <Button
+          variant="danger"
+          size="sm"
+          aria-label={
+            credential &&
+            t('security.removePasskeyLabel', {
+              name: credential.friendlyName || credential.id,
+            })
+          }
+          loading={
+            change.isPending &&
+            action === target &&
+            passkey?.id === credential?.id
+          }
+          onClick={() => requestConfirmation(target, credential)}
+        >
+          {credential ? t('common:actions.remove') : t(`security.${target}`)}
+        </Button>
+      )
+    );
+  }
+
+  const messages = {
+    unlock: t('security.confirmUnlock', { username }),
+    resetMfa: (
+      <span className="block space-y-3">
+        <span className="block">
+          {keepPasskeys
+            ? t('security.confirmResetMfaKeepPasskeys', { username })
+            : t('security.confirmResetMfa', { username })}
+        </span>
+        {passkeyCount > 0 && (
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={keepPasskeys}
+              disabled={change.isPending}
+              onChange={(e) => setKeepPasskeys(e.target.checked)}
+            />
+            <span>{t('security.keepPasskeys', { count: passkeyCount })}</span>
+          </label>
+        )}
+      </span>
+    ),
+    removePhone: t('security.confirmRemovePhone', { username }),
+    turnOffEmail: t('security.confirmTurnOffEmail', { username }),
+    removeTotp: t('security.confirmRemoveTotp', { username }),
+    removePasskey: t('security.confirmRemovePasskey', {
+      name: passkey?.friendlyName || t('security.passkey'),
+      username,
+    }),
+  };
+  return (
+    <>
+      <PasswordForm {...props} />
+      <Card>
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold text-fg">
+            {t('security.title')}
+          </h2>
+          <QueryState
+            query={locks}
+            loading={t('security.loadingLock')}
+            failed={t('security.lockFailed')}
+            empty={
+              !lock && (
+                <p className="text-sm text-muted">{t('security.unlocked')}</p>
+              )
+            }
+          >
+            {lock && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Badge variant="warning">
+                  {t('security.locked', {
+                    date: format.dateTime(lock.lockedUntil),
+                  })}
+                </Badge>
+                {control('unlock')}
+              </div>
+            )}
+          </QueryState>
+          <QueryState
+            query={mfa}
+            loading={t('security.loading')}
+            failed={t('security.loadFailed')}
+            notFound={t('detail.notFound')}
+          >
+            <h3 className="text-sm font-medium text-muted">
+              {t('security.mfaStatus')}
+            </h3>
+            <div className="flex flex-wrap items-center gap-3">
+              {mfa.data?.enabled ? (
+                <>
+                  <Badge variant="success">{t('common:status.enabled')}</Badge>
+                  {methods.map((m) => (
+                    <Badge key={m} variant="neutral">
+                      {METHOD_LABELS[m] ? t(METHOD_LABELS[m]) : m}
+                    </Badge>
+                  ))}
+                  {methods.includes('totp') && control('removeTotp')}
+                  {methods.includes('sms') &&
+                    methods.length > 1 &&
+                    control('removePhone')}
+                  {methods.includes('email') &&
+                    methods.length > 1 &&
+                    control('turnOffEmail')}
+                </>
+              ) : (
+                <Badge variant="warning">{t('security.notConfigured')}</Badge>
+              )}
+              {(mfa.data?.enabled || passkeyCount > 0) && control('resetMfa')}
+            </div>
+            <h3 className="text-sm font-medium text-muted">
+              {t('security.passkeys')}
+            </h3>
+            {passkeyCount === 0 ? (
+              <p className="text-sm text-muted">{t('security.noPasskeys')}</p>
+            ) : (
+              <QueryState
+                query={passkeys}
+                loading={t('security.loading')}
+                failed={t('security.passkeysFailed')}
+                empty={
+                  !passkeys.data?.length && (
+                    <EmptyState title={t('security.noPasskeys')} />
+                  )
+                }
+              >
+                <ul className="divide-y divide-line">
+                  {passkeys.data?.map((p) => (
+                    <li
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div>
+                        <p className="text-sm font-medium text-fg">
+                          {p.friendlyName || t('security.passkey')}
+                        </p>
+                        <p className="text-xs text-subtle">
+                          {p.lastUsedAt
+                            ? t('security.passkeyUsed', {
+                                added: format.date(p.createdAt),
+                                used: format.date(p.lastUsedAt),
+                              })
+                            : t('security.passkeyNeverUsed', {
+                                added: format.date(p.createdAt),
+                              })}
+                        </p>
+                      </div>
+                      {control('removePasskey', p)}
+                    </li>
+                  ))}
+                </ul>
+              </QueryState>
+            )}
+          </QueryState>
+        </div>
+      </Card>
+      {action && canManage && (
+        <ConfirmDialog
+          isOpen
+          title={t(`security.${action}`)}
+          message={messages[action]}
+          confirmDisabled={action === 'unlock' && (!lock || locks.isError)}
+          onConfirm={() => change.mutateAsync(action)}
+          onClose={() => setAction(null)}
+        />
+      )}
     </>
   );
 }

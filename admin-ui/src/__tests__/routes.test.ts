@@ -59,7 +59,6 @@ const ROUTE_NAV_WHITELIST = new Set([
   '/console/change-password',      // own password: header link beside the account controls
   '/console/register/:realm',      // public sign-up entry — redirects to the hosted page
   '/console/realms/:name',         // realm overview — clicked from the realm list
-  '/console/realms/:name/nhi-analytics', // NHI analytics — linked from NHI list page
   '/console/upgrade/history',      // migration history — linked from the upgrade status page
 ]);
 

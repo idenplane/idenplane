@@ -31,6 +31,8 @@
   "nav.sessions": "Sessions",
   "nav.events": "Events",
   "nav.adminEvents": "Admin Events",
+  "nav.auditStreams": "Audit Streams",
+  "nav.loginRisk": "Login Risk",
   "nav.userFederation": "User Federation",
   "nav.identityProviders": "Identity Providers",
   "nav.samlProviders": "SAML Providers",
