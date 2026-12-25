@@ -82,6 +82,7 @@ describe('ClientRolesPage', () => {
       }),
     );
     expect(await screen.findByText('invoice:void')).toBeInTheDocument();
+    expect(await screen.findByText('Client role created.')).toBeVisible();
   });
 
   it('renames and describes a role', async () => {
@@ -105,12 +106,62 @@ describe('ClientRolesPage', () => {
     await user.type(description, 'All invoices');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
+    expect(await screen.findByText('Client role saved.')).toBeVisible();
     await waitFor(() =>
       expect(patched).toEqual({
         role: 'invoice:read',
         body: { name: 'invoices:read', description: 'All invoices' },
       }),
     );
+  });
+
+  it('keeps rejected edits in place and focuses the invalid field', async () => {
+    server.use(
+      http.patch(BASE + '/:role', () =>
+        HttpResponse.json({ message: 'name must be unique' }, { status: 400 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit invoice:read' }),
+    );
+    const field = screen.getByLabelText('Role Name');
+    await user.type(field, '-new');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('name must be unique')).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('invoice:read-new');
+  });
+
+  it('locks the active role editor while the request is pending', async () => {
+    let release!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.patch(BASE + '/:role', async () => {
+        await saving;
+        return HttpResponse.json(roles[0]);
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit invoice:read' }),
+    );
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.click(save);
+    try {
+      await waitFor(() => expect(save).toHaveAttribute('aria-busy', 'true'));
+      expect(screen.getByLabelText('Role Name')).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Edit invoice:write' }),
+      ).toBeDisabled();
+    } finally {
+      release();
+    }
+    expect(await screen.findByText('Client role saved.')).toBeVisible();
   });
 
   it('deletes a role after confirmation', async () => {
@@ -129,6 +180,7 @@ describe('ClientRolesPage', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(deleted).toBe('invoice:write'));
+    expect(await screen.findByText('Client role deleted.')).toBeVisible();
   });
 
   it("opens a role's associated roles from the client's composites endpoint", async () => {

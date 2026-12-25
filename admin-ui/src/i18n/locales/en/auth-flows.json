@@ -55,5 +55,16 @@
   "bindings.client": "Client",
   "bindings.flow": "Flow",
   "bindings.flowForClient": "Flow for client {{clientId}}",
-  "bindings.saved": "Bindings saved."
+  "bindings.saved": "Bindings saved.",
+  "list.seed": "Seed default flows",
+  "list.seedMessage": "Add the missing built-in flows to this realm? Seeding skips existing names and leaves all bindings unchanged.",
+  "list.seeded": "Default flows are available.",
+  "list.created": "Authentication flow created.",
+  "list.duplicated": "Authentication flow duplicated.",
+  "list.deleted": "Authentication flow deleted.",
+  "editor.validate": "Validate saved flow",
+  "editor.valid": "The saved flow is valid.",
+  "editor.invalid": "The saved flow has validation errors.",
+  "editor.saved": "Authentication flow saved.",
+  "editor.notFound": "Authentication flow not found."
 }

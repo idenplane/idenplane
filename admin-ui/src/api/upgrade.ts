@@ -272,11 +272,12 @@ export async function executeRollback(
  */
 export async function getUpgradeAudit(
   limit = 100,
+  first = 0,
 ): Promise<{ entries: UpgradeAuditEntry[]; total: number }> {
   const { data } = await apiClient.get<{
     entries: UpgradeAuditEntry[];
     total: number;
-  }>('/upgrade/audit', { params: { max: limit } });
+  }>('/upgrade/audit', { params: { first, max: limit } });
   return data;
 }
 

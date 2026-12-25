@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -98,6 +98,17 @@ describe('ProxyApplicationDetailPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('updates the enabled state and announces the new status', async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+    expect(
+      await screen.findByText('Proxy application disabled.'),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    expect(await screen.findByText('Proxy application enabled.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+  });
+
   it('says any signed-in user may use an application without access rules', async () => {
     renderDetail();
     expect(
@@ -148,13 +159,158 @@ describe('ProxyApplicationDetailPage', () => {
     await screen.findByRole('heading', { name: 'Grafana' });
 
     await user.type(screen.getByLabelText(/allowed roles/i), 'admin');
-    await user.click(screen.getByRole('button', { name: /save access rules/i }));
+    await user.click(
+      screen.getByRole('button', { name: /save access rules/i }),
+    );
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toEqual({ allowedRoles: ['admin'], allowedGroups: [] });
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      /access rules saved/i,
+    expect(await screen.findByText(/access rules saved/i)).toBeVisible();
+  });
+
+  it('associates nested access errors with the correct list and keeps the draft', async () => {
+    server.use(
+      http.put('/admin/realms/:name/proxy-applications/:slug', () =>
+        HttpResponse.json(
+          {
+            message: 'Choose an existing group',
+            errors: [{ path: 'allowedGroups[0]', message: 'Unknown group' }],
+          },
+          { status: 400 },
+        ),
+      ),
     );
+    renderDetail();
+    const field = await screen.findByLabelText('Allowed Groups');
+    fireEvent.change(field, { target: { value: '/ops' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save access rules' }));
+    expect(await screen.findByText('Choose an existing group')).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription('Choose an existing group');
+    expect(field).toHaveValue('/ops');
+  });
+
+  it('maps the stored client ID and saves settings separately from the slug and access rules', async () => {
+    const application = makeProxyApplication({ clientId: 'client-1' });
+    const path = '/admin/realms/test-realm/proxy-applications/grafana';
+    let body: unknown;
+    server.use(
+      http.get(path, () =>
+        HttpResponse.json(makeProxyApplicationView({ application })),
+      ),
+      http.put(path, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(
+          makeProxyApplicationView({
+            application: {
+              ...application,
+              name: 'Dashboards',
+              clientId: 'client-2',
+            },
+            callbackRegistered: false,
+          }),
+        );
+      }),
+    );
+    renderDetail();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit configuration' }),
+    );
+    await screen.findByRole('option', { name: /my-app/i });
+    const client = screen.getByLabelText('OAuth Client');
+    expect(client).toHaveValue('my-app');
+    expect(screen.queryByLabelText('Slug')).toBeNull();
+    fireEvent.change(client, { target: { value: 'public-app' } });
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Dashboards' },
+    });
+    fireEvent.change(screen.getByLabelText('User'), {
+      target: { value: 'X-Identity' },
+    });
+    fireEvent.change(screen.getByLabelText(/Session lifetime/), {
+      target: { value: '600' },
+    });
+    fireEvent.change(screen.getByLabelText('Allowed Redirect URIs'), {
+      target: {
+        value: 'https://dash.example.com/*\n\nhttps://dash.example.com/login',
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save configuration' }));
+    expect(await screen.findByText('Proxy configuration saved.')).toBeVisible();
+    expect(body).toEqual({
+      name: 'Dashboards',
+      clientId: 'public-app',
+      cookieDomain: '.example.com',
+      cookieTtl: 600,
+      userHeader: 'X-Identity',
+      emailHeader: application.emailHeader,
+      nameHeader: application.nameHeader,
+      groupsHeader: application.groupsHeader,
+      allowedRedirectUris: [
+        'https://dash.example.com/*',
+        'https://dash.example.com/login',
+      ],
+    });
+    expect(screen.getByText(/callback url is not registered/i)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Dashboards' })).toBeVisible();
+  });
+
+  it('keeps rejected edits and focuses the invalid input without resubmitting the database ID', async () => {
+    let body: unknown;
+    server.use(
+      http.put(
+        '/admin/realms/:realm/proxy-applications/:slug',
+        async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json(
+            {
+              message:
+                "cookieDomain '.other.example' does not cover 'grafana.example.com'.",
+            },
+            { status: 400 },
+          );
+        },
+      ),
+    );
+    renderDetail();
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit configuration' }),
+    );
+    await screen.findByRole('option', { name: /my-app/i });
+    const domain = screen.getByLabelText('Cookie Domain');
+    fireEvent.change(domain, { target: { value: '.other.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save configuration' }));
+    expect(
+      await screen.findByText(/cookieDomain .* does not cover/),
+    ).toBeVisible();
+    expect(domain).toHaveFocus();
+    expect(domain).toHaveValue('.other.example');
+    expect(body).not.toHaveProperty('clientId');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Cookie Domain')).toBeNull();
+  });
+
+  it('holds a failed deletion in the confirmation dialog and permits a retry', async () => {
+    let calls = 0;
+    server.use(
+      http.delete('/admin/realms/:name/proxy-applications/:slug', () => {
+        calls++;
+        return calls === 1
+          ? HttpResponse.json({}, { status: 409 })
+          : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderDetail();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(calls).toBe(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /conflict/i,
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Proxy application deleted.')).toBeVisible();
+    expect(calls).toBe(2);
   });
 
   it('reports how many sessions were revoked', async () => {
@@ -162,8 +318,15 @@ describe('ProxyApplicationDetailPage', () => {
     renderDetail();
     await screen.findByRole('heading', { name: 'Grafana' });
 
-    await user.click(screen.getByRole('button', { name: /revoke all sessions/i }));
+    await user.click(
+      screen.getByRole('button', { name: /revoke all sessions/i }),
+    );
 
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm',
+      }),
+    );
     const status = await screen.findByRole('status');
     expect(status).toHaveTextContent(/revoked 2 sessions/i);
   });

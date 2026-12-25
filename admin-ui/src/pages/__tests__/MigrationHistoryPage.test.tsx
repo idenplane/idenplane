@@ -40,8 +40,8 @@ describe('MigrationHistoryPage', () => {
     renderMigrationHistoryPage();
     await waitFor(() => {
       expect(screen.getByText('Total Migrations')).toBeInTheDocument();
-      expect(screen.getByText('Successful')).toBeInTheDocument();
-      expect(screen.getByText('Failed')).toBeInTheDocument();
+      expect(screen.getByText('Successful on this page')).toBeInTheDocument();
+      expect(screen.getByText('Failed on this page')).toBeInTheDocument();
     });
   });
 
