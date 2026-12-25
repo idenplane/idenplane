@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Route, Routes } from 'react-router';
-import { act, render, screen } from '../../test/utils';
+import { act, render, screen, waitFor } from '../../test/utils';
 import { server } from '../../test/mocks/server';
 import { mockMe, SignedIn } from '../../test/signedIn';
 import { clearCredentials, setCredentials } from '../../api/client';
@@ -43,7 +43,10 @@ describe('ChangePasswordPage', () => {
       'autocomplete',
       'current-password',
     );
-    expect(screen.getByLabelText('New password')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('New password')).toHaveAttribute(
+      'type',
+      'password',
+    );
     expect(screen.getByLabelText('Confirm new password')).toHaveAttribute(
       'autocomplete',
       'new-password',
@@ -65,32 +68,81 @@ describe('ChangePasswordPage', () => {
       }),
       http.get('/admin/auth/me', ({ request }) => {
         bearer = request.headers.get('authorization');
-        return HttpResponse.json({ kind: 'user', roles: ['view-only'], managedRealms: [] });
+        return HttpResponse.json({
+          kind: 'user',
+          roles: ['view-only'],
+          managedRealms: [],
+        });
       }),
     );
     render(<ChangePasswordPage />);
     await submit();
-    expect(screen.getByRole('button', { name: 'Changing password…' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Changing password…' }),
+    ).toBeDisabled();
     expect(screen.getByLabelText('Current password')).toBeDisabled();
     pending.resolve();
-    expect(await screen.findByRole('status')).toHaveTextContent('Password changed');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Password changed',
+    );
     expect(body).toEqual({ currentPassword: current, newPassword: next });
     await vi.waitFor(() => expect(bearer).toBe('Bearer rotated'));
-    for (const input of screen.getAllByLabelText(/password/i)) expect(input).toHaveValue('');
+    for (const input of screen.getAllByLabelText(/password/i))
+      expect(input).toHaveValue('');
   });
 
   it.each([
-    ['incorrect_current_password', 'Current password', /current password is incorrect/],
+    [
+      'incorrect_current_password',
+      'Current password',
+      /current password is incorrect/,
+    ],
     ['password_reused', 'New password', /haven’t used recently/],
-    ['password_policy', 'New password', /at least 16 characters.*uppercase letter.*digit/],
-  ] as const)('shows %s on the affected field', async (code, label, message) => {
+    [
+      'password_policy',
+      'New password',
+      /at least 16 characters.*uppercase letter.*digit/,
+    ],
+  ] as const)(
+    'shows %s on the affected field',
+    async (code, label, message) => {
+      server.use(
+        http.post(path, () =>
+          HttpResponse.json(
+            {
+              code,
+              minLength: 16,
+              violations: ['minLength', 'uppercase', 'digit'],
+            },
+            { status: 400 },
+          ),
+        ),
+      );
+      render(<ChangePasswordPage />);
+      await submit();
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText(label)).toHaveFocus());
+      expect(screen.getByLabelText(label)).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      expect(screen.getByLabelText(label)).toHaveAttribute(
+        'aria-description',
+        expect.stringMatching(message),
+      );
+      expect(
+        screen.getByRole('button', { name: 'Change password' }),
+      ).toBeEnabled();
+    },
+  );
+
+  it('associates validation details without echoing rejected passwords', async () => {
     server.use(
       http.post(path, () =>
         HttpResponse.json(
           {
-            code,
-            minLength: 16,
-            violations: ['minLength', 'uppercase', 'digit'],
+            message: current,
+            fieldErrors: { newPassword: ['must contain at least one digit'] },
           },
           { status: 400 },
         ),
@@ -98,10 +150,10 @@ describe('ChangePasswordPage', () => {
     );
     render(<ChangePasswordPage />);
     await submit();
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByLabelText(label)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText(label)).toHaveAttribute('aria-description', expect.stringMatching(message));
-    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled();
+    const input = screen.getByLabelText('New password');
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveAccessibleDescription('Include a digit.');
+    expect(screen.queryByText(current.trim())).toBeNull();
   });
 
   it('shows the breach refusal in Arabic', async () => {
@@ -133,7 +185,11 @@ describe('ChangePasswordPage', () => {
     [409, 'Your account changed'],
     [500, 'Couldn’t confirm'],
   ] as const)('shows a safe message for HTTP %i', async (status, text) => {
-    server.use(http.post(path, () => HttpResponse.json({ message: current }, { status })));
+    server.use(
+      http.post(path, () =>
+        HttpResponse.json({ message: current }, { status }),
+      ),
+    );
     render(<ChangePasswordPage />);
     await submit();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -148,7 +204,10 @@ describe('ChangePasswordPage', () => {
       http.post(path, ({ request }) => {
         requests.push(request.headers.get('authorization'));
         return requests.length === 1
-          ? HttpResponse.json({ code: 'admin_recent_mfa_required' }, { status: 403 })
+          ? HttpResponse.json(
+              { code: 'admin_recent_mfa_required' },
+              { status: 403 },
+            )
           : HttpResponse.json({ access_token: 'rotated' });
       }),
       http.get('/admin/auth/mfa', () =>
@@ -158,7 +217,9 @@ describe('ChangePasswordPage', () => {
           recoveryCodes: { remaining: 0 },
         }),
       ),
-      http.post('/admin/auth/step-up', () => HttpResponse.json({ access_token: 'verified' })),
+      http.post('/admin/auth/step-up', () =>
+        HttpResponse.json({ access_token: 'verified' }),
+      ),
     );
     render(
       <>
@@ -167,9 +228,14 @@ describe('ChangePasswordPage', () => {
       </>,
     );
     const user = await submit();
-    await user.type(await screen.findByLabelText('Authenticator code'), '123456');
+    await user.type(
+      await screen.findByLabelText('Authenticator code'),
+      '123456',
+    );
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Password changed');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Password changed',
+    );
     expect(requests).toEqual(['Bearer signed-in', 'Bearer verified']);
   });
 
@@ -178,17 +244,33 @@ describe('ChangePasswordPage', () => {
     server.use(
       http.post(path, () => {
         sent();
-        return HttpResponse.json({ code: 'admin_mfa_step_up_required' }, { status: 403 });
+        return HttpResponse.json(
+          { code: 'admin_mfa_step_up_required' },
+          { status: 403 },
+        );
       }),
       http.get('/admin/auth/mfa', () =>
-        HttpResponse.json({ totp: true, passkeys: [], recoveryCodes: { remaining: 0 } }),
+        HttpResponse.json({
+          totp: true,
+          passkeys: [],
+          recoveryCodes: { remaining: 0 },
+        }),
       ),
     );
-    render(<><StepUpPrompt /><ChangePasswordPage /></>);
+    render(
+      <>
+        <StepUpPrompt />
+        <ChangePasswordPage />
+      </>,
+    );
     const user = await submit();
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Verify your second factor');
-    expect(screen.getByRole('button', { name: 'Change password' })).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Change password' }),
+      ).toBeEnabled(),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
@@ -197,7 +279,10 @@ describe('ChangePasswordPage', () => {
     render(
       <SignedIn>
         <Routes>
-          <Route path="/console/change-password" element={<ChangePasswordPage />} />
+          <Route
+            path="/console/change-password"
+            element={<ChangePasswordPage />}
+          />
           <Route path="/console" element={<p>Dashboard</p>} />
         </Routes>
       </SignedIn>,

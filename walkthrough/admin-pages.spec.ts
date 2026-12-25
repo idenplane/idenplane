@@ -253,7 +253,10 @@ test('SCIM / Token status', async ({ page, realm }) => {
       // The console refetches the list after the PUT. Wait for that row to
       // change before reloading, then verify the persisted token by id too.
       await consoleMutation(page, 'PUT', `${tokens}/${id}/${enabled ? 'enable' : 'disable'}`,
-        () => button(row, action).click());
+        async () => {
+          await button(row, action).click();
+          if (!enabled) await button(page.getByRole('alertdialog'), action).click();
+        });
       await expect(status).toBeVisible();
       await page.reload();
       await expect(status).toBeVisible();
@@ -1040,7 +1043,10 @@ test('Admin accounts / MFA requirement', async ({ page }) => {
   }
   try {
     for (const required of [!policy.required, policy.required]) {
-      await consoleMutation(page, 'PUT', api, () => setting.click());
+      await consoleMutation(page, 'PUT', api, async () => {
+        await setting.click();
+        if (!required) await button(page.getByRole('alertdialog'), 'Confirm').click();
+      });
       await page.reload();
       await expect(setting).toBeEnabled();
       await expect(setting).toHaveAttribute('aria-checked', String(required));
