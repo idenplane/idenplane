@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -11,6 +11,45 @@ import EmailProviderForm from '../EmailProviderForm';
 const PLACEHOLDER = '••••••';
 
 describe('EmailProviderForm', () => {
+  it('guards duplicate saves and keeps rejected settings beside the form', async () => {
+    const pending = Promise.withResolvers<void>();
+    let calls = 0;
+    server.use(
+      http.put('/admin/realms/:name', async () => {
+        calls++;
+        await pending.promise;
+        return HttpResponse.json(
+          {
+            message: 'Setting rejected',
+            fieldErrors: { smtpHost: ['is required'] },
+          },
+          { status: 400 },
+        );
+      }),
+    );
+    render(
+      <EmailProviderForm
+        realm={makeRealm({
+          emailProvider: 'smtp',
+          smtpHost: 'mail.example.org',
+        })}
+      />,
+    );
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    const form = save.closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(save).toHaveAttribute('aria-busy', 'true'));
+    pending.resolve();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Setting rejected',
+    );
+    const field = screen.getByDisplayValue('mail.example.org');
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAccessibleDescription('This field is required');
+    expect(calls).toBe(1);
+  });
+
   it('sends a saved API key back as the placeholder so the server keeps it', async () => {
     let body: Record<string, unknown> | null = null;
     server.use(
@@ -119,7 +158,9 @@ describe('EmailProviderForm', () => {
       const user = userEvent.setup();
       render(<EmailProviderForm realm={smtpRealm()} />);
 
-      await user.click(screen.getByRole('button', { name: /test connection/i }));
+      await user.click(
+        screen.getByRole('button', { name: /test connection/i }),
+      );
 
       expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE);
       expect(
