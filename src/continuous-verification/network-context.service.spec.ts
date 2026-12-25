@@ -359,6 +359,43 @@ describe('NetworkContextService', () => {
   // ── Capture ────────────────────────────────────────────────────────────────
 
   describe('captureNetworkContext', () => {
+    it('fills missing metadata and combines risk flags without overriding the lookup', async () => {
+      const lookup = await service.lookupIp('10.0.0.5');
+      jest.spyOn(service, 'lookupIp').mockResolvedValue({
+        ...lookup,
+        country: 'DE',
+        isVpn: true,
+      });
+      prisma.networkContextRecord.create.mockResolvedValue(dbRow());
+      prisma.networkContextRecord.findFirst.mockResolvedValue(null);
+      await service.captureNetworkContext('s-1', 'r-1', 'u-1', '10.0.0.5', {
+        isp: 'Example',
+        asn: 'AS1',
+        vpnDetected: false,
+        proxyDetected: true,
+        torExitNode: true,
+        datacenter: true,
+        country: 'US',
+        city: 'Berlin',
+        latitude: 0,
+        longitude: 13,
+      });
+      expect(
+        prisma.networkContextRecord.create.mock.calls[0][0].data,
+      ).toMatchObject({
+        isp: 'Example',
+        asn: 'AS1',
+        isVpn: true,
+        isProxy: true,
+        isTor: true,
+        isDatacenter: true,
+        geoCountry: 'DE',
+        geoCity: 'Berlin',
+        geoLatitude: 0,
+        geoLongitude: 13,
+      });
+    });
+
     it('persists the lookup result and returns the mapped record', async () => {
       const created = dbRow({
         ipAddress: '10.0.0.5',
@@ -475,16 +512,18 @@ describe('NetworkContextService', () => {
 
     it('detects a country change against the previous record (DB-like ordering)', async () => {
       const rows: any[] = [dbRow({ id: 'nc-1', geoCountry: 'Germany' })];
-      prisma.networkContextRecord.create.mockImplementation(({ data }) => {
-        const row = dbRow({
-          ...data,
-          id: 'nc-2',
-          geoCountry: 'France',
-          capturedAt: new Date('2026-06-01T11:00:00Z'),
-        });
-        rows.push(row);
-        return Promise.resolve(row);
-      });
+      prisma.networkContextRecord.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) => {
+          const row = dbRow({
+            ...data,
+            id: 'nc-2',
+            geoCountry: 'France',
+            capturedAt: new Date('2026-06-01T11:00:00Z'),
+          });
+          rows.push(row);
+          return Promise.resolve(row);
+        },
+      );
       prisma.networkContextRecord.findFirst.mockImplementation(() =>
         Promise.resolve(
           [...rows].sort(

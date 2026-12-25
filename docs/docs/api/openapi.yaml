@@ -6680,6 +6680,79 @@ paths:
       summary: Verify your passkey again (step-up)
       tags:
         - Admin Auth
+  /api/v1/admin/auth/change-password:
+    post:
+      description: Requires the current password and, for enrolled admins, recent MFA. Checks the master realm password policy, breach rules and history. Ends other sessions, revokes refresh tokens and replaces this session token and admin_rt cookie. API keys and sessions opened with one are refused.
+      operationId: AdminAuthController_changePassword
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminChangePasswordDto'
+      responses:
+        '200':
+          description: Password changed. Use the replacement bearer token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - access_token
+                  - token_type
+                  - expires_in
+                properties:
+                  access_token:
+                    type: string
+                  token_type:
+                    type: string
+                    enum:
+                      - Bearer
+                  expires_in:
+                    type: integer
+                    description: Remaining lifetime in seconds
+        '400':
+          description: Invalid input, incorrect current password or unacceptable new password
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - incorrect_current_password
+                      - password_policy
+                      - password_reused
+                  violations:
+                    type: array
+                    description: Failed rules for password_policy
+                    items:
+                      type: string
+                      enum:
+                        - minLength
+                        - uppercase
+                        - lowercase
+                        - digit
+                        - special
+                        - breached
+                  minLength:
+                    type: integer
+                    description: Master realm minimum length
+        '401':
+          description: Missing or expired admin session
+        '403':
+          description: API key or delegated caller refused, MFA enrolment or step-up required
+        '409':
+          description: Credentials changed during the request
+        '429':
+          description: Rate limit reached or account locked
+      security:
+        - bearer: []
+      summary: Change your own admin password
+      tags:
+        - Admin Auth
   /api/v1/admin/auth/login-with-api-key:
     post:
       operationId: AdminAuthController_loginWithApiKey
@@ -16635,7 +16708,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Get all users (with filtering and pagination)
@@ -16651,7 +16728,11 @@ paths:
           schema: {}
       responses:
         '201':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write and User Autocreate.
       security:
         - bearer: []
       summary: Create a new user
@@ -16683,7 +16764,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Get a user by ID
@@ -16714,7 +16799,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Update a user (full replacement)
@@ -16745,7 +16834,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Patch a user (partial update)
@@ -16766,7 +16859,11 @@ paths:
           schema: {}
       responses:
         '204':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:write.
       security:
         - bearer: []
       summary: Delete a user (deprovision)
@@ -16783,7 +16880,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires users:read.
       security:
         - bearer: []
       summary: Search users using POST
@@ -16820,7 +16921,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Get all groups (with filtering and pagination)
@@ -16836,7 +16941,11 @@ paths:
           schema: {}
       responses:
         '201':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Create a new group
@@ -16868,7 +16977,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Get a group by ID
@@ -16899,7 +17012,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Update a group (full replacement)
@@ -16931,7 +17048,13 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '204':
+          description: Updated without a projection
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Patch a group (partial update)
@@ -16952,7 +17075,11 @@ paths:
           schema: {}
       responses:
         '204':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:write and Group Sync.
       security:
         - bearer: []
       summary: Delete a group
@@ -16969,7 +17096,11 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
+        '403':
+          description: SCIM error. Requires groups:read and Group Sync.
       security:
         - bearer: []
       summary: Search groups using POST
@@ -16977,6 +17108,7 @@ paths:
         - SCIM 2.0
   /scim/v2/{realmName}/Bulk:
     post:
+      description: Checks users:write or groups:write and the realm switches for each operation. A denied operation returns status "403" and a SCIM error in the BulkResponse. failOnErrors still applies.
       operationId: ScimController_bulkOperations
       parameters:
         - name: realmName
@@ -16986,7 +17118,9 @@ paths:
           schema: {}
       responses:
         '200':
-          description: ''
+          description: Success
+        '401':
+          description: Invalid token or SCIM disabled
       security:
         - bearer: []
       summary: Execute bulk operations
@@ -17218,7 +17352,7 @@ paths:
       tags:
         - SCIM Provisioning (Admin)
     post:
-      description: Copies a SCIM User attribute into a user field or a custom attribute whenever SCIM creates or updates a user (POST, PUT, PATCH, and in Bulk). A value the target refuses fails that SCIM request with 400 invalidValue.
+      description: Enabled inbound and bidirectional mappings copy a SCIM User attribute into a user field or a custom attribute on POST, PUT, PATCH and in Bulk. A value the target refuses fails that SCIM request with 400 invalidValue. Outbound mappings are stored but not used.
       operationId: ScimProvisioningController_createAttributeMapping
       parameters:
         - name: realmName
@@ -17270,6 +17404,7 @@ paths:
         - SCIM Provisioning (Admin)
   /api/v1/admin/realms/{realmName}/scim/status:
     get:
+      description: With SCIM disabled, Users, Groups and Bulk return 401. With userAutocreate off, POST /Users returns 403 and existing users can still be managed. With groupSyncEnabled off, all Group operations return 403 and User responses omit groups. Both switches also apply inside Bulk. Discovery remains public.
       operationId: ScimProvisioningController_getStatus
       parameters:
         - name: realmName
@@ -17732,6 +17867,9 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+                - sessionId
+                - samples
               properties:
                 sessionId:
                   type: string
@@ -17739,6 +17877,8 @@ paths:
                   type: array
                   items:
                     type: object
+                    required:
+                      - interactionType
                     properties:
                       interactionType:
                         type: string
@@ -17764,6 +17904,7 @@ paths:
                       scrollVelocity:
                         type: number
                         nullable: true
+                        description: Scroll speed in pixels per second. Takes precedence over velocity for scroll samples.
                       eventCount:
                         type: number
                         nullable: true
@@ -17776,8 +17917,12 @@ paths:
       responses:
         '201':
           description: Samples recorded
+        '400':
+          description: Invalid samples or velocity
         '401':
           description: Unauthorized
+        '404':
+          description: Realm or session not found
       security:
         - bearer: []
       summary: Record behavioral biometric samples from SDK client
@@ -17785,6 +17930,7 @@ paths:
         - Continuous Verification
   /api/v1/admin/realms/{realmName}/continuous-verification/network-context:
     post:
+      description: Requires an IP address. Reports fill missing lookup data and can only add risk flags. Supply latitude and longitude together.
       operationId: ContinuousVerificationController_recordNetworkContext
       parameters:
         - name: realmName
@@ -17798,12 +17944,15 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+                - sessionId
+                - ipAddress
               properties:
                 sessionId:
                   type: string
                 ipAddress:
                   type: string
-                  nullable: true
+                  description: IPv4 or IPv6 address
                 isp:
                   type: string
                   nullable: true
@@ -17827,14 +17976,22 @@ paths:
                 latitude:
                   type: number
                   nullable: true
+                  minimum: -90
+                  maximum: 90
                 longitude:
                   type: number
                   nullable: true
+                  minimum: -180
+                  maximum: 180
       responses:
         '201':
           description: Network context recorded
+        '400':
+          description: Invalid IP address or network fields
         '401':
           description: Unauthorized
+        '404':
+          description: Realm or session not found
       security:
         - bearer: []
       summary: Record network context from SDK client
@@ -17850,11 +18007,60 @@ paths:
           description: Realm name
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - conditions
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                description:
+                  type: string
+                  nullable: true
+                clientId:
+                  type: string
+                  minLength: 1
+                  nullable: true
+                enabled:
+                  type: boolean
+                priority:
+                  type: integer
+                  minimum: -2147483648
+                  maximum: 2147483647
+                conditions:
+                  $ref: '#/components/schemas/ContinuousRiskCondition'
+                action:
+                  type: string
+                  enum:
+                    - NO_ACTION
+                    - NOTIFY
+                    - STEP_UP
+                    - TERMINATE
+                  description: NO_ACTION adds points only. NOTIFY marks the risk event as an alert without sending a message. STEP_UP requires MFA or WebAuthn for the user. TERMINATE queues session revocation. The strongest policy or threshold wins.
+                actionData:
+                  type: object
+                  nullable: true
+                  description: Stored for compatibility. Has no effect on evaluation.
+                riskScoreContribution:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                cooldownSeconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483647
+                  description: Minimum time since the previous session assessment. Defaults to 300 seconds. Zero checks every assessment.
       responses:
         '201':
           description: Policy created
         '400':
-          description: Bad request — invalid DTO
+          description: Invalid policy. Condition errors include the field path.
         '401':
           description: Unauthorized — missing or invalid admin API key
         '409':
@@ -17892,7 +18098,70 @@ paths:
             maximum: 1000
       responses:
         '200':
-          description: Array of continuous risk policies
+          description: Array of continuous risk policies. Invalid stored conditions never match until repaired.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - id
+                    - name
+                    - conditions
+                    - neverMatches
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                    description:
+                      type: string
+                      nullable: true
+                    clientId:
+                      type: string
+                      minLength: 1
+                      nullable: true
+                    enabled:
+                      type: boolean
+                    priority:
+                      type: integer
+                      minimum: -2147483648
+                      maximum: 2147483647
+                    conditions:
+                      description: ContinuousRiskCondition, or the original invalid JSON when neverMatches is true.
+                    action:
+                      type: string
+                      enum:
+                        - NO_ACTION
+                        - NOTIFY
+                        - STEP_UP
+                        - TERMINATE
+                      description: NO_ACTION adds points only. NOTIFY marks the risk event as an alert without sending a message. STEP_UP requires MFA or WebAuthn for the user. TERMINATE queues session revocation. The strongest policy or threshold wins.
+                    actionData:
+                      type: object
+                      nullable: true
+                      description: Stored for compatibility. Has no effect on evaluation.
+                    riskScoreContribution:
+                      type: integer
+                      minimum: 0
+                      maximum: 100
+                    cooldownSeconds:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+                      description: Minimum time since the previous session assessment. Defaults to 300 seconds. Zero checks every assessment.
+                    id:
+                      type: string
+                    realmId:
+                      type: string
+                    neverMatches:
+                      type: boolean
+                    createdAt:
+                      type: string
+                      format: date-time
+                    updatedAt:
+                      type: string
+                      format: date-time
         '400':
           description: Invalid first or max
         '401':
@@ -17900,6 +18169,95 @@ paths:
       security:
         - admin-api-key: []
       summary: List all continuous risk policies in a realm
+      tags:
+        - Continuous Verification (Risk Policies)
+  /api/v1/admin/realms/{realmName}/risk-policies/test:
+    post:
+      description: Choose policyId or draft conditions with optional clientId, and sessionId or triggered signals. Uses current stored telemetry only. Ignores enabled state and cooldown. No profile, event or network capture is written.
+      operationId: RiskPolicyController_test
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                policyId:
+                  type: string
+                  minLength: 1
+                conditions:
+                  $ref: '#/components/schemas/ContinuousRiskCondition'
+                clientId:
+                  type: string
+                  minLength: 1
+                  nullable: true
+                sessionId:
+                  type: string
+                  minLength: 1
+                signals:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 4
+                  items:
+                    type: string
+                    enum:
+                      - device_posture
+                      - network_context
+                      - behavioral_biometrics
+                      - impossible_travel
+              allOf:
+                - oneOf:
+                    - required:
+                        - policyId
+                    - required:
+                        - conditions
+                - not:
+                    required:
+                      - policyId
+                      - clientId
+                - oneOf:
+                    - required:
+                        - signals
+                    - required:
+                        - sessionId
+      responses:
+        '200':
+          description: Match including client scope. A null tree denotes an invalid stored condition.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - matched
+                  - inScope
+                  - tree
+                properties:
+                  matched:
+                    type: boolean
+                  inScope:
+                    type: boolean
+                  tree:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/RiskConditionResult'
+        '400':
+          description: Invalid policy or test input
+        '401':
+          description: Unauthorized
+        '403':
+          description: Session tests also require sessions:read
+        '404':
+          description: Policy or session not found in this realm
+      security:
+        - admin-api-key: []
+      summary: Test saved or draft risk policy conditions without enforcement
       tags:
         - Continuous Verification (Risk Policies)
   /api/v1/admin/realms/{realmName}/risk-policies/{id}:
@@ -17943,15 +18301,63 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                description:
+                  type: string
+                  nullable: true
+                clientId:
+                  type: string
+                  minLength: 1
+                  nullable: true
+                enabled:
+                  type: boolean
+                priority:
+                  type: integer
+                  minimum: -2147483648
+                  maximum: 2147483647
+                conditions:
+                  $ref: '#/components/schemas/ContinuousRiskCondition'
+                action:
+                  type: string
+                  enum:
+                    - NO_ACTION
+                    - NOTIFY
+                    - STEP_UP
+                    - TERMINATE
+                  description: NO_ACTION adds points only. NOTIFY marks the risk event as an alert without sending a message. STEP_UP requires MFA or WebAuthn for the user. TERMINATE queues session revocation. The strongest policy or threshold wins.
+                actionData:
+                  type: object
+                  nullable: true
+                  description: Stored for compatibility. Has no effect on evaluation.
+                riskScoreContribution:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                cooldownSeconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483647
+                  description: Minimum time since the previous session assessment. Defaults to 300 seconds. Zero checks every assessment.
       responses:
         '200':
           description: Policy updated
         '400':
-          description: Bad request — invalid DTO
+          description: Invalid policy. The resulting conditions must be valid, including when omitted. Errors include the field path.
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':
           description: Policy not found
+        '409':
+          description: Policy name already in use for this client
       security:
         - admin-api-key: []
       summary: Update a continuous risk policy
@@ -17985,7 +18391,7 @@ paths:
         - Continuous Verification (Risk Policies)
   /api/v1/admin/realms/{realmName}/risk-policies/{id}/toggle:
     patch:
-      description: Toggles the enabled state of the specified policy.
+      description: A policy with invalid conditions can be disabled but cannot be enabled until repaired.
       operationId: RiskPolicyController_toggle
       parameters:
         - name: realmName
@@ -17999,9 +18405,22 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
       responses:
         '200':
           description: Policy updated with new enabled state
+        '400':
+          description: Invalid enabled state or conditions
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':
@@ -18027,9 +18446,24 @@ paths:
           in: path
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - priority
+              properties:
+                priority:
+                  type: integer
+                  minimum: -2147483648
+                  maximum: 2147483647
       responses:
         '200':
           description: Policy updated with new priority
+        '400':
+          description: Invalid priority or conditions
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':
@@ -18149,7 +18583,7 @@ paths:
         - Session Risk
   /api/v1/admin/realms/{realmName}/session-risk/{sessionId}/evaluate:
     post:
-      description: Evaluates an OAuth session of the realm now. A session without a risk profile (signed in before continuous verification was on) gets one, and the scheduler re-evaluates it from then on while the realm has adaptive authentication on.
+      description: Runs the scheduled checks now, including client scope, cooldown and enforcement. Can require step-up or queue revocation. Use risk-policies/test for a read-only preview. A session without a risk profile (signed in before continuous verification was on) gets one, and the scheduler re-evaluates it from then on while the realm has adaptive authentication on.
       operationId: SessionRiskController_triggerReevaluation
       parameters:
         - name: realmName
@@ -20973,6 +21407,24 @@ components:
           additionalProperties: true
       required:
         - response
+    AdminChangePasswordDto:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+          maxLength: 1024
+        newPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+          maxLength: 1024
+      required:
+        - currentPassword
+        - newPassword
     AdminApiKeyLoginDto:
       type: object
       properties:
@@ -23810,8 +24262,20 @@ components:
           type: string
         scopes:
           type: array
+          minItems: 1
+          default:
+            - users:read
+            - users:write
+            - groups:read
+            - groups:write
+          description: Choose at least one scope. Omitting scopes on creation stores all four for compatibility. Read permits GET and POST .search. Write permits creation, replacement, patching and deletion, including in Bulk. Without read access to that resource, write responses contain at most the core schema, id and meta. Stored scopes are enforced on older tokens too. A token created before 1.7 without a scope choice keeps full access to users and groups.
           items:
             type: string
+            enum:
+              - users:read
+              - users:write
+              - groups:read
+              - groups:write
         expiresAt:
           type: string
           example: '2027-01-01T00:00:00.000Z'
@@ -23841,7 +24305,7 @@ components:
             - outbound
             - bidirectional
           default: inbound
-          description: inbound and bidirectional mappings apply when SCIM creates or updates a user. outbound is stored but not applied yet.
+          description: inbound maps SCIM attributes into Idenplane when SCIM creates or updates a user. bidirectional applies inbound only. outbound is stored but not used.
         enabled:
           type: boolean
           default: true
@@ -23850,6 +24314,53 @@ components:
         - resourceType
         - scimAttribute
         - idenplaneAttribute
+    ContinuousRiskCondition:
+      type: object
+      properties:
+        signal:
+          type: string
+          enum:
+            - device_posture
+            - network_context
+            - behavioral_biometrics
+            - impossible_travel
+        all:
+          minItems: 1
+          type: array
+          items:
+            $ref: '#/components/schemas/ContinuousRiskCondition'
+        any:
+          minItems: 1
+          type: array
+          items:
+            $ref: '#/components/schemas/ContinuousRiskCondition'
+      minProperties: 1
+      maxProperties: 1
+      additionalProperties: false
+      description: Exactly one operator. Up to 5 levels and 32 nodes including the root.
+    RiskConditionResult:
+      type: object
+      properties:
+        matched:
+          type: boolean
+        signal:
+          type: string
+          enum:
+            - device_posture
+            - network_context
+            - behavioral_biometrics
+            - impossible_travel
+        operator:
+          type: string
+          enum:
+            - all
+            - any
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskConditionResult'
+      required:
+        - matched
     UpgradeRequestDto:
       type: object
       properties:

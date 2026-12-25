@@ -20,6 +20,7 @@ Idenplane's server settings come from environment variables; realm settings are 
 | `PORT`                    | `3000`                                                   | No                | Server port                                                                                                                                                                                                                                                                                                                                                |
 | `NODE_ENV`                | unset (non-production); `production` in the Docker image | No                | Environment: `development`, `production`                                                                                                                                                                                                                                                                                                                   |
 | `BASE_URL`                | `http://localhost:3000`                                  | No                | Public URL for redirects and emails                                                                                                                                                                                                                                                                                                                        |
+| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect a browser that opens the server root to `/console/` with HTTP 302. Scripts, health checks and API clients still get 404 there. Set `false` to return 404 at the root for browsers too and omit the console link on the 404 page. |
 | `REFRESH_TOKEN_REUSE_GRACE_SECONDS` | `10` | No | Seconds after rotation that the same client and key can retry a refresh token. Set an integer from 0 to 60. Zero disables the grace period. |
 | `ADMIN_API_KEY`           | —                                                        | Yes (prod)        | API key for admin endpoints; see [API Authentication](#api-authentication)                                                                                                                                                                                                                                                                                 |
 | `WEBHOOK_SECRET_KEY`      | —                                                        | Yes (prod)        | AES-256-GCM key for every secret stored encrypted (not only webhooks)                                                                                                                                                                                                                                                                                      |
@@ -61,6 +62,7 @@ Control the server's network and runtime settings.
 | `PORT`       | `3000`                                  | No       | Port the server listens on                                                                                                                                             |
 | `NODE_ENV`   | unset                                   | No       | Environment: `development`, `production`, `test`. Unset counts as non-production; the Docker image sets `production`                                                   |
 | `BASE_URL`   | `http://localhost:3000`                 | No       | Public URL used for redirects, emails, and OAuth callbacks. Startup removes trailing slashes and warns when the value is absent in production.                                                                                                             |
+| `ROOT_REDIRECT_ENABLED` | `true` | No | Redirect a browser that opens the server root to `/console/` with HTTP 302. Scripts, health checks and API clients still get 404 there. Set `false` to return 404 at the root for browsers too and omit the console link on the 404 page. |
 | `LOG_LEVEL`  | `info` in production, `debug` otherwise | No       | Lowest level written to the log: `fatal`, `error`, `warn`, `info`, `debug`, `trace`                                                                                    |
 | `LOG_ACCESS` | `errors`                                | No       | Which HTTP requests get an access-log line: `errors` (failed requests only: 4xx as `warn`, 5xx as `error`), `all` (every request, successful ones at `info`), or `off` |
 
@@ -71,12 +73,18 @@ Control the server's network and runtime settings.
 PORT=3000
 NODE_ENV=development
 BASE_URL=http://localhost:3000
+ROOT_REDIRECT_ENABLED=true
 
 # Production settings
 PORT=3000
 NODE_ENV=production
 BASE_URL=https://auth.example.com
+ROOT_REDIRECT_ENABLED=true
 ```
+
+The console stays at `/console/` with either setting. To restrict access, apply access controls at the proxy. Use `/health/live` for liveness and `/health/ready` for readiness.
+
+On an unknown path, a `GET` or `HEAD` that prefers `text/html` gets an HTML 404 in English or Arabic according to `Accept-Language`. Other requests, including those with only `Accept: */*`, get the JSON 404 with `message` set to `Not Found`. A `HEAD` response carries only the headers.
 
 Startup warns when `BASE_URL` uses plain HTTP except on `localhost`, hostnames ending in `.localhost` (such as `idp.localhost`), `127.0.0.1` and `[::1]`. Use HTTPS in production.
 
@@ -401,7 +409,7 @@ A realm's SMS settings (admin console, **SMS** tab) take precedence. When a real
 
 ## Reverse Proxy / Trusted Proxies
 
-Idenplane sits behind a reverse proxy (nginx, Cloudflare, load balancer) to improve client IP resolution and enable rate limiting by user rather than by IP.
+When a proxy terminates TLS, have it overwrite `X-Forwarded-Proto` with the original scheme. Idenplane uses this header from a trusted proxy to recognise HTTPS sign-ins. It also uses `X-Forwarded-For` from trusted proxies to determine the client IP for rate limits and audit logs. With `TRUSTED_PROXIES` unset, both come from the direct connection.
 
 ### Configuration
 
@@ -421,12 +429,12 @@ TRUSTED_PROXIES=172.16.0.0/12
 # Trust multiple subnets and IPs
 TRUSTED_PROXIES=10.0.0.1,172.16.0.0/12,192.168.1.0/24
 
-# Trust all proxies (only if network layer prevents direct access)
+# Trust one hop, the proxy directly in front of the app
 TRUSTED_PROXIES=*
 ```
 
 :::warning
-Setting `TRUSTED_PROXIES=*` is only safe when the network layer prevents direct public access to the Idenplane process (e.g., behind a managed cloud load balancer).
+Use `TRUSTED_PROXIES=*` only when a single proxy is the only way to reach Idenplane. For a chain of proxies, list their addresses or CIDRs.
 :::
 
 ---
@@ -503,6 +511,7 @@ DATABASE_URL=postgresql://idenplane:idenplane@localhost:5432/idenplane
 PORT=3000
 NODE_ENV=production
 BASE_URL=https://auth.example.com
+ROOT_REDIRECT_ENABLED=true
 
 # ─── Security (REQUIRED) ───────────────────────────────────────────────────────
 # REQUIRED: Set a strong, randomly generated secret before running in production.

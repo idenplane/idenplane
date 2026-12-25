@@ -1,10 +1,17 @@
 import { NotFoundException } from '@nestjs/common';
 import { ScimBulkService } from './scim-bulk.service';
+import { SCIM_SCOPES } from './scim-access';
 import { ScimException } from './scim-errors';
 import type { ScimUsersService } from './scim-users.service';
 import type { ScimGroupsService } from './scim-groups.service';
 
-const realm = { id: 'realm-1', name: 'acme' };
+const realm = {
+  id: 'realm-1',
+  name: 'acme',
+  scimUserAutocreate: true,
+  scimGroupSyncEnabled: true,
+  scopes: SCIM_SCOPES,
+};
 
 function setup() {
   const users = {
@@ -26,6 +33,109 @@ function setup() {
 }
 
 describe('ScimBulkService', () => {
+  it.each([
+    { scopes: ['users:read', 'groups:read'] },
+    { scopes: [] },
+    { scopes: ['urn:scim:schemas:core:1.0:Users'] },
+  ])(
+    'denies every write without the matching scope ($scopes)',
+    async ({ scopes }) => {
+      const { service, users, groups } = setup();
+      const result = await service.processBulk(
+        { ...realm, scopes },
+        {
+          operations: ['Users', 'Groups'].flatMap((type) =>
+            (['POST', 'PUT', 'PATCH', 'DELETE'] as const).map((method) => ({
+              method,
+              path: method === 'POST' ? `/${type}` : `/${type}/id`,
+            })),
+          ),
+        },
+      );
+      expect(result.Operations).toHaveLength(8);
+      for (const op of result.Operations) {
+        expect(op).toMatchObject({
+          status: '403',
+          response: {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            status: '403',
+          },
+        });
+      }
+      for (const fn of [...Object.values(users), ...Object.values(groups)]) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('checks each resource in a mixed batch and counts denials for failOnErrors', async () => {
+    const { service, users, groups } = setup();
+    const result = await service.processBulk(
+      { ...realm, scopes: ['users:write'] },
+      {
+        failOnErrors: 1,
+        Operations: [
+          { method: 'POST', path: '/Users', bulkId: 'new' },
+          {
+            method: 'PATCH',
+            path: '/Groups/g-1',
+            data: { member: 'bulkId:new' },
+          },
+          { method: 'DELETE', path: '/Users/u-1' },
+        ],
+      },
+    );
+    expect(result.Operations.map((op) => op.status)).toEqual(['201', '403']);
+    expect(users.create).toHaveBeenCalledTimes(1);
+    expect(groups.patch).not.toHaveBeenCalled();
+    expect(users.delete).not.toHaveBeenCalled();
+  });
+
+  it('applies both switches, keeps existing users writable and fails references to refused creates', async () => {
+    const { service, users, groups } = setup();
+    const result = await service.processBulk(
+      { ...realm, scimUserAutocreate: false, scimGroupSyncEnabled: false },
+      {
+        Operations: [
+          { method: 'POST', path: '/Users', bulkId: 'new' },
+          { method: 'DELETE', path: '/Users/bulkId:new' },
+          { method: 'POST', path: '/Groups' },
+          { method: 'PUT', path: '/Users/u-1', data: {} },
+        ],
+      },
+    );
+    expect(result.Operations.map((op) => op.status)).toEqual([
+      '403',
+      '409',
+      '403',
+      '200',
+    ]);
+    expect(users.create).not.toHaveBeenCalled();
+    expect(groups.create).not.toHaveBeenCalled();
+    expect(users.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts a denied operation before waiting for a forward reference', async () => {
+    const { service, users, groups } = setup();
+    const result = await service.processBulk(
+      { ...realm, scopes: ['users:write'] },
+      {
+        failOnErrors: 1,
+        Operations: [
+          {
+            method: 'POST',
+            path: '/Groups',
+            data: { members: [{ value: 'bulkId:later' }] },
+          },
+          { method: 'POST', path: '/Users', bulkId: 'later' },
+        ],
+      },
+    );
+    expect(result.Operations).toMatchObject([{ status: '403' }]);
+    expect(users.create).not.toHaveBeenCalled();
+    expect(groups.create).not.toHaveBeenCalled();
+  });
+
   it('reads "Operations" and answers with an RFC 7644 BulkResponse', async () => {
     const { service, users } = setup();
     const res = await service.processBulk(realm, {

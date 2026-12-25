@@ -17,23 +17,16 @@ import {
   Query,
   Req,
   Res,
-  HttpCode,
   HttpStatus,
-  UseGuards,
   UseFilters,
   UseInterceptors,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiSecurity,
-  ApiResponse,
-  ApiParam,
-} from '@nestjs/swagger';
-import type { Request, Response } from 'express';
-import { ScimAuthGuard } from './guards/scim-auth.guard.js';
+import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ScimEndpoint, type ScimRequest } from './guards/scim-auth.guard.js';
+import { scimWriteResult, type ScimWriteResult } from './scim-access.js';
 import { ScimServiceProviderConfigService } from './service-provider-config.service.js';
 import { ScimUsersService } from './scim-users.service.js';
 import { ScimGroupsService } from './scim-groups.service.js';
@@ -59,20 +52,11 @@ import type {
   ScimResourceType,
 } from './types/scim.types.js';
 
-interface ScimRequest extends Request {
-  scimRealm?: {
-    id: string;
-    name: string;
-    scimUserAutocreate?: boolean;
-    scimGroupSyncEnabled?: boolean;
-  };
-}
-
 /** The realm the guard authenticated the request for. */
 function scimRealm(req: ScimRequest | undefined): ScimRealmRef {
   const realm = req?.scimRealm;
   if (!realm) throw new UnauthorizedException('SCIM realm not resolved');
-  return { id: realm.id, name: realm.name };
+  return realm;
 }
 
 /**
@@ -256,9 +240,8 @@ export class ScimController {
   // ══════════════════════════════════════════════════════════════
 
   @Get(':realmName/Users')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('users:read')
   @ApiOperation({ summary: 'Get all users (with filtering and pagination)' })
-  @ApiSecurity('bearer')
   async getUsers(
     @Query('startIndex') startIndex?: string,
     @Query('count') count?: string,
@@ -277,24 +260,22 @@ export class ScimController {
   }
 
   @Post(':realmName/Users')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.CREATED)
+  @ScimEndpoint('createUser', HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new user' })
-  @ApiSecurity('bearer')
   async createUser(
     @Body() scimUser: ScimUser,
     @Req() req: ScimRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<ScimUser> {
-    const user = await this.usersService.create(scimRealm(req), scimUser);
+  ): Promise<ScimWriteResult> {
+    const realm = scimRealm(req);
+    const user = await this.usersService.create(realm, scimUser);
     if (user.meta?.location) res.setHeader('Location', user.meta.location);
-    return user;
+    return scimWriteResult(realm, user);
   }
 
   @Get(':realmName/Users/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('users:read')
   @ApiOperation({ summary: 'Get a user by ID' })
-  @ApiSecurity('bearer')
   async getUserById(
     @Param('id') id: string,
     @Query('attributes') attributes?: string,
@@ -309,48 +290,48 @@ export class ScimController {
   }
 
   @Put(':realmName/Users/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('users:write')
   @ApiOperation({ summary: 'Update a user (full replacement)' })
-  @ApiSecurity('bearer')
   async updateUser(
     @Param('id') id: string,
     @Body() scimUser: ScimUser,
     @Query('attributes') attributes?: string,
     @Query('excludedAttributes') excludedAttributes?: string,
     @Req() req?: ScimRequest,
-  ): Promise<ScimUser> {
-    return this.usersService.update(
-      scimRealm(req),
+  ): Promise<ScimWriteResult> {
+    const realm = scimRealm(req);
+    const user = await this.usersService.update(
+      realm,
       id,
       scimUser,
       projectionOf(attributes, excludedAttributes),
     );
+    return scimWriteResult(realm, user);
   }
 
   @Patch(':realmName/Users/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('users:write')
   @ApiOperation({ summary: 'Patch a user (partial update)' })
-  @ApiSecurity('bearer')
   async patchUser(
     @Param('id') id: string,
     @Body() patchRequest: ScimPatchRequest,
     @Query('attributes') attributes?: string,
     @Query('excludedAttributes') excludedAttributes?: string,
     @Req() req?: ScimRequest,
-  ): Promise<ScimUser> {
-    return this.usersService.patch(
-      scimRealm(req),
+  ): Promise<ScimWriteResult> {
+    const realm = scimRealm(req);
+    const user = await this.usersService.patch(
+      realm,
       id,
       getPatchOperations(patchRequest),
       projectionOf(attributes, excludedAttributes),
     );
+    return scimWriteResult(realm, user);
   }
 
   @Delete(':realmName/Users/:id')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @ScimEndpoint('users:write', HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a user (deprovision)' })
-  @ApiSecurity('bearer')
   async deleteUser(
     @Param('id') id: string,
     @Req() req?: ScimRequest,
@@ -359,10 +340,8 @@ export class ScimController {
   }
 
   @Post(':realmName/Users/.search')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.OK)
+  @ScimEndpoint('users:read')
   @ApiOperation({ summary: 'Search users using POST' })
-  @ApiSecurity('bearer')
   async searchUsers(
     @Body() searchRequest: ScimSearchRequest,
     @Req() req?: ScimRequest,
@@ -382,9 +361,8 @@ export class ScimController {
   // ══════════════════════════════════════════════════════════════
 
   @Get(':realmName/Groups')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('groups:read')
   @ApiOperation({ summary: 'Get all groups (with filtering and pagination)' })
-  @ApiSecurity('bearer')
   async getGroups(
     @Query('startIndex') startIndex?: string,
     @Query('count') count?: string,
@@ -403,24 +381,22 @@ export class ScimController {
   }
 
   @Post(':realmName/Groups')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.CREATED)
+  @ScimEndpoint('groups:write', HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new group' })
-  @ApiSecurity('bearer')
   async createGroup(
     @Body() scimGroup: ScimGroup,
     @Req() req: ScimRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<ScimGroup> {
-    const group = await this.groupsService.create(scimRealm(req), scimGroup);
+  ): Promise<ScimWriteResult> {
+    const realm = scimRealm(req);
+    const group = await this.groupsService.create(realm, scimGroup);
     if (group.meta?.location) res.setHeader('Location', group.meta.location);
-    return group;
+    return scimWriteResult(realm, group);
   }
 
   @Get(':realmName/Groups/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('groups:read')
   @ApiOperation({ summary: 'Get a group by ID' })
-  @ApiSecurity('bearer')
   async getGroupById(
     @Param('id') id: string,
     @Query('attributes') attributes?: string,
@@ -435,32 +411,33 @@ export class ScimController {
   }
 
   @Put(':realmName/Groups/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('groups:write')
   @ApiOperation({ summary: 'Update a group (full replacement)' })
-  @ApiSecurity('bearer')
   async updateGroup(
     @Param('id') id: string,
     @Body() scimGroup: ScimGroup,
     @Query('attributes') attributes?: string,
     @Query('excludedAttributes') excludedAttributes?: string,
     @Req() req?: ScimRequest,
-  ): Promise<ScimGroup> {
-    return this.groupsService.update(
-      scimRealm(req),
+  ): Promise<ScimWriteResult> {
+    const realm = scimRealm(req);
+    const group = await this.groupsService.update(
+      realm,
       id,
       scimGroup,
       projectionOf(attributes, excludedAttributes),
     );
+    return scimWriteResult(realm, group);
   }
 
   @Patch(':realmName/Groups/:id')
-  @UseGuards(ScimAuthGuard)
+  @ScimEndpoint('groups:write')
+  @ApiResponse({ status: 204, description: 'Updated without a projection' })
   @ApiOperation({
     summary: 'Patch a group (partial update)',
     description:
       'Answers 204 No Content, or 200 with the group when the request has an "attributes" or "excludedAttributes" query parameter (RFC 7644 section 3.5.2).',
   })
-  @ApiSecurity('bearer')
   async patchGroup(
     @Param('id') id: string,
     @Body() patchRequest: ScimPatchRequest,
@@ -468,13 +445,14 @@ export class ScimController {
     @Query('attributes') attributes?: string,
     @Query('excludedAttributes') excludedAttributes?: string,
     @Req() req?: ScimRequest,
-  ): Promise<ScimGroup | undefined> {
+  ): Promise<ScimWriteResult | undefined> {
+    const realm = scimRealm(req);
     const projection =
       attributes !== undefined || excludedAttributes !== undefined
         ? projectionOf(attributes, excludedAttributes)
         : undefined;
     const group = await this.groupsService.patch(
-      scimRealm(req),
+      realm,
       id,
       getPatchOperations(patchRequest),
       projection,
@@ -483,14 +461,12 @@ export class ScimController {
       res.status(HttpStatus.NO_CONTENT);
       return undefined;
     }
-    return group;
+    return scimWriteResult(realm, group);
   }
 
   @Delete(':realmName/Groups/:id')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @ScimEndpoint('groups:write', HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a group' })
-  @ApiSecurity('bearer')
   async deleteGroup(
     @Param('id') id: string,
     @Req() req?: ScimRequest,
@@ -499,10 +475,8 @@ export class ScimController {
   }
 
   @Post(':realmName/Groups/.search')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.OK)
+  @ScimEndpoint('groups:read')
   @ApiOperation({ summary: 'Search groups using POST' })
-  @ApiSecurity('bearer')
   async searchGroups(
     @Body() searchRequest: ScimSearchRequest,
     @Req() req?: ScimRequest,
@@ -522,10 +496,12 @@ export class ScimController {
   // ══════════════════════════════════════════════════════════════
 
   @Post(':realmName/Bulk')
-  @UseGuards(ScimAuthGuard)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Execute bulk operations' })
-  @ApiSecurity('bearer')
+  @ScimEndpoint('bulk')
+  @ApiOperation({
+    summary: 'Execute bulk operations',
+    description:
+      'Checks users:write or groups:write and the realm switches for each operation. A denied operation returns status "403" and a SCIM error in the BulkResponse. failOnErrors still applies.',
+  })
   async bulkOperations(
     @Body() bulkRequest: ScimBulkRequest,
     @Req() req?: ScimRequest,

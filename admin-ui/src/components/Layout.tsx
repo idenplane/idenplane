@@ -255,8 +255,8 @@ export default function Layout() {
       {/* Main content */}
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Top bar */}
-        <header className="flex h-14 items-center justify-between border-b border-line bg-topbar px-6">
-          <div className="flex items-center gap-4">
+        <header className="flex h-14 items-center justify-between border-b border-line bg-topbar px-3 xl:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
             <button
               onClick={() => setSidebarOpen(true)}
               aria-label={t('header.openMenu')}
@@ -266,41 +266,57 @@ export default function Layout() {
               <Icons.Menu className="h-6 w-6" />
             </button>
             {currentRealm && (
-              <span className="hidden font-mono text-xs text-subtle md:inline">{currentRealm}</span>
+              <span className="hidden truncate font-mono text-xs text-subtle md:inline">{currentRealm}</span>
             )}
             {realmReadOnly && (
               <span title={t('header.readOnlyHint')}>
                 <Badge variant="warning" size="sm">
-                  <Icons.Lock className="h-3 w-3" /> {t('header.readOnly')}
+                  <Icons.Lock className="h-3 w-3" />
+                  <span className="sr-only min-[375px]:not-sr-only">{t('header.readOnly')}</span>
                 </Badge>
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
-          <LanguageSwitch />
-          {permissions.known && (
-            <span className="hidden text-xs text-muted sm:inline" data-testid="signed-in-as">
-              {permissions.username ?? t('role.apiKey')}
-              <Badge variant="neutral" size="sm" className="ms-2">{roleLabel(permissions)}</Badge>
-            </span>
-          )}
-          {permissions.known && !permissions.isApiKey && (
-            <Link
-              to="/console/mfa"
-              className="hidden h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2 xl:gap-3">
+            <LanguageSwitch />
+            {permissions.known && (
+              <span className="hidden max-w-36 truncate text-xs text-muted lg:inline xl:max-w-52" data-testid="signed-in-as">
+                {permissions.username ?? t('role.apiKey')}
+                <Badge variant="neutral" size="sm" className="ms-2">{roleLabel(permissions)}</Badge>
+              </span>
+            )}
+            {permissions.known && !permissions.isApiKey && (
+              <>
+                <Link
+                  to="/console/change-password"
+                  aria-label={t('password.title')}
+                  title={t('password.title')}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg"
+                >
+                  <Icons.Keys className="h-4 w-4" />
+                  <span className="hidden xl:inline">{t('password.title')}</span>
+                </Link>
+                <Link
+                  to="/console/mfa"
+                  aria-label={t('header.twoFactor')}
+                  title={t('header.twoFactor')}
+                  className="hidden h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-fg sm:inline-flex"
+                >
+                  <Icons.ShieldCheck className="h-4 w-4" />
+                  <span className="hidden lg:inline">{t('header.twoFactor')}</span>
+                </Link>
+              </>
+            )}
+            <button
+              onClick={logout}
+              aria-label={t('header.logout')}
+              title={t('header.logout')}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium text-fg shadow-soft transition-all duration-150 hover:border-subtle hover:bg-hover focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]"
             >
-              <Icons.ShieldCheck className="h-4 w-4" />
-              {t('header.twoFactor')}
-            </Link>
-          )}
-          <button
-            onClick={logout}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium text-fg shadow-soft transition-all duration-150 hover:border-subtle hover:bg-hover focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]"
-          >
-            <Icons.Logout className="h-4 w-4" />
-            {t('header.logout')}
-          </button>
+              <Icons.Logout className="h-4 w-4" />
+              <span className="hidden sm:inline">{t('header.logout')}</span>
+            </button>
           </div>
         </header>
         <ForbiddenNotice />

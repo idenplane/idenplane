@@ -386,6 +386,19 @@ describe('BruteForceService', () => {
   });
 
   describe('resetFailures', () => {
+    it('can clear the lock and failures inside the credential transaction', async () => {
+      const tx = createMockPrismaService();
+      await service.resetFailures('realm-1', 'user-1', tx as any);
+      expect(tx.loginFailure.deleteMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', userId: 'user-1' },
+      });
+      expect(tx.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { lockedUntil: null },
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
     it('should delete failures and set lockedUntil to null', async () => {
       prisma.loginFailure.deleteMany.mockResolvedValue({ count: 5 });
       prisma.user.update.mockResolvedValue({});

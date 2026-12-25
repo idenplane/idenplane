@@ -258,6 +258,8 @@ resources:
 | Liveness | `/health` | 15s | 20s |
 | Readiness | `/health/ready` | 10s | 10s |
 
+Keep probes on the health endpoints. The root path answers browsers with a redirect to the console and other clients with 404, whether or not the database is available. To disable the redirect and remove the console link from 404 pages, set `env.ROOT_REDIRECT_ENABLED` to `"false"` in your values file. The console remains at `/console/`.
+
 ---
 
 ## Unattended bootstrap

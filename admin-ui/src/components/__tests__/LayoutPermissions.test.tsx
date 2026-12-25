@@ -39,6 +39,16 @@ describe('Layout navigation by role', () => {
     expect(screen.queryByRole('link', { name: 'Admin Accounts' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Realms' }).length).toBeGreaterThan(0);
     expect(screen.getByTestId('signed-in-as')).toHaveTextContent('view-only');
+    expect(screen.getByRole('link', { name: 'Change password' })).toHaveAttribute('href', '/console/change-password');
+    expect(screen.getByRole('link', { name: 'Two-factor' })).toHaveAttribute('href', '/console/mfa');
+    expect(screen.getByRole('button', { name: 'Logout' })).toBeEnabled();
+  });
+
+  it('hides password changes for a session opened with an API key', async () => {
+    mockMe({ kind: 'api-key', username: null, roles: ['super-admin'], superAdmin: true });
+    render(<SignedIn><Layout /></SignedIn>, atRealm('test-realm'));
+    expect(await screen.findByTestId('signed-in-as')).toHaveTextContent('API key');
+    expect(screen.queryByRole('link', { name: 'Change password' })).not.toBeInTheDocument();
   });
 
   it('lets a realm-admin change its own realm', async () => {

@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
+import express, { type Request } from 'express';
 import {
   GlobalExceptionFilter,
   prismaClientError,
@@ -24,6 +30,152 @@ describe('GlobalExceptionFilter', () => {
         getRequest: jest.fn().mockReturnValue({}),
       }),
     };
+  });
+
+  describe('unknown routes', () => {
+    const send = jest.fn();
+    const redirect = jest.fn();
+
+    beforeEach(() => {
+      jest.replaceProperty(process, 'env', { ...process.env });
+      delete process.env.ROOT_REDIRECT_ENABLED;
+      Object.assign(mockResponse, {
+        vary: jest.fn(),
+        setHeader: jest.fn(),
+        type: jest.fn().mockReturnThis(),
+        redirect: redirect.mockClear(),
+        send: send.mockClear(),
+      });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    function miss(
+      method: string,
+      url: string,
+      accept?: string,
+      lang?: string,
+      route?: { path: string },
+      mode: string | null = 'navigate',
+    ) {
+      const req = Object.assign(Object.create(express.request) as Request, {
+        method,
+        url,
+        route,
+        headers: {
+          accept,
+          'accept-language': lang,
+          'sec-fetch-mode': mode ?? undefined,
+        },
+      });
+      mockHost.switchToHttp().getRequest.mockReturnValue(req);
+      filter.catch(new NotFoundException(`Cannot ${method} ${url}`), mockHost);
+    }
+
+    it.each(['GET', 'HEAD'])(
+      'redirects a browser that opens %s /',
+      (method) => {
+        miss(method, '/?next=https://example.org', 'text/html');
+        expect(redirect).toHaveBeenCalledWith(302, '/console/');
+        expect(mockResponse.json).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, string, string | null]>([
+      ['/', 'application/json', 'navigate'],
+      ['/', 'text/html', null],
+      ['/', 'text/html', 'cors'],
+      ['/nope', 'text/html', null],
+      ['/nope', 'text/html', 'no-cors'],
+    ])(
+      'keeps JSON for %s with Accept %s and Sec-Fetch-Mode %s',
+      (url, accept, mode) => {
+        miss('GET', url, accept, undefined, undefined, mode);
+        expect(redirect).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+        expect(mockResponse.status).toHaveBeenCalledWith(404);
+        expect(mockResponse.json).toHaveBeenCalled();
+      },
+    );
+
+    it.each<[string, string | undefined]>([
+      ['GET', undefined],
+      ['GET', '*/*'],
+      ['GET', 'text/*'],
+      ['GET', 'text/html;q=0'],
+      ['GET', 'text/html;q=0, */*'],
+      ['GET', 'text/html;q=0.2, */*;q=0.8'],
+      ['GET', 'text/html;q=0.3, application/json'],
+      ['GET', 'text/html;q=0.3, application/json; charset=utf-8'],
+      ['GET', 'application/json, text/html'],
+      ['HEAD', 'application/json'],
+      ['POST', 'text/html'],
+      ['DELETE', 'text/html'],
+    ])('keeps JSON for %s with Accept %s', (method, accept) => {
+      miss(method, '/nope?code=private', accept);
+      expect(mockResponse.status).toHaveBeenCalledWith(404);
+      expect(mockResponse.json).toHaveBeenCalledWith({
+        statusCode: 404,
+        message: 'Not Found',
+        error: 'Not Found',
+        timestamp: expect.any(String),
+      });
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('negotiates HTML and Arabic without echoing the URL', () => {
+      miss(
+        'GET',
+        '/nope?code=private',
+        'application/json;q=0.3, text/html; charset=UTF-8',
+        'en;q=0.2, ar-EG',
+      );
+      expect(mockResponse.status).toHaveBeenCalledWith(404);
+      const html = send.mock.calls[0][0] as string;
+      expect(html).toContain('lang="ar" dir="rtl"');
+      expect(html).toContain('الصفحة غير موجودة');
+      expect(html).toContain('href="/console/"');
+      expect(html).toContain('prefers-color-scheme: dark');
+      expect(html).not.toMatch(/private|nope|<script|<link|src=/i);
+    });
+
+    it('treats the logger catch-all as a miss and honours header order on a tie', () => {
+      miss('GET', '/nope', 'text/html, application/json', 'ar;q=0.2, en-GB', {
+        path: '/{*splat}',
+      });
+      expect(send).toHaveBeenCalledWith(
+        expect.stringContaining('lang="en" dir="ltr"'),
+      );
+    });
+
+    it('treats / like any other path and omits the link when disabled', () => {
+      process.env.ROOT_REDIRECT_ENABLED = ' FALSE ';
+      miss('GET', '/', 'text/html', 'fr, ar;q=0');
+      expect(redirect).not.toHaveBeenCalled();
+      expect(mockResponse.status).toHaveBeenCalledWith(404);
+      const html = send.mock.calls[0][0] as string;
+      expect(html).toContain('lang="en" dir="ltr"');
+      expect(html).not.toContain('/console');
+    });
+
+    it.each([
+      '/admin/realms/:realmName',
+      '/realms/:realmName/protocol/openid-connect/auth',
+      '/realms/:realmName/protocol/saml',
+    ])('preserves a 404 from the matched route %s', (path) => {
+      mockHost.switchToHttp().getRequest.mockReturnValue({
+        method: 'GET',
+        headers: { accept: 'text/html' },
+        route: { path },
+      });
+      filter.catch(new NotFoundException('Realm not found'), mockHost);
+      expect(mockResponse.json).toHaveBeenCalledWith({
+        statusCode: 404,
+        message: 'Realm not found',
+        error: 'Not Found',
+        timestamp: expect.any(String),
+      });
+    });
   });
 
   describe('non-production environment', () => {

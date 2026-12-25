@@ -105,8 +105,10 @@ export function proofFor(method: AdminMfaMethod): AdminMfaProof {
   }
 }
 
-interface ChallengeData {
+export interface AdminLoginChallenge {
   userId: string;
+  /** Absent on challenges created before 1.7.0. */
+  sessionStartedAt?: number;
 }
 
 /**
@@ -248,7 +250,10 @@ export class AdminMfaService {
    * SHA-256 is stored, under a pending-action type of its own, so neither
    * the hosted login pages nor the console can use the other's.
    */
-  async createChallenge(userId: string): Promise<string> {
+  async createChallenge(
+    userId: string,
+    sessionStartedAt = Date.now(),
+  ): Promise<string> {
     const recent = await this.prisma.pendingAction.count({
       where: {
         type: ADMIN_MFA_CHALLENGE,
@@ -269,7 +274,7 @@ export class AdminMfaService {
       );
     }
     const token = this.crypto.generateSecret(32);
-    const data: ChallengeData = { userId };
+    const data: AdminLoginChallenge = { userId, sessionStartedAt };
     await this.prisma.pendingAction.create({
       data: {
         tokenHash: this.crypto.sha256(token),
@@ -284,7 +289,7 @@ export class AdminMfaService {
   }
 
   /** The challenge's admin, without spending an attempt (passkey options). */
-  async peekChallenge(token: string): Promise<ChallengeData | null> {
+  async peekChallenge(token: string): Promise<AdminLoginChallenge | null> {
     const action = await this.prisma.pendingAction.findUnique({
       where: { tokenHash: this.crypto.sha256(token) },
     });
@@ -296,7 +301,7 @@ export class AdminMfaService {
     ) {
       return null;
     }
-    return action.data as unknown as ChallengeData;
+    return action.data as unknown as AdminLoginChallenge;
   }
 
   /**
@@ -304,7 +309,9 @@ export class AdminMfaService {
    * answers cannot get more than ADMIN_MFA_CHALLENGE_MAX_ATTEMPTS guesses.
    * Unknown, expired and spent challenges are dropped.
    */
-  async spendChallengeAttempt(token: string): Promise<ChallengeData | null> {
+  async spendChallengeAttempt(
+    token: string,
+  ): Promise<AdminLoginChallenge | null> {
     const tokenHash = this.crypto.sha256(token);
     const { count } = await this.prisma.pendingAction.updateMany({
       where: {
@@ -324,7 +331,7 @@ export class AdminMfaService {
     const action = await this.prisma.pendingAction.findUnique({
       where: { tokenHash },
     });
-    return action ? (action.data as unknown as ChallengeData) : null;
+    return action ? (action.data as unknown as AdminLoginChallenge) : null;
   }
 
   /** Claims the challenge after a correct answer: true for the one winner. */

@@ -4,6 +4,7 @@ import {
   getSessionRisk,
   getDevicePosture,
   getNetworkContext,
+  triggerSessionRiskReevaluation,
   type SessionProfileDetail,
   type DevicePostureRecord,
   type NetworkContextRecord,
@@ -18,13 +19,6 @@ import { Ltr } from '../../components/ui';
 import { ActionBadge, RiskLevelBadge } from './RiskBadges';
 
 type Key = TranslationKey<'continuous-verification'>;
-
-const RISK_LEVEL_LABELS: Record<string, Key> = {
-  LOW: 'riskLevel.low',
-  MEDIUM: 'riskLevel.medium',
-  HIGH: 'riskLevel.high',
-  CRITICAL: 'riskLevel.critical',
-};
 
 const COMPLIANCE_LABELS: Record<string, Key> = {
   COMPLIANT: 'device.compliance.compliant',
@@ -84,7 +78,7 @@ function ScoreDisplay({ label, value, maxValue = 100 }: { label: string; value: 
 function DevicePostureCard({ posture }: { posture: DevicePostureRecord }) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
-  const complianceKey = COMPLIANCE_LABELS[posture.complianceStatus];
+  const complianceKey = COMPLIANCE_LABELS[posture.complianceStatus ?? 'UNKNOWN'];
   return (
     <div className="rounded-lg border border-line bg-surface p-4">
       <div className="mb-3 flex items-center justify-between">
@@ -104,13 +98,9 @@ function DevicePostureCard({ posture }: { posture: DevicePostureRecord }) {
           <Ltr className="font-medium text-fg">{posture.osType} {posture.osVersion}</Ltr>
         </div>
         <div>
-          <span className="text-subtle">{t('device.deviceType')}</span>{' '}
-          <span className="font-medium text-fg">{posture.deviceType}</span>
-        </div>
-        <div>
           <span className="text-subtle">{t('device.diskEncryption')}</span>{' '}
-          <span className={posture.diskEncryption ? 'text-success' : 'text-danger'}>
-            {posture.diskEncryption ? t('common:status.yes') : t('common:status.no')}
+          <span className={posture.diskEncrypted ? 'text-success' : 'text-danger'}>
+            {posture.diskEncrypted == null ? t('device.compliance.unknown') : posture.diskEncrypted ? t('common:status.yes') : t('common:status.no')}
           </span>
         </div>
         <div>
@@ -127,36 +117,21 @@ function DevicePostureCard({ posture }: { posture: DevicePostureRecord }) {
         </div>
         <div>
           <span className="text-subtle">{t('device.jailbreak')}</span>{' '}
-          <span className={posture.jailbreakDetected ? 'text-danger' : 'text-success'}>
-            {posture.jailbreakDetected ? t('device.detected') : t('device.notDetected')}
+          <span className={posture.jailbroken ? 'text-danger' : 'text-success'}>
+            {posture.jailbroken ? t('device.detected') : t('device.notDetected')}
           </span>
         </div>
         <div>
           <span className="text-subtle">{t('device.firewall')}</span>{' '}
           <span className={posture.firewallEnabled ? 'text-success' : 'text-muted'}>
-            {posture.firewallEnabled ? t('common:status.enabled') : t('common:status.disabled')}
+            {posture.firewallEnabled == null ? t('device.compliance.unknown') : posture.firewallEnabled ? t('common:status.enabled') : t('common:status.disabled')}
           </span>
         </div>
         <div>
           <span className="text-subtle">{t('device.antivirus')}</span>{' '}
-          <span className={posture.antivirusActive ? 'text-success' : 'text-muted'}>
-            {posture.antivirusActive ? t('device.active') : t('device.inactive')}
+          <span className={posture.antivirusEnabled ? 'text-success' : 'text-muted'}>
+            {posture.antivirusEnabled == null ? t('device.compliance.unknown') : posture.antivirusEnabled ? t('device.active') : t('device.inactive')}
           </span>
-        </div>
-      </div>
-
-      <div className="mt-3 border-t border-line pt-3">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-subtle">{t('device.complianceScore')}</span>
-          <span className={`font-semibold ${posture.complianceScore >= 80 ? 'text-success' : posture.complianceScore >= 50 ? 'text-warning' : 'text-danger'}`}>
-            {format.percent(posture.complianceScore / 100, { maximumFractionDigits: 1 })}
-          </span>
-        </div>
-        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-sunken">
-          <div
-            className={`h-full rounded-full ${posture.complianceScore >= 80 ? 'bg-success' : posture.complianceScore >= 50 ? 'bg-warning' : 'bg-danger'}`}
-            style={{ width: `${posture.complianceScore}%` }}
-          />
         </div>
       </div>
 
@@ -172,14 +147,13 @@ function DevicePostureCard({ posture }: { posture: DevicePostureRecord }) {
 function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
-  const ispRiskKey = network.ispRiskLevel ? RISK_LEVEL_LABELS[network.ispRiskLevel] : undefined;
   return (
     <div className="rounded-lg border border-line bg-surface p-4">
       <div className="mb-3 flex items-center justify-between">
         <h4 className="text-sm font-semibold text-fg">{t('network.title')}</h4>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {network.isVpn && (
-            <span className="inline-flex rounded-full bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-700">
+            <span className="inline-flex rounded-full bg-info-soft px-2 py-0.5 text-xs font-medium text-info-fg">
               {t('network.vpn')}
             </span>
           )}
@@ -193,6 +167,11 @@ function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
               {t('network.proxy')}
             </span>
           )}
+          {network.isDatacenter && (
+            <span className="inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
+              {t('network.datacenter')}
+            </span>
+          )}
         </div>
       </div>
 
@@ -200,29 +179,23 @@ function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
         <div className="col-span-2">
           <span className="text-subtle">{t('network.ipAddress')}</span>{' '}
           <Ltr className="font-medium text-fg">{network.ipAddress}</Ltr>
-          <span className="ms-2 text-subtle">{t('network.ipVersion', { version: network.ipVersion })}</span>
+          {network.ipVersion && <span className="ms-2 text-subtle">{t('network.ipVersion', { version: network.ipVersion })}</span>}
         </div>
-        {network.geoVelocityAnomaly && (
+        {network.geoVelocity === 'IMPOSSIBLE' && (
           <div className="col-span-2 rounded-md bg-warning-soft px-2 py-1 text-warning-fg">
             {t('network.geoVelocityAnomaly')}
           </div>
         )}
-        {network.country && (
+        {network.geoCountry && (
           <div>
             <span className="text-subtle">{t('network.country')}</span>{' '}
-            <span className="font-medium text-fg">{network.country}</span>
+            <span className="font-medium text-fg">{network.geoCountry}</span>
           </div>
         )}
-        {network.region && (
-          <div>
-            <span className="text-subtle">{t('network.region')}</span>{' '}
-            <span className="font-medium text-fg">{network.region}</span>
-          </div>
-        )}
-        {network.city && (
+        {network.geoCity && (
           <div>
             <span className="text-subtle">{t('network.city')}</span>{' '}
-            <span className="font-medium text-fg">{network.city}</span>
+            <span className="font-medium text-fg">{network.geoCity}</span>
           </div>
         )}
         {network.isp && (
@@ -231,18 +204,16 @@ function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
             <span className="font-medium text-fg">{network.isp}</span>
           </div>
         )}
+        {network.asn && (
+          <div>
+            <span className="text-subtle">{t('network.asn')}</span>{' '}
+            <Ltr className="font-medium text-fg">{network.asn}</Ltr>
+          </div>
+        )}
         {network.networkType && (
           <div>
             <span className="text-subtle">{t('network.networkType')}</span>{' '}
             <span className="font-medium text-fg">{network.networkType}</span>
-          </div>
-        )}
-        {network.ispRiskLevel && (
-          <div>
-            <span className="text-subtle">{t('network.ispRisk')}</span>{' '}
-            <span className={`font-medium ${network.ispRiskLevel === 'HIGH' ? 'text-danger' : network.ispRiskLevel === 'MEDIUM' ? 'text-warning' : 'text-fg'}`}>
-              {ispRiskKey ? t(ispRiskKey) : network.ispRiskLevel}
-            </span>
           </div>
         )}
       </div>
@@ -258,7 +229,7 @@ function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
 
 const SIGNAL_TYPES: Record<string, { bg: string; text: string; label: Key }> = {
   device_posture: { bg: 'bg-info-soft', text: 'text-info-fg', label: 'signal.devicePosture' },
-  network_context: { bg: 'bg-purple-100', text: 'text-purple-700', label: 'signal.networkContext' },
+  network_context: { bg: 'bg-warning-soft', text: 'text-warning-fg', label: 'signal.networkContext' },
   behavioral_biometrics: { bg: 'bg-success-soft', text: 'text-success-fg', label: 'signal.behavioralBiometrics' },
   impossible_travel: { bg: 'bg-danger-soft', text: 'text-danger-fg', label: 'signal.impossibleTravel' },
   baseline_monitor: { bg: 'bg-sunken', text: 'text-muted', label: 'signal.baselineMonitor' },
@@ -278,6 +249,17 @@ function SignalTypeBadge({ type }: { type: string }) {
 
 // ─── Recent Events Table ──────────────────────────────────────────────────────
 
+function TriggeredSignals({ signals }: Pick<ContinuousRiskEvent, 'signals'>) {
+  const { t } = useT('continuous-verification');
+  const triggered = signals.filter((signal) => signal.triggered && !signal.unknown);
+  if (!triggered.length) return <span className="text-subtle">{t('events.none')}</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {triggered.map((signal) => <SignalTypeBadge key={signal.name} type={signal.name} />)}
+    </div>
+  );
+}
+
 function RecentEventsTable({ events }: { events: ContinuousRiskEvent[] }) {
   const { t } = useT('continuous-verification');
   const format = useFormat();
@@ -290,7 +272,7 @@ function RecentEventsTable({ events }: { events: ContinuousRiskEvent[] }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+    <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
       <table className="min-w-full divide-y divide-line text-sm">
         <thead className="bg-sunken">
           <tr>
@@ -315,7 +297,7 @@ function RecentEventsTable({ events }: { events: ContinuousRiskEvent[] }) {
                 {format.dateTime(event.evaluatedAt)}
               </td>
               <td className="whitespace-nowrap px-4 py-3">
-                <SignalTypeBadge type={event.signalType} />
+                <TriggeredSignals signals={event.signals} />
               </td>
               <td className="whitespace-nowrap px-4 py-3">
                 <span className="text-subtle">{format.number(event.riskScoreBefore, { maximumFractionDigits: 0 })}</span>
@@ -365,14 +347,15 @@ export default function SessionRiskDetailPage() {
   });
 
   const reevaluateMutation = useMutation({
-    mutationFn: async () => {
-      const { triggerSessionRiskReevaluation } = await import('../../api/continuousVerification');
-      return triggerSessionRiskReevaluation(realmName!, sessionId!);
-    },
+    mutationFn: () => triggerSessionRiskReevaluation(realmName!, sessionId!),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sessionRisk', realmName, sessionId] });
-      setShowReevaluateConfirm(false);
+      for (const key of ['sessionRisk', 'networkContext', 'devicePosture']) {
+        queryClient.invalidateQueries({ queryKey: [key, realmName, sessionId] });
+      }
+      queryClient.invalidateQueries({ queryKey: ['sessionRiskProfiles', realmName] });
+      queryClient.invalidateQueries({ queryKey: ['continuousRiskDashboard', realmName] });
     },
+    onSettled: () => setShowReevaluateConfirm(false),
   });
 
   if (isLoading) {
@@ -435,7 +418,7 @@ export default function SessionRiskDetailPage() {
 
       {/* Error state from mutation */}
       {reevaluateMutation.isError && (
-        <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
+        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
           {t('detail.reevaluateFailed', {
             error: getErrorMessage(reevaluateMutation.error, t('detail.unknownError')),
           })}
@@ -475,11 +458,11 @@ export default function SessionRiskDetailPage() {
           </div>
           <div>
             <span className="text-subtle">{t('detail.sessionId')}</span>{' '}
-            <Ltr className="font-mono text-muted">{profile.sessionId.slice(0, 16)}...</Ltr>
+            <Ltr className="break-all font-mono text-muted">{profile.sessionId}</Ltr>
           </div>
           <div>
             <span className="text-subtle">{t('detail.lastEvaluated')}</span>{' '}
-            <span className="text-muted">{format.dateTime(profile.lastEvaluatedAt)}</span>
+            <span className="text-muted">{profile.lastEvaluatedAt ? format.dateTime(profile.lastEvaluatedAt) : '—'}</span>
           </div>
           <div>
             <span className="text-subtle">{t('detail.updated')}</span>{' '}
@@ -491,10 +474,10 @@ export default function SessionRiskDetailPage() {
       {/* Context Cards */}
       <div className="grid gap-4 lg:grid-cols-2">
         {devicePosture && devicePosture.length > 0 && (
-          <DevicePostureCard posture={devicePosture[devicePosture.length - 1]} />
+          <DevicePostureCard posture={devicePosture[0]} />
         )}
         {networkContext && networkContext.length > 0 && (
-          <NetworkContextCard network={networkContext[networkContext.length - 1]} />
+          <NetworkContextCard network={networkContext[0]} />
         )}
       </div>
 
@@ -517,13 +500,7 @@ export default function SessionRiskDetailPage() {
           <div className="rounded-md border border-line p-4">
             <h3 className="mb-2 text-sm font-medium text-muted">{t('signal.behavioralBiometrics')}</h3>
             <pre className="overflow-auto text-xs text-muted">
-              {JSON.stringify(profile.behavioralBiometrics, null, 2)}
-            </pre>
-          </div>
-          <div className="rounded-md border border-line p-4">
-            <h3 className="mb-2 text-sm font-medium text-muted">{t('signal.impossibleTravel')}</h3>
-            <pre className="overflow-auto text-xs text-muted">
-              {JSON.stringify(profile.impossibleTravel, null, 2)}
+              {JSON.stringify(profile.behavioralSignals, null, 2)}
             </pre>
           </div>
         </div>
@@ -539,6 +516,7 @@ export default function SessionRiskDetailPage() {
         isOpen={showReevaluateConfirm}
         title={t('detail.reevaluateConfirmTitle')}
         message={t('detail.reevaluateConfirmMessage')}
+        confirmDisabled={reevaluateMutation.isPending}
         onConfirm={() => reevaluateMutation.mutate()}
         onCancel={() => setShowReevaluateConfirm(false)}
       />

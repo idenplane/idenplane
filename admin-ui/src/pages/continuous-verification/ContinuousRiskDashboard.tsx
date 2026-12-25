@@ -168,7 +168,7 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
         )}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-        {format.dateTime(profile.lastEvaluatedAt)}
+        {profile.lastEvaluatedAt ? format.dateTime(profile.lastEvaluatedAt) : '—'}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-end">
         <Link
@@ -205,7 +205,7 @@ export default function ContinuousRiskDashboard() {
   });
 
   const highRiskProfiles = profiles?.items.filter(
-    (p) => p.riskLevel === 'HIGH' || p.riskLevel === 'CRITICAL' || p.stepUpRequired,
+    (p) => p.riskLevel === 'HIGH' || p.riskLevel === 'CRITICAL' || p.stepUpRequired || p.terminateSession,
   );
 
   const totalDistribution = dashboard

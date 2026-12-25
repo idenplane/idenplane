@@ -18,10 +18,21 @@ export function passwordInputMinLength(
   return Math.max(1, realm.passwordMinLength || 1);
 }
 
-export interface PasswordValidationResult {
-  valid: boolean;
-  errors: string[];
-}
+const RULE_MESSAGES = {
+  minLength: 'msgPolicyMinLength',
+  uppercase: 'msgPolicyUppercase',
+  lowercase: 'msgPolicyLowercase',
+  digit: 'msgPolicyDigit',
+  special: 'msgPolicySpecial',
+  breached: 'msgPolicyBreached',
+} as const;
+
+type PasswordRule = keyof typeof RULE_MESSAGES;
+export const PASSWORD_RULES = Object.keys(RULE_MESSAGES);
+
+export type PasswordValidationResult =
+  | { valid: true; errors: [] }
+  | { valid: false; errors: string[]; violations: PasswordRule[] };
 
 @Injectable()
 export class PasswordPolicyService {
@@ -40,11 +51,11 @@ export class PasswordPolicyService {
     realm: Realm,
     password: string,
   ): Promise<PasswordValidationResult> {
-    const errors = this.checkRules(realm, password);
+    const violations = this.checkRules(realm, password);
 
     // Asked last, and only for a password the rules accept: no external
     // call for a password that is refused anyway.
-    if (errors.length === 0 && realm.passwordBreachCheck) {
+    if (violations.length === 0 && realm.passwordBreachCheck) {
       const count = await this.breached.breachCount(password);
       // Fail-open, deliberately: when Pwned Passwords cannot be reached
       // (count null) the password is accepted, and BreachedPasswordService
@@ -55,37 +66,44 @@ export class PasswordPolicyService {
         count !== null &&
         count >= Math.max(realm.passwordBreachMinCount, 1)
       ) {
-        errors.push(serverText('msgPolicyBreached'));
+        violations.push('breached');
       }
     }
 
-    return { valid: errors.length === 0, errors };
+    if (violations.length === 0) return { valid: true, errors: [] };
+    return {
+      valid: false,
+      violations,
+      errors: violations.map((rule) =>
+        serverText(RULE_MESSAGES[rule], realm.passwordMinLength),
+      ),
+    };
   }
 
-  private checkRules(realm: Realm, password: string): string[] {
-    const errors: string[] = [];
+  private checkRules(realm: Realm, password: string): PasswordRule[] {
+    const violations: PasswordRule[] = [];
 
     if (password.length < realm.passwordMinLength) {
-      errors.push(serverText('msgPolicyMinLength', realm.passwordMinLength));
+      violations.push('minLength');
     }
 
     if (realm.passwordRequireUppercase && !/[A-Z]/.test(password)) {
-      errors.push(serverText('msgPolicyUppercase'));
+      violations.push('uppercase');
     }
 
     if (realm.passwordRequireLowercase && !/[a-z]/.test(password)) {
-      errors.push(serverText('msgPolicyLowercase'));
+      violations.push('lowercase');
     }
 
     if (realm.passwordRequireDigits && !/\d/.test(password)) {
-      errors.push(serverText('msgPolicyDigit'));
+      violations.push('digit');
     }
 
     if (realm.passwordRequireSpecialChars && !/[^A-Za-z0-9]/.test(password)) {
-      errors.push(serverText('msgPolicySpecial'));
+      violations.push('special');
     }
 
-    return errors;
+    return violations;
   }
 
   /**
@@ -157,6 +175,7 @@ export class PasswordPolicyService {
     passwordHash: string,
     historyCount: number,
     previous?: StoredPassword | null,
+    db: Pick<PrismaService, 'passwordHistory'> = this.prisma,
   ): Promise<void> {
     if (historyCount <= 0) return;
 
@@ -170,7 +189,7 @@ export class PasswordPolicyService {
     }> = [];
 
     if (previous?.passwordHash && previous.passwordHash !== passwordHash) {
-      const newest = await this.prisma.passwordHistory.findFirst({
+      const newest = await db.passwordHistory.findFirst({
         where: { userId, realmId },
         orderBy: { createdAt: 'desc' },
         select: { passwordHash: true },
@@ -196,10 +215,10 @@ export class PasswordPolicyService {
       createdAt: new Date(now),
     });
 
-    await this.prisma.passwordHistory.createMany({ data: rows });
+    await db.passwordHistory.createMany({ data: rows });
 
     // Trim old entries beyond historyCount
-    const entries = await this.prisma.passwordHistory.findMany({
+    const entries = await db.passwordHistory.findMany({
       where: { userId, realmId },
       orderBy: { createdAt: 'desc' },
       skip: historyCount,
@@ -207,7 +226,7 @@ export class PasswordPolicyService {
     });
 
     if (entries.length > 0) {
-      await this.prisma.passwordHistory.deleteMany({
+      await db.passwordHistory.deleteMany({
         where: { id: { in: entries.map((e) => e.id) } },
       });
     }
