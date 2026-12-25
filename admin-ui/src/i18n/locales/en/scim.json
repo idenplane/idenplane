@@ -8,7 +8,7 @@
   "status.provisioning": "SCIM Provisioning",
   "status.provisioningHint": "When off, requests for users, groups and bulk operations return 401. Discovery stays public. Save applies all three settings.",
   "status.loading": "Loading status...",
-  "status.loadFailed": "Could not load the SCIM settings. Reload this page before making changes.",
+  "status.loadFailed": "Could not load the SCIM settings.",
   "status.activeTokens": "Active Tokens",
   "status.userAutocreate": "User Autocreate",
   "status.userAutocreateHint": "When off, creating users returns 403, including in bulk. Clients can still read, update and deactivate existing users with the required scopes.",
@@ -63,5 +63,18 @@
   "mappings.loading": "Loading mappings...",
   "mappings.empty": "No custom attribute mappings.",
   "mappings.deleteTitle": "Delete Attribute Mapping",
-  "mappings.deleteMessage": "Are you sure you want to remove this attribute mapping?"
+  "mappings.deleteMessage": "Are you sure you want to remove this attribute mapping?",
+  "tokens.enabled": "SCIM token enabled.",
+  "tokens.disableTitle": "Disable SCIM token?",
+  "tokens.disableMessage": "Clients using this token lose access until you enable it again.",
+  "tokens.revokeTitle": "Revoke SCIM token?",
+  "tokens.revokeMessage": "Clients using this token lose access immediately. You cannot undo this.",
+  "tokens.revokeDone": "SCIM token revoked.",
+  "tokens.deleteDone": "SCIM token deleted.",
+  "tokens.disableDone": "SCIM token disabled.",
+  "tokens.copyFailed": "Could not copy the token. Select and copy it manually.",
+  "mappings.added": "Attribute mapping added.",
+  "mappings.deleted": "Attribute mapping deleted.",
+  "status.disableTitle": "Disable SCIM provisioning?",
+  "status.disableMessage": "Clients will lose access to users, groups and bulk operations until you enable SCIM again."
 }

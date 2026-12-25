@@ -154,5 +154,12 @@
   "sdk.browser": "Browser JavaScript",
   "sdk.storage": "This example uses sessionStorage to keep the session across redirects. Scripts on your app’s origin can read the tokens.",
   "review.subtitle": "Check these answers before you finish. Finish Setup creates the realm, account and client together. You can sign in afterwards.",
-  "review.public": "Public client · Authorization Code with PKCE"
+  "review.public": "Public client · Authorization Code with PKCE",
+  "actions.resetDone": "Saved answers cleared.",
+  "admin.saved": "Admin account details saved.",
+  "realm.saved": "Realm settings saved.",
+  "client.saved": "Client settings saved.",
+  "smtp.saved": "Email settings saved.",
+  "smtp.skipped": "Email setup skipped.",
+  "sdk.saved": "SDK step saved."
 }

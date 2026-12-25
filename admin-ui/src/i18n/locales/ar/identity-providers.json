@@ -1,14 +1,13 @@
 {
   "list.title": "مزوّدو الهوية",
   "list.add": "إضافة مزوّد",
-  "list.loadFailed": "تعذّر تحميل البيانات: {{message}}",
+  "list.loadFailed": "تعذّر تحميل مزوّدي الهوية.",
   "list.loading": "جارٍ تحميل المزوّدين...",
   "list.empty": "لم يُضبط أي مزوّد هوية.",
   "list.columns.alias": "الاسم المستعار",
   "list.columns.displayName": "الاسم المعروض",
   "list.columns.type": "النوع",
   "list.columns.status": "الحالة",
-
   "form.general": "عام",
   "form.alias": "الاسم المستعار",
   "form.aliasPattern": "أحرف لاتينية صغيرة وأرقام وشرطات",
@@ -28,11 +27,9 @@
   "form.trustEmail": "الوثوق بالبريد الإلكتروني الوارد من المزوّد",
   "form.syncUserProfile": "مزامنة ملف المستخدم عند تسجيل الدخول",
   "form.linkOnly": "الربط فقط (دون إنشاء مستخدمين جدد)",
-
   "create.title": "إضافة مزوّد هوية",
   "create.failed": "تعذّر إنشاء مزوّد الهوية.",
   "create.creating": "جارٍ الإنشاء...",
-
   "detail.loading": "جارٍ تحميل المزوّد...",
   "detail.notFound": "مزوّد الهوية غير موجود.",
   "detail.updated": "حُدّث مزوّد الهوية بنجاح.",
@@ -41,7 +38,6 @@
   "detail.saving": "جارٍ الحفظ...",
   "detail.deleteTitle": "حذف مزوّد الهوية",
   "detail.deleteMessage": "هل تريد بالتأكيد حذف مزوّد الهوية «{{alias}}»؟",
-
   "saml.copyLabel": "نسخ {{label}}",
   "saml.register.title": "سجّل Idenplane لدى مزوّد الهوية",
   "saml.register.hint": "أعطِ مزوّد الهوية عنوان URL لبيانات SP الوصفية هذا، أو معرّف الكيان وعنوان ACS أدناه.",
@@ -103,13 +99,10 @@
   "saml.mapping.usernameAttribute": "خاصية اسم المستخدم",
   "saml.mapping.usernameAttributePlaceholder": "uid",
   "saml.mapping.hint": "تجرّب حقول الخصائص الفارغة الأسماء المعتادة (عناوين URI للمطالبات في Okta وGoogle وEntra ID وADFS، ومعرّفات OID في LDAP). لا يحتوي SAML على علامة «البريد الإلكتروني موثّق»: تُعدّ عناوين البريد الإلكتروني موثّقة فقط عند تفعيل «الوثوق بالبريد الإلكتروني الوارد من المزوّد».",
-
   "mappers.title": "المُعيِّنات",
   "mappers.intro.saml": "حوّل ما يرسله المزوّد (خصائص SAML) إلى أدوار وعضويات في مجموعات وخصائص للمستخدم. تُطبَّق مُعيِّنات FORCE عند كل تسجيل دخول وتسحب ما منحته حين تتوقف الخاصية عن المطابقة؛ وتُطبَّق مُعيِّنات IMPORT عند أول تسجيل دخول فقط.",
   "mappers.intro.oidc": "حوّل ما يرسله المزوّد (مطالبات رمز المعرّف وuserinfo) إلى أدوار وعضويات في مجموعات وخصائص للمستخدم. تُطبَّق مُعيِّنات FORCE عند كل تسجيل دخول وتسحب ما منحته حين تتوقف المطالبة عن المطابقة؛ وتُطبَّق مُعيِّنات IMPORT عند أول تسجيل دخول فقط.",
   "mappers.add": "إضافة مُعيِّن",
-  "mappers.addFailed": "تعذّرت إضافة المُعيِّن.",
-  "mappers.deleteFailed": "تعذّر حذف المُعيِّن.",
   "mappers.loadFailed": "تعذّر تحميل المُعيِّنات.",
   "mappers.empty": "لا مُعيِّنات: تسجيلات الدخول عبر هذا المزوّد لا تمنح أي أدوار أو مجموعات.",
   "mappers.columns.name": "الاسم",
@@ -158,5 +151,14 @@
   "mappers.form.clientPlaceholder": "فارغ: دور المجال",
   "mappers.form.adding": "جارٍ الإضافة...",
   "mappers.deleteTitle": "حذف المُعيِّن",
-  "mappers.deleteMessage": "حذف المُعيِّن «{{name}}»؟ ما منحه بالفعل (الأدوار والمجموعات وقيم الخصائص) يبقى كما هو."
+  "mappers.deleteMessage": "حذف المُعيِّن «{{name}}»؟ ما منحه بالفعل (الأدوار والمجموعات وقيم الخصائص) يبقى كما هو.",
+  "detail.loadFailed": "تعذّر تحميل مزوّد الهوية.",
+  "create.success": "تم إنشاء مزوّد الهوية.",
+  "detail.deleted": "تم حذف مزوّد الهوية.",
+  "mappers.editLabel": "تعديل المُعيِّن {{name}}",
+  "mappers.save": "حفظ المُعيِّن",
+  "mappers.created": "تمت إضافة المُعيِّن.",
+  "mappers.updated": "تم تحديث المُعيِّن.",
+  "mappers.deleted": "تم حذف المُعيِّن.",
+  "copyFailed": "تعذّر النسخ. حدّد القيمة وانسخها يدويًا."
 }

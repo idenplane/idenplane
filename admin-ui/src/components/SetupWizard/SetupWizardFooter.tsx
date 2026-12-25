@@ -9,6 +9,7 @@
  * Follows the SetupWizardSidebar dark theme styling pattern.
  */
 
+import { Button } from '../ui';
 import { useWizard } from '../../context/WizardContext';
 import { useT } from '../../i18n';
 
@@ -22,12 +23,17 @@ interface SetupWizardFooterProps {
   nextDisabled?: boolean;
   backDisabled?: boolean;
   isLoading?: boolean;
+  skipping?: boolean;
+  nextBusy?: boolean;
 }
 
 /**
  * Step configuration for which steps allow skipping
  */
-const STEP_SKIP_CONFIG: Record<number, { allowSkip: boolean; skipForNow?: boolean }> = {
+const STEP_SKIP_CONFIG: Record<
+  number,
+  { allowSkip: boolean; skipForNow?: boolean }
+> = {
   0: { allowSkip: false }, // Admin Account - required
   1: { allowSkip: false }, // Realm Settings - required
   2: { allowSkip: true, skipForNow: true }, // SMTP Configuration - optional
@@ -46,6 +52,8 @@ export default function SetupWizardFooter({
   nextDisabled = false,
   backDisabled = false,
   isLoading = false,
+  skipping = false,
+  nextBusy = isLoading,
 }: SetupWizardFooterProps) {
   const { t } = useT('setup-wizard');
   const { currentStep, isLastStep, canGoPrevious, wizardSkipped } = useWizard();
@@ -54,7 +62,9 @@ export default function SetupWizardFooter({
   // Determine skip availability from step config if not explicitly provided
   const stepConfig = STEP_SKIP_CONFIG[currentStep] || { allowSkip: false };
   const shouldShowSkip = showSkip ?? stepConfig.allowSkip;
-  const defaultSkipLabel = stepConfig.skipForNow ? t('nav.skipForNow') : t('nav.skip');
+  const defaultSkipLabel = stepConfig.skipForNow
+    ? t('nav.skipForNow')
+    : t('nav.skip');
 
   const handleBack = () => {
     if (onBack) {
@@ -115,8 +125,9 @@ export default function SetupWizardFooter({
       {/* Center section with skip option */}
       <div className="flex items-center gap-4">
         {shouldShowSkip && !wizardSkipped && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            loading={skipping}
             onClick={handleSkip}
             disabled={isLoading}
             className={`rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
@@ -127,41 +138,16 @@ export default function SetupWizardFooter({
             aria-label={skipLabel || defaultSkipLabel}
           >
             {skipLabel || defaultSkipLabel}
-          </button>
-        )}
-
-        {/* Loading indicator */}
-        {isLoading && (
-          <div className="flex items-center gap-2 text-sm text-gray-400">
-            <svg
-              className="h-4 w-4 animate-spin"
-              fill="none"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
-            <span>{t('nav.processing')}</span>
-          </div>
+          </Button>
         )}
       </div>
 
       {/* Next/Finish button */}
-      <button
-        type="button"
+      <Button
+        size="lg"
         onClick={handleNext}
+        loading={nextBusy}
+        loadingLabel={t('nav.processing')}
         disabled={nextDisabled || isLoading}
         className={`flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium transition-colors ${
           nextDisabled || isLoading
@@ -171,44 +157,21 @@ export default function SetupWizardFooter({
         aria-label={isLastStep ? t('nav.completeSetup') : next}
       >
         <span>{isLastStep ? t('nav.finishSetup') : next}</span>
-        {isLoading ? (
-          <svg
-            className="h-4 w-4 animate-spin"
-            fill="none"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            />
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            />
-          </svg>
-        ) : (
-          <svg
-            className={isLastStep ? "h-4 w-4" : "h-4 w-4 rtl:-scale-x-100"}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d={isLastStep ? 'M5 13l4 4L19 7' : 'M9 5l7 7-7 7'}
-            />
-          </svg>
-        )}
-      </button>
+        <svg
+          className={isLastStep ? 'h-4 w-4' : 'h-4 w-4 rtl:-scale-x-100'}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d={isLastStep ? 'M5 13l4 4L19 7' : 'M9 5l7 7-7 7'}
+          />
+        </svg>
+      </Button>
     </footer>
   );
 }

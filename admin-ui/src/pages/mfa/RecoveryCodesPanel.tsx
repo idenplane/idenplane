@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useActionMutation } from '../../hooks/useActionMutation';
 import { Alert, Button, Icons } from '../../components/ui';
 import { useT } from '../../i18n';
 
@@ -14,26 +14,31 @@ export default function RecoveryCodesPanel({
   onDone: () => void;
 }) {
   const { t } = useT('mfa');
-  const [copied, setCopied] = useState(false);
   const text = `${t('codes.fileTitle')}\n${t('codes.fileNote')}\n\n${codes.join('\n')}\n`;
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
+  const copy = useActionMutation({
+    networkMode: 'always',
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: () => navigator.clipboard.writeText(text),
+  });
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'idenplane-admin-recovery-codes.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const download = useActionMutation({
+    networkMode: 'always',
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: async () => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      try {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'idenplane-admin-recovery-codes.txt';
+        a.click();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    },
+  });
 
   return (
     <section
@@ -43,7 +48,7 @@ export default function RecoveryCodesPanel({
       <h2 id="recovery-codes-title" className="text-base font-semibold text-fg">
         {t('codes.title')}
       </h2>
-      <p className="mt-1 text-sm text-muted">
+      <p role="status" className="mt-1 text-sm text-muted">
         {t('codes.intro')}
       </p>
       <ol
@@ -51,21 +56,43 @@ export default function RecoveryCodesPanel({
         data-testid="recovery-codes"
       >
         {codes.map((code) => (
-          <li key={code} className="rounded-md border border-line bg-surface px-3 py-1.5">
+          <li
+            key={code}
+            className="rounded-md border border-line bg-surface px-3 py-1.5"
+          >
             {code}
           </li>
         ))}
       </ol>
-      {copied && (
-        <Alert variant="success" className="mt-3">
+      {copy.isError && <Alert>{t('codes.copyFailed')}</Alert>}
+      {download.isError && <Alert>{t('codes.downloadFailed')}</Alert>}
+      {download.isSuccess && (
+        <Alert variant="success" role="status">
+          {t('codes.downloading')}
+        </Alert>
+      )}
+      {copy.isSuccess && (
+        <Alert variant="success" role="status" className="mt-3">
           {t('codes.copied')}
         </Alert>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" icon={Icons.Copy} onClick={() => void copy()}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={Icons.Copy}
+          loading={copy.isPending}
+          onClick={() => copy.mutate()}
+        >
           {t('common:actions.copy')}
         </Button>
-        <Button size="sm" variant="secondary" icon={Icons.Download} onClick={download}>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={Icons.Download}
+          loading={download.isPending}
+          onClick={() => download.mutate()}
+        >
           {t('codes.download')}
         </Button>
         <Button size="sm" onClick={onDone}>
