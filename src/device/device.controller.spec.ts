@@ -389,6 +389,25 @@ describe('DeviceController (verification pages)', () => {
       },
     );
 
+    it('shows a denial when remembered choices exclude all device scopes', async () => {
+      verification.load.mockResolvedValue(loaded({ confirmUserId: 'user-1' }));
+      verification.evaluateSession.mockResolvedValue({
+        kind: 'ok',
+        user,
+        context,
+      });
+      verification.decide.mockResolvedValue('denied');
+      await controller.decide(
+        realm,
+        { action: 'approve', _csrf: CSRF },
+        req(cookies),
+        res(),
+      );
+      expect(rendered()).toMatchObject({
+        data: { message: SERVER_MESSAGES.msgDeviceDenied },
+      });
+    });
+
     it('says the code was used when another request decided first', async () => {
       verification.load.mockResolvedValue(loaded({ confirmUserId: 'user-1' }));
       verification.evaluateSession.mockResolvedValue({

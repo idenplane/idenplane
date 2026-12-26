@@ -88,7 +88,7 @@ export function createMockPrismaService(): MockPrismaService {
     },
     userConsentHistory: {
       findUnique: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),

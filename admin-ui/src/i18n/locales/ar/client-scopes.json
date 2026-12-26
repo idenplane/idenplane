@@ -68,5 +68,9 @@
   "mappers.targetNames.access": "الوصول",
   "mappers.targetNames.id": "المعرّف",
   "mappers.targetNames.userinfo": "UserInfo",
-  "mappers.targetNames.none": "لا شيء"
+  "mappers.targetNames.none": "لا شيء",
+  "create.success": "تم إنشاء نطاق العميل.",
+  "detail.deleted": "تم حذف نطاق العميل.",
+  "create.oidc": "OpenID Connect",
+  "detail.protocolHint": "تستخدم النطاقات وأدوات التعيين OpenID Connect."
 }

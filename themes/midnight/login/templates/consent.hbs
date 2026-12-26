@@ -24,6 +24,50 @@
   <input type="hidden" name="_csrf" value="{{csrfToken}}">
   <input type="hidden" name="auth_req_id" value="{{authReqId}}">
 
+  {{#if gdprCategories}}
+  <input type="hidden" name="policy_snapshot" value="{{policySnapshot}}">
+  <div class="gdpr-consent-section">
+    <p class="gdpr-intro">{{msg "consentGdprIntro"}}</p>
+
+    <div class="gdpr-category-list">
+      {{#each gdprCategories}}
+      <div class="gdpr-category-item {{#if this.required}}required{{else}}optional{{/if}}">
+        <div class="gdpr-category-header">
+          <label class="gdpr-category-label">
+            <input
+              type="checkbox"
+              name="consent_categories"
+              value="{{this.id}}"
+              {{#if this.required}}checked disabled{{/if}}
+              class="gdpr-checkbox"
+            >
+            <span class="gdpr-category-name">{{this.name}} {{this.version}}</span>
+            {{#if this.required}}
+            <span class="gdpr-required-badge">{{msg "consentRequired"}}</span>
+            {{else}}
+            <span class="gdpr-optional-badge">{{msg "consentOptional"}}</span>
+            {{/if}}
+          </label>
+        </div>
+        {{#if this.content}}<p>{{this.content}}</p>{{/if}}
+        {{#if this.description}}
+        <p class="gdpr-category-description">{{this.description}}</p>
+        {{/if}}
+        {{#if this.dataTypes}}
+        <div class="gdpr-data-types">
+          <span class="gdpr-data-label">{{msg "consentDataTypes"}}:</span>
+          <span class="gdpr-data-values">{{this.dataTypes}}</span>
+        </div>
+        {{/if}}
+      </div>
+      {{/each}}
+    </div>
+
+    <div class="gdpr-consent-summary">
+      <p class="gdpr-summary-text">{{msg "consentSummaryText"}}</p>
+    </div>
+  </div>
+  {{/if}}
   <div class="consent-buttons">
     <button type="submit" name="action" value="grant" class="btn-primary">{{msg "consentAllow"}}</button>
     <button type="submit" name="action" value="deny" class="btn-secondary">{{msg "consentDeny"}}</button>

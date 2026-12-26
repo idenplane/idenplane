@@ -63,14 +63,14 @@
 
     {{#if_eq type "boolean"}}
     <select id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}>
-      <option value="">{{msg "registerSelectPlaceholder"}}</option>
+      <option value="">{{#if placeholder}}{{placeholder}}{{else}}{{msg "registerSelectPlaceholder"}}{{/if}}</option>
       <option value="true"{{#if_eq value "true"}} selected{{/if_eq}}>{{msg "registerYes"}}</option>
       <option value="false"{{#if_eq value "false"}} selected{{/if_eq}}>{{msg "registerNo"}}</option>
     </select>
     {{else}}
     {{#if_eq type "select"}}
     <select id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}>
-      <option value="">{{msg "registerSelectPlaceholder"}}</option>
+      <option value="">{{#if placeholder}}{{placeholder}}{{else}}{{msg "registerSelectPlaceholder"}}{{/if}}</option>
       {{#each options}}
       <option value="{{this}}"{{#if_eq ../value this}} selected{{/if_eq}}>{{this}}</option>
       {{/each}}
@@ -83,16 +83,21 @@
       {{/each}}
     </select>
     {{else}}
-    {{#if_eq type "number"}}
-    <input type="number" id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}} value="{{value}}">
+    {{#if_eq type "checkbox"}}
+    <input type="checkbox" id="attr_{{name}}" name="attr_{{name}}" value="true"{{#if checked}} checked{{/if}}{{#if required}} required{{/if}}>
     {{else}}
-    <input type="text" id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}} value="{{value}}">
+    <input type="{{type}}" id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}{{#if_eq type "number"}} step="any"{{/if_eq}}{{#if placeholder}} placeholder="{{placeholder}}"{{/if}}{{#if validationPattern}} pattern="{{validationPattern}}"{{/if}} value="{{value}}">
     {{/if_eq}}
     {{/if_eq}}
     {{/if_eq}}
     {{/if_eq}}
+    {{#if helpText}}<small class="auth-hint">{{helpText}}</small>{{/if}}
   </div>
   {{/each}}
+  {{/if}}
+
+  {{#if privacyPolicyUrl}}
+  <a href="{{privacyPolicyUrl}}" target="_blank" rel="noopener noreferrer">{{msg "captchaPrivacy"}}</a>
   {{/if}}
 
   {{#if termsOfServiceUrl}}

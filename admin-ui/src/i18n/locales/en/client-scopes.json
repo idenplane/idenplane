@@ -68,5 +68,9 @@
   "mappers.targetNames.access": "Access",
   "mappers.targetNames.id": "ID",
   "mappers.targetNames.userinfo": "UserInfo",
-  "mappers.targetNames.none": "None"
+  "mappers.targetNames.none": "None",
+  "create.success": "Client scope created.",
+  "detail.deleted": "Client scope deleted.",
+  "create.oidc": "OpenID Connect",
+  "detail.protocolHint": "Scopes and mappers use OpenID Connect."
 }

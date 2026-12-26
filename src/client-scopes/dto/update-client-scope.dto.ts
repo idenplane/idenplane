@@ -7,7 +7,10 @@ export class UpdateClientScopeDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'Only openid-connect or the unchanged legacy value is accepted.',
+  })
   @IsOptional()
   @IsString()
   protocol?: string;

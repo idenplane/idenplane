@@ -101,6 +101,21 @@ describe('RegistrationController', () => {
       expect(service.register).not.toHaveBeenCalled();
     });
 
+    it('does not require acceptance for a terms URL the hosted form refuses', async () => {
+      service.register.mockResolvedValue({
+        userId: 'u1',
+        requiresApproval: false,
+        emailSent: true,
+      });
+      await expect(
+        controller.register(
+          { ...realm, termsOfServiceUrl: 'example.com/terms' },
+          dto,
+          makeReq(),
+        ),
+      ).resolves.toMatchObject({ userId: 'u1' });
+    });
+
     it('accepts registration when terms are accepted', async () => {
       const tosRealm = {
         ...realm,
@@ -240,6 +255,50 @@ describe('RegistrationController', () => {
   });
 
   describe('getPublicRegistrationFields', () => {
+    it('omits an invalid stored default but keeps the field required', async () => {
+      service.getEnabledRegistrationFields.mockResolvedValue([
+        {
+          id: 'age',
+          realmId: realm.id,
+          name: 'age',
+          displayName: 'Age',
+          type: 'number',
+          required: true,
+          defaultValue: 'abc',
+        },
+      ]);
+      await expect(
+        controller.getPublicRegistrationFields(realm),
+      ).resolves.toMatchObject([
+        { name: 'age', type: 'number', required: true, defaultValue: null },
+      ]);
+    });
+
+    it('does not give API forms a refused pattern or an unusable select', async () => {
+      service.getEnabledRegistrationFields.mockResolvedValue([
+        {
+          realmId: realm.id,
+          name: 'dept',
+          displayName: '',
+          type: 'select',
+          required: true,
+          options: [],
+          validationPattern: '(a+)+',
+        },
+      ]);
+      await expect(
+        controller.getPublicRegistrationFields(realm),
+      ).resolves.toMatchObject([
+        {
+          name: 'dept',
+          displayName: 'dept',
+          type: 'text',
+          required: true,
+          validationPattern: null,
+        },
+      ]);
+    });
+
     it('exposes only presentation properties of enabled fields', async () => {
       service.getEnabledRegistrationFields.mockResolvedValue([
         {
@@ -270,6 +329,8 @@ describe('RegistrationController', () => {
           placeholder: 'Pick',
           helpText: 'Your team',
           options: ['R&D', 'Ops'],
+          validationPattern: '^.+$',
+          defaultValue: 'R&D',
         },
       ]);
       expect(service.getEnabledRegistrationFields).toHaveBeenCalledWith(realm);

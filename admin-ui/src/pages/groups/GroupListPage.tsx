@@ -1,8 +1,8 @@
+import { QueryState, EmptyState } from '../../components/ui';
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getGroups } from '../../api/groups';
 import type { Group } from '../../types';
-import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
 import { useT } from '../../i18n';
 
@@ -39,21 +39,15 @@ export default function GroupListPage() {
   const { t } = useT('groups');
   const { name } = useParams<{ name: string }>();
 
-  const { data: groups, isLoading, error } = useQuery({
+  const groupsQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['groups', name],
     queryFn: () => getGroups(name!),
     enabled: !!name,
   });
+  const { data: groups } = groupsQuery;
 
   const tree = groups ? buildTree(groups) : [];
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, t('list.loadFailed'))}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -69,15 +63,17 @@ export default function GroupListPage() {
         </CanWrite>
       </div>
 
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : tree.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={groupsQuery}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={tree.length === 0 && <EmptyState title={t('list.empty')} />}
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-          <table aria-label={t('list.tableLabel')} className="min-w-full divide-y divide-line">
+          <table
+            aria-label={t('list.tableLabel')}
+            className="min-w-full divide-y divide-line"
+          >
             <thead className="bg-sunken">
               <tr>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
@@ -117,7 +113,7 @@ export default function GroupListPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
     </div>
   );
 }

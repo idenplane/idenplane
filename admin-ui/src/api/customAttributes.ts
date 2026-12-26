@@ -13,7 +13,8 @@ export interface CustomAttribute {
   showOnRegistration: boolean;
   showOnProfile: boolean;
   options: string[] | null;
-  order: number;
+  sortOrder?: number;
+  mapToOidcClaim?: string | null;
   createdAt: string;
   updatedAt: string;
 }

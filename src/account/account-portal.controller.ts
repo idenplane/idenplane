@@ -326,6 +326,7 @@ export class AccountPortalController {
           id: a.id,
           name: a.name,
           description: a.description ?? '',
+          categories: a.categories,
           scopeList: a.scopes.join(', '),
           grantedAt: formatTime(a.grantedAt),
         })),
@@ -357,6 +358,7 @@ export class AccountPortalController {
       user.id,
       String(body['clientId'] ?? ''),
       this.context(req),
+      body['categoryId'],
     );
     if (name === null) {
       return this.back(

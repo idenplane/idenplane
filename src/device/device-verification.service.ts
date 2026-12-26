@@ -7,6 +7,7 @@ import { LoginService } from '../login/login.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import { MfaService } from '../mfa/mfa.service.js';
 import { ConsentService } from '../consent/consent.service.js';
+import { activeDecision, isDeclined } from '../consent/consent-preferences.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import {
   ACR_MFA,
@@ -269,7 +270,8 @@ export class DeviceVerificationService {
   /**
    * Approves or denies the device for `user`, once: the code must still be
    * undecided and unexpired when it is written, and the browser's handle is
-   * used up. Returns false if another request decided first.
+   * used up. Returns false if another request decided first, or 'denied'
+   * if a remembered refusal leaves nothing the device may receive.
    */
   async decide(
     realm: Realm,
@@ -277,38 +279,62 @@ export class DeviceVerificationService {
     user: User,
     approve: boolean,
     context: DeviceAuthContext,
-  ): Promise<boolean> {
-    // The handle answers one decision only.
-    if (!(await this.discard(verification.pendingId))) return false;
-    const { count } = await this.prisma.deviceCode.updateMany({
-      where: {
-        id: verification.device.id,
-        realmId: realm.id,
-        approved: false,
-        denied: false,
-        expiresAt: { gt: new Date() },
-      },
-      data: approve
-        ? {
-            approved: true,
-            userId: user.id,
-            satisfiedAcr: context.acr,
-            amr: context.amr,
-            authTime: context.authTime,
-          }
-        : { denied: true, userId: user.id },
+  ): Promise<boolean | 'denied'> {
+    // Commit the one-use handle, device decision and any consent history
+    // together. A failed grant must not leave a redeemable device code.
+    return this.prisma.$transaction(async (db) => {
+      if (!(await this.discard(verification.pendingId, db))) return false;
+      const { client, device } = verification;
+      const requested = DeviceVerificationService.scopesOf(device);
+      const previous = approve
+        ? await activeDecision(
+            db,
+            realm.id,
+            user.id,
+            client.id,
+            client.requireConsent,
+          )
+        : undefined;
+      const allowed = previous
+        ? requested.filter((s) => !isDeclined(previous, s))
+        : requested;
+      const narrowed = allowed.length < requested.length;
+      const denied = narrowed && !allowed.length;
+      const { count } = await db.deviceCode.updateMany({
+        where: {
+          id: device.id,
+          realmId: realm.id,
+          approved: false,
+          denied: false,
+          expiresAt: { gt: new Date() },
+        },
+        data:
+          approve && !denied
+            ? {
+                approved: true,
+                ...(narrowed && { scope: allowed.join(' ') }),
+                userId: user.id,
+                satisfiedAcr: context.acr,
+                amr: context.amr,
+                authTime: context.authTime,
+              }
+            : { denied: true, userId: user.id },
+      });
+      if (count !== 1) return false;
+      if (denied) return 'denied';
+      // Remembered like a consent given on the code flow's consent screen.
+      if (approve && client.requireConsent) {
+        await this.consent.writeGrant(
+          db,
+          realm.id,
+          user.id,
+          client.id,
+          allowed,
+          { previous },
+        );
+      }
+      return true;
     });
-    if (count !== 1) return false;
-    // Remembered like a consent given on the code flow's consent screen.
-    if (approve && verification.client.requireConsent) {
-      await this.consent.grantConsent(
-        realm.id,
-        user.id,
-        verification.client.id,
-        DeviceVerificationService.scopesOf(verification.device),
-      );
-    }
-    return true;
   }
 
   /**
@@ -333,8 +359,11 @@ export class DeviceVerificationService {
     return (device.scope ?? 'openid').split(' ').filter(Boolean);
   }
 
-  private async discard(pendingId: string): Promise<boolean> {
-    const { count } = await this.prisma.pendingAction.deleteMany({
+  private async discard(
+    pendingId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<boolean> {
+    const { count } = await db.pendingAction.deleteMany({
       where: { id: pendingId, type: DEVICE_VERIFICATION_TYPE },
     });
     return count === 1;

@@ -1,5 +1,9 @@
 import apiClient from './client';
-import type { ConsentCategory } from '../types';
+import type { ConsentCategory as Category } from '../types';
+export type ConsentCategory = Category & {
+  policyVersion?: string | null;
+  enabled?: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // Consent Categories

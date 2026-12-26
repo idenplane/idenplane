@@ -1,3 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  registrationFields,
+  registrationValues,
+  validateDefinition,
+} from './registration-fields.js';
 import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
 import { findUserByEmail } from '../login/login-identifier.js';
 import { emailDomain } from '../common/utils/email-domain.util.js';
@@ -145,6 +151,11 @@ export class RegistrationService {
       throw new BadRequestException(validation.errors.join('. '));
     }
 
+    const values = registrationValues(
+      await this.getEnabledRegistrationFields(realm),
+      dto.attributes ?? {},
+    );
+
     // Check password history
     const requiresApproval = realm.registrationApprovalRequired;
     const userEnabled = !requiresApproval;
@@ -161,7 +172,7 @@ export class RegistrationService {
             email: dto.email,
             firstName: dto.firstName,
             lastName: dto.lastName,
-            custom: dto.attributes,
+            custom: values.custom,
           },
           dto.password,
         )) ?? null;
@@ -179,10 +190,11 @@ export class RegistrationService {
         realm.id,
         dto.email,
         () => new ConflictException(`Email '${dto.email}' is already in use`),
-        (db) =>
+        async (db) =>
           db.user.create({
             data: {
               realmId: realm.id,
+              ...(await values.userData(db)),
               username: dto.username,
               email: dto.email,
               firstName: dto.firstName,
@@ -203,31 +215,6 @@ export class RegistrationService {
     } catch (err) {
       await entry?.undo();
       throw err;
-    }
-
-    // Store custom attributes if provided (resolve attribute name → CustomAttribute.id)
-    if (dto.attributes && Object.keys(dto.attributes).length > 0) {
-      const attributeNames = Object.keys(dto.attributes);
-      const customAttributes = await this.prisma.customAttribute.findMany({
-        where: { realmId: realm.id, name: { in: attributeNames } },
-        select: { id: true, name: true },
-      });
-      const attributeIdByName = new Map(
-        customAttributes.map((a) => [a.name, a.id]),
-      );
-      const rows = Object.entries(dto.attributes)
-        .map(([name, value]) => {
-          const attributeId = attributeIdByName.get(name);
-          if (!attributeId) return null;
-          return { userId: user.id, attributeId, value };
-        })
-        .filter(
-          (r): r is { userId: string; attributeId: string; value: string } =>
-            r !== null,
-        );
-      if (rows.length > 0) {
-        await this.prisma.userAttribute.createMany({ data: rows });
-      }
     }
 
     // Record password history
@@ -603,6 +590,7 @@ export class RegistrationService {
   // ─── Registration Fields CRUD ──────────────────────────────────
 
   async createRegistrationField(realm: Realm, dto: CreateRegistrationFieldDto) {
+    validateDefinition(dto);
     return this.prisma.registrationField.create({
       data: {
         realmId: realm.id,
@@ -629,10 +617,7 @@ export class RegistrationService {
   }
 
   async getEnabledRegistrationFields(realm: Realm) {
-    return this.prisma.registrationField.findMany({
-      where: { realmId: realm.id, enabled: true },
-      orderBy: { sortOrder: 'asc' },
-    });
+    return registrationFields(this.prisma, realm.id);
   }
 
   async updateRegistrationField(
@@ -648,6 +633,23 @@ export class RegistrationService {
       throw new NotFoundException('Registration field not found');
     }
 
+    // A full console PUT can repeat every legacy value when only disabling.
+    // Omitted DTO properties must not mask stored constraints on other edits.
+    const changes = Object.entries(dto).filter(
+      ([, value]) => value !== undefined,
+    );
+    const onlyDisabling =
+      dto.enabled === false &&
+      changes.every(([key, value]) => {
+        const current = existing[key as keyof UpdateRegistrationFieldDto];
+        return (
+          key === 'enabled' ||
+          isDeepStrictEqual(value, current) ||
+          (current === null && value === '')
+        );
+      });
+    if (!onlyDisabling)
+      validateDefinition({ ...existing, ...Object.fromEntries(changes) });
     return this.prisma.registrationField.update({
       where: { id: fieldId },
       data: {
@@ -674,8 +676,17 @@ export class RegistrationService {
       throw new NotFoundException('Registration field not found');
     }
 
-    await this.prisma.registrationField.delete({
-      where: { id: fieldId },
+    await this.prisma.$transaction(async (db) => {
+      // Do not let a deleted field reappear through its backing definition.
+      await db.customAttribute.updateMany({
+        where: {
+          realmId: realm.id,
+          name: existing.name,
+          showOnRegistration: true,
+        },
+        data: { showOnRegistration: false },
+      });
+      await db.registrationField.delete({ where: { id: fieldId } });
     });
   }
 }

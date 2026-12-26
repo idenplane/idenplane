@@ -75,6 +75,8 @@ The registration API does **not** check the hostname. Its callers render the wid
 
 ## The hosted registration page
 
+Set **Privacy Policy URL** in **Registration Settings** to show a separate link on both built-in themes. Use an HTTP or HTTPS URL. The link opens in a new tab. Only a configured **Terms of Service URL** requires acceptance.
+
 When CAPTCHA is on, the built-in themes (`idenplane` and `midnight`) render the provider's widget on the register page:
 
 - **hCaptcha:** the checkbox widget, which posts `h-captcha-response`.
@@ -93,6 +95,23 @@ The submit handler is an inline script carrying the page's CSP nonce (`scriptNon
 
 ### Your own sign-up page
 
+Read `GET /realms/{realm}/registration/fields` for the ordered public definitions, including `validationPattern`, `defaultValue`, labels, options, placeholders and help. Submit the values under `attributes` by name to `POST /realms/{realm}/registration/register`, for example `"attributes": {"team": "Sales", "interests": "news,events"}`. The API ignores entries in `attributes` that are outside this list.
+
+Send `acceptTerms: true` when the realm has a usable terms of service link. The hosted page shows a required checkbox for that link. The privacy policy is a separate link with no acceptance field. Both links accept HTTP or HTTPS URLs and site paths such as `/terms`. A refused link, for example `example.com/terms`, is omitted and logged with the realm and setting name. It does not require acceptance.
+
+Both registration paths use the following rules.
+
+- Enabled **Registration Fields** and custom attributes marked **Show on Registration** appear in sort order. A shared name gives one input. The registration field controls presentation, both sets of constraints apply and either can make it required. A disabled field or an attribute hidden from registration suppresses both. Unrecognized or hidden input is ignored, including for LDAP.
+- The server checks required values, type, options and the whole value against the configured pattern before creating the account. Use a simple regular expression without backreferences or nested repetition. A missing value can take the configured default. A required checkbox needs explicit acceptance. A password field has no default and its contents are never echoed, saved or sent to LDAP.
+- Values are stored with the account as custom attributes. A standalone registration field creates a matching text attribute on first use with profile visibility off. Deleting the registration field hides the matching attribute from registration and keeps existing values.
+- The custom attribute name is permanent. A `PUT` to `/admin/realms/{realm}/custom-attributes/{id}` can omit `name` or send its current value. Change `displayName` for a new label. `sortOrder` controls order. **OIDC claim name** (`mapToOidcClaim`) shares a mapped value independently of the requested scopes. Use it only for data every receiving application may see. Reserved claims are rejected for new mappings. Clear the box to stop sharing the value.
+
+**Upgrading from 1.6.1.** The hosted page and registration API enforce required registration fields and required public custom attributes. The API ignores attributes outside the public registration fields. Version 1.6.1 stored patterns without matching them. A valid pattern now matches the whole value.
+
+The server skips unsafe or invalid stored patterns and displays a select without choices as a text input. If a stored default fails validation, the hosted form starts empty and the fields API returns `defaultValue: null`. An API caller can omit that optional field. A required field still needs a valid value. The server logs one warning per affected definition per process, naming the realm and field. It leaves the stored definition intact.
+
+You can disable or delete an invalid registration field immediately. Creating, editing or re-enabling a registration field requires a valid definition. For a legacy **custom attribute** with no choices, you can still change the label, order or claim mapping. Changing its type or options to a select or multi-select requires at least one choice.
+
 An app with its own sign-up form loads the provider's script itself, renders the widget with the realm's site key and sends the token as `captchaToken` (see below). Its own Content Security Policy must then admit the origins in the table above.
 
 ### Linking to sign-up from the admin console
@@ -102,6 +121,8 @@ The admin console has a public sign-up entry, `/console/register/<realm>`. It ne
 A name that cannot be a realm path segment (empty, `.`, `..`, or with characters other than letters, digits, `-`, `.`, `_` and `~`) is not redirected.
 
 ### Custom themes
+
+Render every entry in `customAttributes` with a control named `attr_` followed by the field name. Display `error` so a missing required field is named even when the theme omits the control. See [registration and consent templates](./custom-themes.mdx#registration-and-consent-templates) for the field types and policy links.
 
 A custom `register.hbs` receives `captcha` when CAPTCHA is on. It has these fields: `provider`, `siteKey`, `scriptUrl`, `isHcaptcha`, `isRecaptcha` and `tokenField`. Render the widget the way the built-in `register.hbs` does. Without it, nobody can register on a realm with CAPTCHA on.
 
@@ -164,6 +185,20 @@ curl -X POST "https://idp.example.com/realms/my-realm/registration/register" \
 | `403` | Self-registration is off for the realm. |
 | `409` | The username or email is taken. |
 | `503` | The realm's CAPTCHA configuration is incomplete, or the provider could not be reached. |
+
+When registration field validation fails, HTTP `400` lists every missing or invalid public field in the `message` array. Use the name after `attributes.` to identify the control.
+
+```json
+{
+  "statusCode": 400,
+  "message": [
+    "attributes.dept: 'Department' is required.",
+    "attributes.team: 'Team' is required."
+  ],
+  "error": "Bad Request",
+  "timestamp": "2026-12-25T10:00:00.000Z"
+}
+```
 
 With reCAPTCHA v3, generate the token with the action `register`, right before you submit (tokens expire after two minutes and work once).
 

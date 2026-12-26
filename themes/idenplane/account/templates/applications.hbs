@@ -25,6 +25,19 @@
         <button type="submit" data-confirm-msg="{{msg "applicationsRevokeConfirm"}}" style="background: none; border: 1px solid #fca5a5; color: #dc2626; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "applicationsRevoke"}}</button>
       </form>
     </div>
+    {{#each categories}}
+    <div>
+      <strong>{{name}}</strong> ({{scopes}})
+      {{#if removable}}
+      <form method="POST" action="/realms/{{../../realmName}}/account/applications/revoke">
+        <input type="hidden" name="_csrf" value="{{../../csrfToken}}">
+        <input type="hidden" name="clientId" value="{{../id}}">
+        <input type="hidden" name="categoryId" value="{{id}}">
+        <button type="submit" class="btn-danger" data-confirm-msg="{{msg "applicationsRevokeConfirm"}}">{{msg "applicationsRevoke"}} ({{name}})</button>
+      </form>
+      {{/if}}
+    </div>
+    {{/each}}
   </div>
   {{/each}}
 {{else}}

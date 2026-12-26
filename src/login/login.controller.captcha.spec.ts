@@ -3,12 +3,14 @@ import { CsrfService } from '../common/csrf/csrf.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import {
   BadRequestException,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Realm, User } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { LoginController } from './login.controller.js';
+import { describeScopes } from '../consent/scope-descriptions.js';
 import { LoginCaptchaUnavailableException } from '../captcha/login-captcha.service.js';
 import { ForgotPasswordDto, type LoginDto } from './dto/login.dto.js';
 
@@ -53,6 +55,13 @@ describe('LoginController CAPTCHA', () => {
   let sessions: { revokeAllUserSessions: jest.Mock };
   let events: { recordLoginEvent: jest.Mock };
   let controller: LoginController;
+  let getRegistrationAttributes: jest.Mock;
+  const oauth = { authorizeWithUser: jest.fn() };
+  const consent = {
+    getConsentRequest: jest.fn(),
+    preferences: jest.fn(),
+    approveRequest: jest.fn(),
+  };
 
   const realm = (over: Partial<Realm> = {}): Realm =>
     ({
@@ -152,11 +161,16 @@ describe('LoginController CAPTCHA', () => {
       dispatch: jest.fn().mockResolvedValue(false),
     };
     autoAssign = jest.fn();
+    getRegistrationAttributes = jest
+      .fn()
+      .mockResolvedValue([
+        { name: 'colors', type: 'multi-select', options: ['blue', 'green'] },
+      ]);
     const any = {} as any;
     controller = new LoginController(
       loginService as any, // loginService
-      any, // oauthService
-      any, // consentService
+      oauth as never,
+      consent as never,
       verification as any,
       emailService as any,
       prisma as any,
@@ -172,12 +186,7 @@ describe('LoginController CAPTCHA', () => {
       themeRender as any,
       any, // themeEmail
       events as any,
-      {
-        validateAndSaveRegistrationAttributes: jest.fn(),
-        getRegistrationAttributes: async () => [
-          { name: 'colors', type: 'multi-select', options: ['blue', 'green'] },
-        ],
-      } as any,
+      { getRegistrationAttributes } as never,
       csrfService as any,
       any, // loginFlow
       any, // smsOtp
@@ -565,6 +574,239 @@ describe('LoginController CAPTCHA', () => {
       expect(retry.pathname).toBe('/realms/acme/login');
       expect(retry.searchParams.get('state')).toBe('a&b');
       expect(retry.searchParams.get('error')).toContain('session expired');
+    });
+
+    it.each([
+      { scope: 'openid profile', shown: ['openid', 'profile'] },
+      { scope: undefined, shown: ['openid'] },
+    ])(
+      'shows the 1.6.1 list for scope=$scope while evaluating all defaults for consent',
+      async ({ scope, shown }) => {
+        const request = req();
+        request.cookies['IDENPLANE_SESSION'] = 'session';
+        Object.assign(loginService, {
+          validateLoginSession: jest.fn().mockResolvedValue({ id: 'alice' }),
+        });
+        const pending = {
+          userId: 'alice',
+          scopes: [...shown, 'web-origins', 'reports'],
+          oauthParams: { scope },
+        };
+        consent.getConsentRequest.mockResolvedValue(pending);
+        consent.preferences.mockResolvedValue({
+          choices: [{ name: 'Reports' }],
+          snapshot: 'revision',
+        });
+        await controller.showConsentForm(realm(), 'request', request, res());
+        expect(consent.preferences).toHaveBeenCalledWith('realm-1', pending);
+        expect(rendered().vars.scopes).toEqual(describeScopes(shown));
+        expect(rendered().vars.gdprCategories).toEqual([{ name: 'Reports' }]);
+      },
+    );
+
+    it('shows the policy and forwards only approved scopes and the original auth context', async () => {
+      const request = req();
+      request.cookies['IDENPLANE_SESSION'] = 'session';
+      const user = { id: 'alice' };
+      Object.assign(loginService, {
+        validateLoginSession: jest.fn().mockResolvedValue(user),
+      });
+      const pending = {
+        userId: user.id,
+        scopes: ['openid', 'email'],
+        oauthParams: { scope: 'openid email' },
+        amr: ['pwd'],
+      };
+      consent.getConsentRequest.mockResolvedValue(pending);
+      consent.preferences.mockResolvedValue({
+        choices: [{ name: 'Contact' }],
+        snapshot: 'revision',
+      });
+      consent.approveRequest.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        approvedScopes: ['openid'],
+        recordConsent: jest.fn(),
+      });
+      oauth.authorizeWithUser.mockResolvedValue({
+        redirectUrl: 'https://app.example.org/',
+      });
+      await controller.showConsentForm(realm(), 'request', request, res());
+      expect(rendered().vars).toMatchObject({
+        gdprCategories: [{ name: 'Contact' }],
+        policySnapshot: 'revision',
+      });
+      const body = {
+        action: 'grant',
+        auth_req_id: 'request',
+        policy_snapshot: 'revision',
+        _csrf: 'csrf-token',
+      };
+      await controller.handleConsent(realm(), body, request, res());
+      expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+      await controller.handleConsent(realm(), body, request, res());
+      expect(consent.approveRequest).toHaveBeenCalledWith(
+        'realm-1',
+        pending,
+        body,
+      );
+      expect(oauth.authorizeWithUser).toHaveBeenCalledWith(
+        realm(),
+        user,
+        pending.oauthParams,
+        expect.objectContaining({
+          approvedScopes: ['openid'],
+          recordConsent: expect.any(Function),
+          amr: ['pwd'],
+        }),
+      );
+    });
+
+    it.each([true, false])(
+      'keeps a 1.6.1 empty scope request distinct from refusing every scope (empty=%s)',
+      async (empty) => {
+        const request = req();
+        request.cookies['IDENPLANE_SESSION'] = 'session';
+        Object.assign(loginService, {
+          validateLoginSession: jest.fn().mockResolvedValue({ id: 'alice' }),
+        });
+        const scopes = empty ? [] : ['email'];
+        const redirect_uri = 'https://app.example.org/';
+        const recordRefusal = jest.fn();
+        consent.getConsentRequest.mockResolvedValueOnce({
+          userId: 'alice',
+          scopes,
+          oauthParams: { redirect_uri, scope: scopes.join(' '), state: 's' },
+        });
+        consent.approveRequest.mockResolvedValueOnce({
+          approvedScopes: [],
+          recordConsent: jest.fn(),
+          recordRefusal,
+        });
+        oauth.authorizeWithUser
+          .mockClear()
+          .mockResolvedValue({ redirectUrl: redirect_uri + '?code=c' });
+        const response = res();
+        await controller.handleConsent(
+          realm(),
+          {
+            action: 'grant',
+            auth_req_id: 'request',
+            _csrf: 'csrf-token',
+          },
+          request,
+          response,
+        );
+        expect(oauth.authorizeWithUser).toHaveBeenCalledTimes(empty ? 1 : 0);
+        expect(recordRefusal).toHaveBeenCalledTimes(empty ? 0 : 1);
+        const url = new URL(response.redirect.mock.calls[0][1]);
+        if (empty) expect(url.searchParams.get('code')).toBe('c');
+        else {
+          expect(url.searchParams.get('error')).toBe('access_denied');
+          expect(url.searchParams.get('state')).toBe('s');
+          expect(url.searchParams.has('code')).toBe(false);
+        }
+      },
+    );
+
+    const signup = {
+      username: 'Alice',
+      email: 'alice@example.com',
+      password: 'short-example',
+      confirmPassword: 'short-example',
+      _csrf: 'csrf-token',
+    };
+
+    it('omits refused links, warns once per setting without the URLs and accepts the form without checkboxes', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      const settings = realm({
+        registrationAllowed: true,
+        termsOfServiceUrl: 'example.com/terms',
+        privacyPolicyUrl: 'javascript:void(0)',
+      });
+      await controller.showRegistrationForm(settings, {}, req(), res());
+      expect(rendered().vars).toMatchObject({
+        termsOfServiceUrl: null,
+        privacyPolicyUrl: null,
+      });
+      Object.assign(prisma, { $executeRaw: jest.fn() });
+      await controller.handleRegistration(settings, signup, req(), res());
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls).toEqual([
+        ['Ignoring invalid termsOfServiceUrl in realm "acme"'],
+        ['Ignoring invalid privacyPolicyUrl in realm "acme"'],
+      ]);
+      warn.mockRestore();
+    });
+
+    it('requires acceptance for a displayed terms link, including a site path', async () => {
+      await controller.handleRegistration(
+        realm({ registrationAllowed: true, termsOfServiceUrl: '/terms' }),
+        signup,
+        req(),
+        res(),
+      );
+      expect(rendered().vars).toMatchObject({
+        termsOfServiceUrl: '/terms',
+        error: expect.stringContaining('accept the terms'),
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Department', 'Department'],
+      [' ', 'dept'],
+    ])(
+      'names an omitted required field with label "%s" for an old registration theme',
+      async (displayName, label) => {
+        getRegistrationAttributes.mockResolvedValue([
+          { name: 'dept', displayName, type: 'text', required: true },
+        ]);
+        await controller.handleRegistration(
+          realm({ registrationAllowed: true }),
+          signup,
+          req(),
+          res(),
+        );
+        expect(rendered().vars.error).toBe(`'${label}' is required.`);
+        expect(prisma.user.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('only links to an HTTP(S) privacy policy or site path on the hosted page', async () => {
+      for (const [url, expected] of [
+        ['https://example.com/privacy', 'https://example.com/privacy'],
+        ['javascript:void(0)', null],
+        ['/privacy', '/privacy'],
+        ['//other.example', null],
+      ]) {
+        await controller.showRegistrationForm(
+          realm({ registrationAllowed: true, privacyPolicyUrl: url }),
+          {},
+          req(),
+          res(),
+        );
+        expect(rendered().vars.privacyPolicyUrl).toBe(expected);
+      }
+    });
+
+    it('validates repeated multi-select values before creating the account', async () => {
+      const response = res();
+      await controller.handleRegistration(
+        realm({ registrationAllowed: true }),
+        {
+          _csrf: 'csrf-token',
+          username: 'Alice',
+          email: 'alice@example.com',
+          password: 'short-example',
+          confirmPassword: 'short-example',
+          attr_colors: ['blue', 'pink'],
+        },
+        req(),
+        response,
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(rendered().vars.error).toContain('colors');
     });
 
     it('keeps typed registration fields on the form and does not expose passwords or CAPTCHA', async () => {

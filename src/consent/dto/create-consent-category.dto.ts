@@ -1,5 +1,7 @@
 import {
   IsString,
+  Matches,
+  MaxLength,
   IsOptional,
   IsBoolean,
   IsInt,
@@ -58,6 +60,16 @@ export class CreateConsentCategoryDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Publish a new policy version. Changing it requires fresh consent for matching scopes.',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(128)
+  policyVersion?: string;
 
   @ApiPropertyOptional({
     type: [String],
