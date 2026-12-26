@@ -10,7 +10,8 @@
 #   4. Check every migration in prisma/migrations is applied and none failed,
 #      the server reports the new version, and sign-in (password and TOTP),
 #      the stored client secret, the old refresh token and the signing keys
-#      still work.
+#      still work. So do consents, registration fields, organizations,
+#      SCIM tokens and resource servers (drill/upgrade-features.mjs).
 #
 # Needs Docker, openssl and git history with tags (fetch-depth: 0).
 set -euo pipefail
@@ -61,6 +62,7 @@ ci_pg_start upg-db "$NET"
 ci_app_start upg-app-old "$NET" "$PREV_IMAGE" upg-db
 ci_app_wait upg-app-old 240
 ci_node "$NET" "$WORK" drill/seed.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE"
+ci_node "$NET" "$WORK" drill/upgrade-features.mjs -e IDENPLANE_URL=http://upg-app:3000 -e MODE=seed -e STATE_FILE=/out/features.json
 
 ci_log "2/4 sanity on the previous release"
 ci_node "$NET" "$WORK" drill/verify.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE" \
@@ -92,6 +94,7 @@ if [ -z "${IDENPLANE_IMAGE_IS_EXTERNAL:-}" ] && [ "$reported" != "$NEW_VERSION" 
 fi
 ci_node "$NET" "$WORK" drill/verify.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE" \
   -e VERIFY_LABEL="Upgrade test: after upgrading to this commit" || status=1
+ci_node "$NET" "$WORK" drill/upgrade-features.mjs -e IDENPLANE_URL=http://upg-app:3000 -e MODE=verify -e STATE_FILE=/out/features.json || status=1
 ci_flush_summary "$WORK"
 
 if [ "$status" -ne 0 ]; then echo "::error::upgrade test failed"; exit 1; fi
