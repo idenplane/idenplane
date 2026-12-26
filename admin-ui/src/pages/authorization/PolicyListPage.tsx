@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getPolicies } from '../../api/authorization';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { EmptyState, QueryState } from '../../components/ui';
 import { CanWrite } from '../../components/PermissionGate';
 import DecisionTestPanel from './DecisionTestPanel';
 import { conditionSummary } from './policyForm';
@@ -12,11 +12,13 @@ export default function PolicyListPage() {
   const { t } = useT('authorization');
   const format = useFormat();
 
-  const { data: policies, isLoading, error } = useQuery({
+  const query = useQuery({
     queryKey: ['policies', name],
     queryFn: () => getPolicies(name!),
     enabled: !!name,
+    meta: { feedback: 'local' },
   });
+  const policies = query.data ?? [];
 
   return (
     <div className="space-y-6">
@@ -32,29 +34,34 @@ export default function PolicyListPage() {
         </CanWrite>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {getErrorMessage(error, t('list.loadFailed'))}
-        </div>
-      )}
-
-      {isLoading ? (
-        <div className="text-subtle">{t('list.loading')}</div>
-      ) : !policies || policies.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('list.empty')}
-        </div>
-      ) : (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={policies.length === 0 && <EmptyState title={t('list.empty')} />}
+      >
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.name')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.effect')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.priority')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.client')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.conditions')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.effect')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.priority')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.client')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.conditions')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.status')}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -70,7 +77,9 @@ export default function PolicyListPage() {
                         {policy.name}
                       </Link>
                       {policy.description && (
-                        <p className="mt-0.5 text-xs text-subtle">{policy.description}</p>
+                        <p className="mt-0.5 text-xs text-subtle">
+                          {policy.description}
+                        </p>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -81,12 +90,22 @@ export default function PolicyListPage() {
                             : 'bg-danger-soft text-danger-fg'
                         }`}
                       >
-                        {policy.effect === 'ALLOW' ? t('effect.allow') : t('effect.deny')}
+                        {policy.effect === 'ALLOW'
+                          ? t('effect.allow')
+                          : t('effect.deny')}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{format.number(policy.priority)}</td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                      {policy.clientId ? <code className="font-mono text-xs">{policy.clientId}</code> : t('list.allClients')}
+                      {format.number(policy.priority)}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                      {policy.clientId ? (
+                        <code className="font-mono text-xs">
+                          {policy.clientId}
+                        </code>
+                      ) : (
+                        t('list.allClients')
+                      )}
                     </td>
                     <td className="px-6 py-4 text-sm text-subtle">
                       <code className="block max-w-xs truncate font-mono text-xs">
@@ -103,7 +122,9 @@ export default function PolicyListPage() {
                             : 'bg-sunken text-muted'
                         }`}
                       >
-                        {policy.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+                        {policy.enabled
+                          ? t('common:status.enabled')
+                          : t('common:status.disabled')}
                       </span>
                     </td>
                   </tr>
@@ -112,9 +133,11 @@ export default function PolicyListPage() {
             </tbody>
           </table>
         </div>
-      )}
+      </QueryState>
 
-      {name && <DecisionTestPanel realm={name} />}
+      <CanWrite>
+        {name && <DecisionTestPanel key={name} realm={name} />}
+      </CanWrite>
     </div>
   );
 }

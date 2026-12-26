@@ -1,8 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useFormSeed } from '../../hooks/useFormSeed';
+import { useRealmSettings } from './useRealmSettings';
 import type { Realm } from '../../types';
-import { updateRealm } from '../../api/realms';
-import { usePermissions } from '../../hooks/usePermissions';
 import { BUNDLED_LOCALES } from '../../utils/locales';
 import { useT } from '../../i18n';
 import { Ltr } from '../ui';
@@ -20,30 +18,14 @@ function seedFromRealm(realm: Realm) {
 
 export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
   const { t, rich } = useT('realms');
-  const { canManageServer } = usePermissions();
-  const queryClient = useQueryClient();
 
-  const [form, setForm] = useState(() => seedFromRealm(realm));
+  const [form, setForm] = useFormSeed(realm, seedFromRealm);
 
-  // Reseed the editable form when the realm prop changes (e.g. after a refetch).
-  // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededRealm, setSeededRealm] = useState(realm);
-  if (realm !== seededRealm) {
-    setSeededRealm(realm);
-    setForm(seedFromRealm(realm));
-  }
-
-  const updateMutation = useMutation({
-    mutationFn: () =>
-      updateRealm(realm.name, {
-        defaultLocale: form.defaultLocale,
-        supportedLocales: form.supportedLocales,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
-      queryClient.invalidateQueries({ queryKey: ['realms'] });
-    },
-  });
+  const { formProps, field, footer } = useRealmSettings(
+    realm.name,
+    'locale',
+    form,
+  );
 
   // Empty = every bundled language. The default locale is always offered.
   const allLanguages = form.supportedLocales.length === 0;
@@ -66,11 +48,6 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
     });
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    updateMutation.mutate();
-  }
-
   // Locales the realm stores that are not bundled (e.g. from an import):
   // the server ignores them; shown so the admin knows.
   const unknownLocales = form.supportedLocales.filter(
@@ -79,7 +56,7 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
 
   return (
     <form
-      onSubmit={handleSubmit}
+      {...formProps}
       className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
       <div>
@@ -97,6 +74,7 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
           </label>
           <select
             id="default-locale"
+            {...field('defaultLocale')}
             value={form.defaultLocale}
             onChange={(e) =>
               setForm({ ...form, defaultLocale: e.target.value })
@@ -127,6 +105,7 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
               >
                 <input
                   type="checkbox"
+                  {...field('supportedLocales')}
                   checked={form.supportedLocales.includes(l.code)}
                   onChange={() => toggleLocale(l.code)}
                 />
@@ -152,31 +131,7 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
         </fieldset>
       </div>
 
-      {updateMutation.isSuccess && (
-        <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          {t('locale.saved')}
-        </div>
-      )}
-      {updateMutation.isError && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {t('locale.saveFailed')}
-        </div>
-      )}
-
-      {!canManageServer && (
-        <p className="text-xs text-subtle">{t('readOnly')}</p>
-      )}
-      <div className="flex justify-end border-t border-line pt-4">
-        <button
-          type="submit"
-          disabled={!canManageServer || updateMutation.isPending}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-        >
-          {updateMutation.isPending
-            ? t('saving')
-            : t('common:actions.saveChanges')}
-        </button>
-      </div>
+      {footer}
     </form>
   );
 }

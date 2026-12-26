@@ -21,7 +21,12 @@ describe('ThemeSettingsForm', () => {
     mockThemes();
     render(
       <ThemeSettingsForm
-        realm={makeRealm({ themeName: 'midnight', loginTheme: 'midnight', accountTheme: 'midnight', emailTheme: 'midnight' })}
+        realm={makeRealm({
+          themeName: 'midnight',
+          loginTheme: 'midnight',
+          accountTheme: 'midnight',
+          emailTheme: 'midnight',
+        })}
       />,
     );
 
@@ -45,9 +50,13 @@ describe('ThemeSettingsForm', () => {
     const user = userEvent.setup();
     render(<ThemeSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
 
-    await user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /save changes/i }),
+    );
 
-    expect(await screen.findByText('Theme settings updated successfully.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Theme settings updated successfully.'),
+    ).toBeInTheDocument();
     expect(capturedBody).toEqual({
       themeName: 'default',
       loginTheme: 'default',
@@ -64,13 +73,17 @@ describe('ThemeSettingsForm', () => {
           {
             name: 'brand',
             displayName: 'Brand',
-            warnings: ['login.hbs does not read passkeyOnly (or passwordFormHidden).'],
+            warnings: [
+              'login.hbs does not read passkeyOnly (or passwordFormHidden).',
+            ],
           },
         ]),
       ),
     );
     const user = userEvent.setup();
-    render(<ThemeSettingsForm realm={makeRealm({ loginTheme: 'idenplane' })} />);
+    render(
+      <ThemeSettingsForm realm={makeRealm({ loginTheme: 'idenplane' })} />,
+    );
 
     const [loginSelect] = await screen.findAllByRole('combobox');
     expect(screen.queryByText('Login theme warnings')).toBeNull();
@@ -79,5 +92,21 @@ describe('ThemeSettingsForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'login.hbs does not read passkeyOnly (or passwordFormHidden).',
     );
+  });
+
+  it('offers retry and hides the save action when no themes are available', async () => {
+    server.use(
+      http.get(
+        '/admin/realms/themes',
+        () => HttpResponse.json({}, { status: 503 }),
+        { once: true },
+      ),
+      http.get('/admin/realms/themes', () => HttpResponse.json([])),
+    );
+    render(<ThemeSettingsForm realm={makeRealm()} />);
+    expect(await screen.findByText('Could not load themes.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No themes are available.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull();
   });
 });

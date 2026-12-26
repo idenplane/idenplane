@@ -1,7 +1,8 @@
 import { Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, deleteRealm } from '../../api/realms';
+import ConfirmationReason from '../../components/realms/ConfirmationReason';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import PageFallback from '../../components/PageFallback';
 import { SuperAdminOnly } from '../../components/PermissionGate';
@@ -18,46 +19,62 @@ import SigningKeysPanel from '../../components/realms/SigningKeysPanel';
 import ClientRegistrationSettingsForm from '../../components/realms/ClientRegistrationSettingsForm';
 import RealmExportDialog from '../../components/realms/RealmExportDialog';
 import { useT } from '../../i18n';
-import { Ltr } from '../../components/ui';
+import { Ltr, QueryState } from '../../components/ui';
+import type { Realm } from '../../types';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
 
 export default function RealmDetailPage() {
-  const { t, rich } = useT('realms');
+  const { t } = useT('realms');
   const { name } = useParams<{ name: string }>();
+  const query = useQuery({
+    queryKey: ['realm', name],
+    queryFn: () => getRealmByName(name!),
+    enabled: !!name,
+    meta: { feedback: 'local' },
+  });
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {query.data && <RealmDetails key={query.data.id} realm={query.data} />}
+    </QueryState>
+  );
+}
+
+function RealmDetails({ realm }: { realm: Realm }) {
+  const { t, rich } = useT('realms');
+  const notify = useNotify();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
   const [showExport, setShowExport] = useState(false);
-  const [activeTab, setActiveTab] = useState<'general' | 'tokens' | 'email' | 'sms' | 'security' | 'events' | 'theme' | 'magic-link' | 'locale' | 'keys' | 'client-registration'>('general');
+  const [activeTab, setActiveTab] = useState<
+    | 'general'
+    | 'tokens'
+    | 'email'
+    | 'sms'
+    | 'security'
+    | 'events'
+    | 'theme'
+    | 'magic-link'
+    | 'locale'
+    | 'keys'
+    | 'client-registration'
+  >('general');
 
-  const { data: realm, isLoading } = useQuery({
-    queryKey: ['realm', name],
-    queryFn: () => getRealmByName(name!),
-    enabled: !!name,
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteRealm(name!),
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteRealm(realm.name),
     onSuccess: () => {
+      notify('success', ['realms', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['realms'] });
       navigate('/console/realms');
     },
   });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('detail.loading')}</div>
-      </div>
-    );
-  }
-
-  if (!realm) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('detail.notFound')}
-      </div>
-    );
-  }
 
   const tabs = [
     { key: 'general' as const, label: t('detail.tabs.general') },
@@ -70,7 +87,10 @@ export default function RealmDetailPage() {
     { key: 'magic-link' as const, label: t('detail.tabs.magicLink') },
     { key: 'locale' as const, label: t('detail.tabs.locale') },
     { key: 'keys' as const, label: t('detail.tabs.keys') },
-    { key: 'client-registration' as const, label: t('detail.tabs.clientRegistration') },
+    {
+      key: 'client-registration' as const,
+      label: t('detail.tabs.clientRegistration'),
+    },
   ];
 
   return (
@@ -93,6 +113,7 @@ export default function RealmDetailPage() {
             </button>
             <button
               onClick={() => setShowDelete(true)}
+              disabled={deleteMutation.isPending}
               className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
             >
               {t('detail.delete')}
@@ -133,15 +154,25 @@ export default function RealmDetailPage() {
         {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
         {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
         {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
-        {activeTab === 'client-registration' && <ClientRegistrationSettingsForm realm={realm} />}
+        {activeTab === 'client-registration' && (
+          <ClientRegistrationSettingsForm realm={realm} />
+        )}
       </Suspense>
 
       <ConfirmDialog
         isOpen={showDelete}
         title={t('detail.deleteTitle')}
-        message={rich('detail.deleteMessage', { name: <Ltr>{realm.name}</Ltr> })}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
+        message={
+          <>
+            {rich('detail.deleteMessage', { name: <Ltr>{realm.name}</Ltr> })}
+            <ConfirmationReason error={deleteMutation.error} />
+          </>
+        }
+        onConfirm={() => deleteMutation.mutateAsync()}
+        onClose={() => {
+          deleteMutation.reset();
+          setShowDelete(false);
+        }}
       />
 
       <RealmExportDialog
