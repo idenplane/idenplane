@@ -474,10 +474,28 @@ async function ready(url) {
           request.url().split('?')[0] + ' ' + request.failure()?.errorText,
         );
       page.on('requestfailed', onFailed);
-      await page.goto(web + '/server-session');
-      await page
-        .getByRole('button', { name: 'Sign in securely', exact: true })
-        .click();
+      // Starting the containers changes the host's network interfaces, and
+      // Chromium then aborts requests in flight, so the page or one of its
+      // scripts may not load. Load it again for that reason only.
+      const signIn = page.getByRole('button', {
+        name: 'Sign in securely',
+        exact: true,
+      });
+      for (let attempt = 1; ; attempt++) {
+        failedRequests.length = 0;
+        try {
+          await page.goto(web + '/server-session');
+          await signIn.waitFor({ timeout: 15000 });
+          break;
+        } catch (error) {
+          const failures = [String(error), ...failedRequests].join('; ');
+          if (attempt === 3 || !failures.includes('ERR_NETWORK_CHANGED'))
+            throw new Error('The sign-in page did not load: ' + failures, {
+              cause: error,
+            });
+        }
+      }
+      await signIn.click();
       await page.locator('input[name="username"]').fill(username);
       await page.locator('input[name="password"]').fill(password);
       await page.locator('button[type="submit"]').first().click();
