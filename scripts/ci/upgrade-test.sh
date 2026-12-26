@@ -2,7 +2,7 @@
 # Upgrade test: previous release -> this commit, same database, same keys.
 #
 #   1. Run the previous release's published image (PREV_IMAGE, or
-#      idenplane/idenplane:<latest v* tag before HEAD>) and seed it.
+#      idenplane/idenplane:<the newest release up to this version>) and seed it.
 #   2. Verify the data works on the old version.
 #   3. Stop it and start the image built from this commit (or IDENPLANE_IMAGE)
 #      on the same database with the same WEBHOOK_SECRET_KEY / SALT. Its
@@ -10,7 +10,8 @@
 #   4. Check every migration in prisma/migrations is applied and none failed,
 #      the server reports the new version, and sign-in (password and TOTP),
 #      the stored client secret, the old refresh token and the signing keys
-#      still work.
+#      still work. So do consents, registration fields, organizations,
+#      SCIM tokens and resource servers (drill/upgrade-features.mjs).
 #
 # Needs Docker, openssl and git history with tags (fetch-depth: 0).
 set -euo pipefail
@@ -32,19 +33,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The latest release tag reachable from HEAD that is not HEAD itself — on a
-# tag push, the release being made is excluded and its predecessor is used.
+# The newest release tag up to this commit's package.json version, except a tag
+# on HEAD itself: on a tag push that is the release being made. Not "reachable
+# from HEAD": releases are tagged on main, and dev does not contain those
+# commits, so dev would be tested against a much older release.
 previous_tag() {
-  local head_tags
-  head_tags="$(git -C "$REPO_ROOT" tag --points-at HEAD --list 'v[0-9]*' || true)"
-  git -C "$REPO_ROOT" tag --merged HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
-    | grep -vxF -f <(printf '%s\n' "$head_tags" | sed '/^$/d'; echo '__none__') \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1
+  local version head_tags tag previous=""
+  version="v$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$REPO_ROOT/package.json" | head -1)"
+  head_tags="$(git -C "$REPO_ROOT" tag --points-at HEAD)"
+  while read -r tag; do
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    grep -qxF "$tag" <<<"$head_tags" && continue
+    # Newer than this commit's version: a later release, not a previous one.
+    [ "$(printf '%s\n' "$tag" "$version" | sort -V | tail -1)" = "$version" ] || continue
+    previous="$tag"
+  done < <(git -C "$REPO_ROOT" tag --list 'v[0-9]*' | sort -V)
+  echo "$previous"
 }
 
 if [ -z "${PREV_IMAGE:-}" ]; then
   PREV_TAG="$(previous_tag)"
-  [ -n "$PREV_TAG" ] || { echo "::error::no previous v* tag reachable from HEAD (fetch-depth: 0?)"; exit 1; }
+  [ -n "$PREV_TAG" ] || { echo "::error::no previous v* tag (fetch-depth: 0?)"; exit 1; }
   PREV_IMAGE="idenplane/idenplane:${PREV_TAG#v}"
 fi
 ci_common_secrets
@@ -61,6 +70,7 @@ ci_pg_start upg-db "$NET"
 ci_app_start upg-app-old "$NET" "$PREV_IMAGE" upg-db
 ci_app_wait upg-app-old 240
 ci_node "$NET" "$WORK" drill/seed.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE"
+ci_node "$NET" "$WORK" drill/upgrade-features.mjs -e IDENPLANE_URL=http://upg-app:3000 -e MODE=seed -e STATE_FILE=/out/features.json
 
 ci_log "2/4 sanity on the previous release"
 ci_node "$NET" "$WORK" drill/verify.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE" \
@@ -92,6 +102,7 @@ if [ -z "${IDENPLANE_IMAGE_IS_EXTERNAL:-}" ] && [ "$reported" != "$NEW_VERSION" 
 fi
 ci_node "$NET" "$WORK" drill/verify.mjs -e IDENPLANE_URL=http://upg-app:3000 -e STATE_FILE="$STATE" \
   -e VERIFY_LABEL="Upgrade test: after upgrading to this commit" || status=1
+ci_node "$NET" "$WORK" drill/upgrade-features.mjs -e IDENPLANE_URL=http://upg-app:3000 -e MODE=verify -e STATE_FILE=/out/features.json || status=1
 ci_flush_summary "$WORK"
 
 if [ "$status" -ne 0 ]; then echo "::error::upgrade test failed"; exit 1; fi
