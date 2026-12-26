@@ -60,7 +60,7 @@ When an application requires consent or sends `prompt=consent`, the hosted page 
 
 Leaving an optional category unticked on first consent or repeating the same refusal leaves existing sessions and refresh tokens alone. Changing an earlier choice to withdraw a previously granted scope ends the user's other sessions for that application and revokes its refresh tokens, including offline tokens. Already issued access tokens keep their expiry. The browser sign-in and other applications stay active.
 
-A refusal applies to the category's current optional scopes at sign-in, code exchange, refresh, device approval and device redemption. It stops filtering a scope when the administrator removes that mapping or makes the scope required. Approving a category on the form clears older refusals for the scopes it grants.
+A refusal applies to the category's current optional scopes at sign-in, code exchange, refresh, device approval and device redemption. If an administrator adds an optional permission to a refused category, the application won't receive it until the user approves that category. The refusal stops filtering a scope when the administrator removes that mapping or makes the scope required. Approving a category on the form clears older refusals for the scopes it grants. A category that names one organization covers all organization permissions.
 
 Disabling a category pauses its refusal. Other consent changes and device approvals preserve it, so it applies again when the category is re-enabled. Deleting a category stops filtering immediately and the next consent write drops its refusal. Device approval preserves the policy versions and date of the user's earlier decision.
 

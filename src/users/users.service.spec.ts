@@ -12,6 +12,7 @@ import {
 import type { Realm } from '@prisma/client';
 
 describe('UsersService', () => {
+  let revokeConsent: jest.Mock;
   let sessionsService: { revokeAllUserSessions: jest.Mock };
   let service: UsersService;
   let prisma: MockPrismaService;
@@ -89,6 +90,7 @@ describe('UsersService', () => {
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
     sessionsService = { revokeAllUserSessions: jest.fn() };
+    revokeConsent = jest.fn();
     service = new UsersService(
       prisma as any,
       cryptoService as any,
@@ -98,9 +100,36 @@ describe('UsersService', () => {
       passwordPolicyService as any,
       themeEmailService as any,
       bruteForceService as any,
-      {} as any,
+      { revokeConsent } as any,
       sessionsService as any,
     );
+  });
+
+  it('clears history-only refusals for a single client or all clients, counting only grants', async () => {
+    prisma.user.findFirst.mockResolvedValue(mockUser);
+    prisma.client.findFirst.mockResolvedValue({ id: 'app' });
+    prisma.userConsent.findUnique.mockResolvedValue(null);
+    expect(
+      await service.revokeUserConsents(mockRealm, mockUser.id, 'app'),
+    ).toEqual({ revoked: 0 });
+    expect(revokeConsent).toHaveBeenCalledWith(
+      mockRealm.id,
+      mockUser.id,
+      'app',
+    );
+    revokeConsent.mockClear();
+    prisma.userConsent.findMany.mockResolvedValue([{ clientId: 'granted' }]);
+    prisma.userConsentHistory.groupBy.mockResolvedValue([
+      { clientId: 'granted' },
+      { clientId: 'refused' },
+    ]);
+    expect(await service.revokeUserConsents(mockRealm, mockUser.id)).toEqual({
+      revoked: 1,
+    });
+    expect(revokeConsent.mock.calls).toEqual([
+      [mockRealm.id, mockUser.id, 'granted'],
+      [mockRealm.id, mockUser.id, 'refused'],
+    ]);
   });
 
   describe('create', () => {

@@ -210,7 +210,8 @@ export async function withoutDeclinedScopes(
 }
 
 export function categoryScopes(category: { scopes: string[]; key: string }) {
-  return category.scopes.length ? category.scopes : [category.key];
+  const scopes = category.scopes.length ? category.scopes : [category.key];
+  return [...new Set(scopes.map(baseScopeName))];
 }
 
 /** The plain scope list on 1.6.1 consent forms, before client defaults. */
