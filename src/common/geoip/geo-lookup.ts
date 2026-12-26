@@ -8,9 +8,9 @@
  * - `maxmind`: a local MaxMind database (GeoLite2 or GeoIP2) is read; the
  *   address never leaves the server.
  *
- * The answer has ip-api's shape whatever the provider, so callers read one
- * format. `status: 'fail'` means the provider answered but knows nothing
- * about the address; a thrown error means the lookup itself failed.
+ * Both providers return the network number as `asn` (e.g. `AS15169`).
+ * `status: 'fail'` means the provider knows nothing about the address.
+ * A thrown error means the lookup itself failed.
  */
 import { geoIpProvider, ipApiUrl } from './ip-api.js';
 import { maxmindLookup } from './maxmind.js';
@@ -23,16 +23,22 @@ export interface GeoIpAnswer {
   city?: string;
   lat?: number;
   lon?: number;
-  asn?: string;
+  asn?: string | null;
   isp?: string;
   org?: string;
   hosting?: boolean;
   proxy?: boolean;
-  vpn?: boolean;
-  tor?: boolean;
 }
 
+type IpApiResponse = Omit<GeoIpAnswer, 'asn'> & { as?: unknown };
+
 const TIMEOUT_MS = 3_000;
+
+/** Keep the first token of ip-api's `as` field, e.g. AS15169 in "AS15169 Google Inc." */
+function ipApiAsn(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return /^AS\d+(?=\s|$)/.exec(value)?.[0] ?? null;
+}
 
 /**
  * Looks `ip` up with the chosen provider. `fields` is ip-api's field list
@@ -51,5 +57,6 @@ export async function geoLookup(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!response.ok) return { status: 'fail' };
-  return (await response.json()) as GeoIpAnswer;
+  const { as: network, ...answer } = (await response.json()) as IpApiResponse;
+  return { ...answer, asn: ipApiAsn(network) };
 }

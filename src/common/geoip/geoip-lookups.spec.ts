@@ -1,5 +1,6 @@
 import { ImpossibleTravelService } from '../../risk-assessment/impossible-travel.service.js';
 import { NetworkContextService } from '../../continuous-verification/network-context.service.js';
+import { geoLookup } from './geo-lookup.js';
 
 /** The services that look an address up send it nowhere unless GEOIP_PROVIDER says where. */
 describe('geo-IP lookups', () => {
@@ -47,6 +48,27 @@ describe('geo-IP lookups', () => {
     const ctx = await network().lookupIp('203.0.113.5');
     expect(ctx.country).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ as: 'AS15169 Google Inc.' }, 'AS15169'],
+    [{ as: 'AS15169' }, 'AS15169'],
+    [{ as: '' }, null],
+    [{}, null],
+    [{ as: 'Google AS15169' }, null],
+    [{ as: 'AS15169x Google Inc.' }, null],
+    [{ as: 15169 }, null],
+  ] as const)('normalizes the ip-api network %j to %s', async (fields, asn) => {
+    process.env['GEOIP_PROVIDER'] = 'ip-api';
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: jest.fn().mockResolvedValue({ status: 'success', ...fields }),
+    });
+
+    await expect(geoLookup('8.8.8.8', 'status,as')).resolves.toEqual({
+      status: 'success',
+      asn,
+    });
   });
 
   it('uses the TLS endpoint with ip-api-pro', async () => {
