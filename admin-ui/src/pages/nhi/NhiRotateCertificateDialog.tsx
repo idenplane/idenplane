@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { Button } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { useFormFailure } from './useFormFailure';
 import { rotateNhiCredential } from '../../api/nhi';
 import type { NhiCredential } from '../../types';
 import { useT } from '../../i18n';
@@ -30,24 +33,34 @@ export default function NhiRotateCertificateDialog({
   // Empty: the policy's overlap, else 24 hours.
   const [overlapHours, setOverlapHours] = useState('');
 
-  const mutation = useMutation({
+  const notify = useNotify();
+  const mutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () =>
       rotateNhiCredential(realmName, identityId, credential.id, {
         ...(selfSigned ? { certificatePem } : {}),
-        ...(overlapHours !== '' ? { overlapSeconds: Math.round(Number(overlapHours) * 3600) } : {}),
+        ...(overlapHours !== ''
+          ? { overlapSeconds: Math.round(Number(overlapHours) * 3600) }
+          : {}),
       }),
     onSuccess: () => {
+      notify('success', ['nhi', 'rotate.success']);
       onRotated();
       onClose();
     },
   });
 
-  const error = (mutation.error as { response?: { data?: { message?: string } } } | null)?.response
-    ?.data?.message;
+  const failure = useFormFailure(mutation.error, t('rotate.failed'));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="fixed inset-0 bg-black/50" onClick={onClose} />
+      <div
+        className="fixed inset-0 bg-black/50"
+        onClick={() => {
+          if (!mutation.isPending) onClose();
+        }}
+      />
       <div
         role="dialog"
         aria-modal="true"
@@ -58,6 +71,7 @@ export default function NhiRotateCertificateDialog({
           {t('rotate.title', { name: credential.name })}
         </h3>
         <form
+          id={failure.id}
           onSubmit={(e) => {
             e.preventDefault();
             mutation.mutate();
@@ -66,11 +80,16 @@ export default function NhiRotateCertificateDialog({
         >
           {selfSigned ? (
             <div>
-              <label htmlFor="field-rotate-pem" className="mb-1.5 block text-sm font-medium text-muted">
+              <label
+                htmlFor="field-rotate-pem"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('rotate.newCertificate')}
               </label>
               <textarea
                 id="field-rotate-pem"
+                disabled={mutation.isPending}
+                {...failure.field('certificatePem')}
                 value={certificatePem}
                 onChange={(e) => setCertificatePem(e.target.value)}
                 required
@@ -80,17 +99,24 @@ export default function NhiRotateCertificateDialog({
                 placeholder="-----BEGIN CERTIFICATE-----"
                 className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-xs shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
-              <p className="mt-1 text-xs text-subtle">{t('certificateOnlyHint')}</p>
+              <p className="mt-1 text-xs text-subtle">
+                {t('certificateOnlyHint')}
+              </p>
             </div>
           ) : (
             <p className="text-sm text-subtle">{t('rotate.keepsRule')}</p>
           )}
           <div>
-            <label htmlFor="field-rotate-overlap" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-rotate-overlap"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('rotate.overlap')}
             </label>
             <input
               id="field-rotate-overlap"
+              disabled={mutation.isPending}
+              {...failure.field('overlapSeconds')}
               type="number"
               min={0}
               max={720}
@@ -100,28 +126,26 @@ export default function NhiRotateCertificateDialog({
               placeholder={t('rotate.overlapPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">{t('rotate.overlapHint')}</p>
+            <p className="mt-1 text-xs text-subtle">
+              {t('rotate.overlapHint')}
+            </p>
           </div>
-          {mutation.isError && (
-            <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {error ?? t('rotate.failed')}
-            </div>
-          )}
+          {failure.alert}
           <div className="flex justify-end gap-3">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              disabled={mutation.isPending}
               onClick={onClose}
-              className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
               {t('common:actions.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              disabled={mutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              loading={mutation.isPending}
+              loadingLabel={t('rotate.rotating')}
             >
-              {mutation.isPending ? t('rotate.rotating') : t('rotate.submit')}
-            </button>
+              {t('rotate.submit')}
+            </Button>
           </div>
         </form>
       </div>
