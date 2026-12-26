@@ -63,6 +63,7 @@ async function seed() {
     bruteForceEnabled: false,
     registrationAllowed: true,
     requireEmailVerification: false,
+    scimEnabled: true,
   });
 
   for (const username of ['carol', 'dave']) {
@@ -130,7 +131,8 @@ async function seed() {
 
   // A SCIM token without a scope choice: stored with the old schema names.
   state.secrets.scim = (await admin('POST', '/scim/tokens', { name: 'legacy' })).token;
-  assert((await scim(state.secrets.scim, 'GET', '/Users')).status === 200, 'SCIM list failed on the previous release');
+  const users = await scim(state.secrets.scim, 'GET', '/Users');
+  assert(users.status === 200, `SCIM list on the previous release: ${users.status} ${users.text.slice(0, 200)}`);
 
   state.ids.policy = (await admin('POST', '/risk-policies', { name: 'empty', conditions: {}, action: 'NO_ACTION' })).id;
   state.ids.nhi = (await admin('POST', '/nhi', { name: 'sensor-1', identityType: 'IOT_DEVICE' })).id;
