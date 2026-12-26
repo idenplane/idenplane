@@ -23,7 +23,7 @@ export default defineConfig([
     files: ['src/{components,pages}/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
     plugins: { 'idenplane': feedback },
-    rules: { 'idenplane/require-action-mutation': 'warn' },
+    rules: { 'idenplane/require-action-mutation': 'error' },
   },
   {
     files: ['**/*.{ts,tsx}'],
