@@ -45,25 +45,37 @@ export interface AdminEventChainVerification {
   verifiedAt: string;
 }
 
-export async function verifyAdminEvents(realmName: string): Promise<AdminEventChainVerification> {
-  const { data } = await apiClient.get<AdminEventChainVerification>(`/realms/${encodeURIComponent(realmName)}/admin-events/verify`);
+export async function verifyAdminEvents(
+  realmName: string,
+): Promise<AdminEventChainVerification> {
+  const { data } = await apiClient.get<AdminEventChainVerification>(
+    `/realms/${encodeURIComponent(realmName)}/admin-events/verify`,
+  );
   return data;
 }
 
+export interface EventFilters {
+  type?: string;
+  userId?: string;
+  clientId?: string;
+  operationType?: string;
+  resourceType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+type Page = { first?: number; max?: number };
+type LoginFilters = Omit<EventFilters, 'operationType' | 'resourceType'>;
+type AdminFilters = Omit<EventFilters, 'type' | 'userId' | 'clientId'>;
+
 export async function getLoginEvents(
   realmName: string,
-  query?: { type?: string; userId?: string; clientId?: string; dateFrom?: string; dateTo?: string; first?: number; max?: number },
-): Promise<LoginEvent[]> {
-  const params: Record<string, string> = {};
-  if (query?.type) params.type = query.type;
-  if (query?.userId) params.userId = query.userId;
-  if (query?.clientId) params.clientId = query.clientId;
-  if (query?.dateFrom) params.dateFrom = query.dateFrom;
-  if (query?.dateTo) params.dateTo = query.dateTo;
-  if (query?.first !== undefined) params.first = String(query.first);
-  if (query?.max !== undefined) params.max = String(query.max);
-
-  const { data } = await apiClient.get<LoginEvent[]>(`/realms/${encodeURIComponent(realmName)}/events`, { params });
+  params?: LoginFilters & Page,
+) {
+  const { data } = await apiClient.get<LoginEvent[]>(
+    `/realms/${encodeURIComponent(realmName)}/events`,
+    { params },
+  );
   return data;
 }
 
@@ -73,16 +85,57 @@ export async function clearLoginEvents(realmName: string): Promise<void> {
 
 export async function getAdminEvents(
   realmName: string,
-  query?: { operationType?: string; resourceType?: string; dateFrom?: string; dateTo?: string; first?: number; max?: number },
-): Promise<AdminEvent[]> {
-  const params: Record<string, string> = {};
-  if (query?.operationType) params.operationType = query.operationType;
-  if (query?.resourceType) params.resourceType = query.resourceType;
-  if (query?.dateFrom) params.dateFrom = query.dateFrom;
-  if (query?.dateTo) params.dateTo = query.dateTo;
-  if (query?.first !== undefined) params.first = String(query.first);
-  if (query?.max !== undefined) params.max = String(query.max);
-
-  const { data } = await apiClient.get<AdminEvent[]>(`/realms/${encodeURIComponent(realmName)}/admin-events`, { params });
+  params?: AdminFilters & Page,
+) {
+  const { data } = await apiClient.get<AdminEvent[]>(
+    `/realms/${encodeURIComponent(realmName)}/admin-events`,
+    { params },
+  );
   return data;
+}
+
+export interface EventExport extends Page {
+  format: 'json' | 'csv';
+  dateFrom?: string;
+  dateTo?: string;
+  eventType?: string;
+  userId?: string;
+  clientId?: string;
+  ipAddress?: string;
+}
+
+export async function downloadEvents(
+  realm: string,
+  kind: 'login' | 'admin',
+  params: EventExport,
+) {
+  const { data } = await apiClient.get<string>(
+    `/realms/${encodeURIComponent(realm)}/events/${kind}/export`,
+    {
+      params,
+      // Preserve export text exactly, including large numbers in JSON. The
+      // client's MFA and error handlers still need structured error responses.
+      transformResponse: (body: string, _headers, status) => {
+        if (status === 200) return body;
+        try {
+          return JSON.parse(body);
+        } catch {
+          return body;
+        }
+      },
+    },
+  );
+  const file = new Blob([data], {
+    type:
+      params.format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json',
+  });
+  const url = URL.createObjectURL(file);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${kind}-events-${realm}.${params.format}`;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
