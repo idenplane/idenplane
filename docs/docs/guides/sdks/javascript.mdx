@@ -284,7 +284,9 @@ Reporting posture is optional. A session that never reports one has unknown post
 
 For scroll samples, `scrollVelocity` is in pixels per second. It takes precedence over `velocity` for scroll only. The server stores it in the sample's velocity field and reports average scroll speed in pixels per millisecond. It derives pointer variance from pointer velocities.
 
-The admin `POST network-context` endpoint requires a session in the realm and a valid IPv4 or IPv6 address in `ipAddress`. Missing or invalid addresses return HTTP 400. Send latitude and longitude together. Reports can fill in missing ISP, ASN, country, city or coordinates and add VPN, proxy, Tor and datacenter flags. They cannot clear a flag or overwrite metadata supplied by the configured IP lookup.
+The admin `POST network-context` endpoint requires a session in the realm and a valid IPv4 or IPv6 address in `ipAddress`. Missing or invalid addresses return HTTP 400. Send latitude and longitude together. Reports can supply missing details such as the ISP, ASN, country, city or coordinates. They cannot clear flags or overwrite data from the IP lookup.
+
+ip-api uses one `proxy` flag for VPNs, proxies and Tor exits. Only application reports can set `vpnDetected` and `torExitNode` separately. Reports can also set `proxyDetected` and `datacenter`.
 
 See [Continuous verification](/guides/authentication#continuous-verification) for the policy editor, signal names and read-only policy tests.
 

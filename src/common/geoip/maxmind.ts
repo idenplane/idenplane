@@ -96,7 +96,7 @@ export function resetMaxmindReaders(): void {
 }
 
 /**
- * The answer for `ip` in ip-api's shape, `{ status: 'fail' }` when the
+ * The shared GeoIP answer for `ip`, `{ status: 'fail' }` when the
  * databases know nothing about it, or `null` when no database is configured
  * or none could be opened.
  */

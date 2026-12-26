@@ -6,7 +6,7 @@ import type {
   NetworkContextData,
   ContinuousRiskSignal,
 } from './continuous-risk-signals.js';
-import { geoLookup } from '../common/geoip/geo-lookup.js';
+import { geoLookup, type GeoIpAnswer } from '../common/geoip/geo-lookup.js';
 
 export interface NetworkContextRecord {
   id: string;
@@ -60,9 +60,8 @@ export interface NetworkContextPolicies {
  * Integrates with the Prisma NetworkContextRecord model to persist context
  * per session and detect geolocation changes.
  *
- * In production you would supplement with paid VPN/TOR/IP-reputation databases
- * (e.g., MaxMind GeoIP2, Proofpoint ET Intelligence, AbuseIPDB) for more
- * accurate detection.
+ * ip-api groups VPNs, proxies and Tor exits under one proxy flag.
+ * Only an application report can identify a VPN or Tor exit separately.
  */
 @Injectable()
 export class NetworkContextService {
@@ -344,9 +343,9 @@ export class NetworkContextService {
     }
 
     try {
-      const data: IpApiResponse | null = await geoLookup(
+      const data = await geoLookup(
         ip,
-        'status,message,country,countryCode,city,lat,lon,asn,isp,org,hosting,proxy,vpn,tor',
+        'status,message,country,countryCode,city,lat,lon,as,isp,org,hosting,proxy',
       );
       // No provider chosen (GEOIP_PROVIDER): nothing is sent, nothing is known.
       if (!data) return this.unknownResult(ip);
@@ -368,9 +367,9 @@ export class NetworkContextService {
         isp: data.isp ?? null,
         networkType: this.inferNetworkType(data),
         ispCategory: this.inferIspCategory(data),
-        isVpn: data.vpn === true,
+        isVpn: false,
         isProxy: data.proxy === true,
-        isTor: data.tor === true,
+        isTor: false,
         connectionType: null, // Not available from ip-api.com
         ipReputation: this.inferReputation(data),
         geoVelocity: null,
@@ -405,15 +404,13 @@ export class NetworkContextService {
     return isPrivateIp(ip);
   }
 
-  private inferNetworkType(data: IpApiResponse): string | null {
-    if (data.vpn) return 'VPN';
-    if (data.tor) return 'TOR';
+  private inferNetworkType(data: GeoIpAnswer): string | null {
     if (data.proxy) return 'PROXY';
     if (data.hosting) return 'DATACENTER';
     return null;
   }
 
-  private inferIspCategory(data: IpApiResponse): string | null {
+  private inferIspCategory(data: GeoIpAnswer): string | null {
     if (!data.isp) return null;
     const isp = data.isp.toLowerCase();
     if (
@@ -429,8 +426,8 @@ export class NetworkContextService {
     return 'ISP';
   }
 
-  private inferReputation(data: IpApiResponse): string {
-    if (data.vpn || data.tor || data.proxy) return 'SUSPICIOUS';
+  private inferReputation(data: GeoIpAnswer): string {
+    if (data.proxy) return 'SUSPICIOUS';
     if (data.hosting) return 'NEUTRAL';
     return 'GOOD';
   }
@@ -536,21 +533,4 @@ interface IpLookupResult {
   ipReputation: string;
   geoVelocity: string | null;
   isDatacenter: boolean;
-}
-
-interface IpApiResponse {
-  status: string;
-  message?: string;
-  country?: string;
-  countryCode?: string;
-  city?: string;
-  lat?: number;
-  lon?: number;
-  asn?: string;
-  isp?: string;
-  org?: string;
-  hosting?: boolean;
-  proxy?: boolean;
-  vpn?: boolean;
-  tor?: boolean;
 }
