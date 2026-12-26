@@ -12,7 +12,13 @@ interface ImageUploaderProps {
   maxSizeMB?: number;
 }
 
-const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp'];
+const ACCEPTED_IMAGE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/svg+xml',
+  'image/webp',
+];
 
 /**
  * Whether a URL may be shown as the preview image: an image data URL (a file
@@ -45,7 +51,10 @@ export default function ImageUploader({
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(currentUrl || null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(
+    currentUrl || null,
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
@@ -68,7 +77,9 @@ export default function ImageUploader({
   const validateFile = (file: File): string | null => {
     if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
       return t('uploader.invalidType', {
-        types: ACCEPTED_IMAGE_TYPES.map((type) => type.split('/')[1].toUpperCase()).join(', '),
+        types: ACCEPTED_IMAGE_TYPES.map((type) =>
+          type.split('/')[1].toUpperCase(),
+        ).join(', '),
       });
     }
     const maxSizeBytes = maxSizeMB * 1024 * 1024;
@@ -79,6 +90,8 @@ export default function ImageUploader({
   };
 
   const processFile = (file: File) => {
+    if (isUploading) return;
+    setStatus(null);
     const validationError = validateFile(file);
     if (validationError) {
       setError(validationError);
@@ -88,24 +101,24 @@ export default function ImageUploader({
     setError(null);
     setIsUploading(true);
 
-    // The preview is the checked image data URL read below. (An object URL of
-    // the file is not used: the spinner hides the preview until the read ends,
-    // and it took the file's bytes to <img src> unchecked.)
-
-    // Simulate upload and update assets
-    // In production, this would call the uploadThemeAsset API
     setTimeout(() => {
-      // For demo purposes, store the data URL
       const reader = new FileReader();
+      reader.onerror = () => {
+        setIsUploading(false);
+        setError(t('uploader.readFailed'));
+      };
       reader.onload = (e) => {
         const dataUrl = e.target?.result as string;
+        setIsUploading(false);
         // Only ever render an image data URL — guards against the FileReader
         // result being interpreted as anything but an image (CodeQL
         // js/xss-through-dom).
-        if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
-          setPreviewUrl(dataUrl);
+        if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+          setError(t('uploader.readFailed'));
+          return;
         }
-        setIsUploading(false);
+        setPreviewUrl(dataUrl);
+        setStatus(t('uploader.ready'));
 
         // Update assets based on upload type
         const updatedAssets = { ...assets };
@@ -152,6 +165,7 @@ export default function ImageUploader({
   const handleRemove = () => {
     setPreviewUrl(null);
     setError(null);
+    setStatus(t('uploader.removed'));
 
     const updatedAssets = { ...assets };
     switch (uploadType) {
@@ -182,6 +196,7 @@ export default function ImageUploader({
       {/* Upload Zone */}
       <div
         data-testid={`image-uploader-${uploadType}`}
+        aria-busy={isUploading}
         onClick={handleClick}
         onDragEnter={handleDragEnter}
         onDragLeave={handleDragLeave}
@@ -197,6 +212,7 @@ export default function ImageUploader({
           ref={fileInputRef}
           type="file"
           accept={ACCEPTED_IMAGE_TYPES.join(',')}
+          disabled={isUploading}
           onChange={handleFileSelect}
           className="hidden"
           data-testid={`image-uploader-input-${uploadType}`}
@@ -244,9 +260,17 @@ export default function ImageUploader({
         )}
       </div>
 
-      {/* Error Message */}
+      {status && (
+        <p role="status" className="text-sm text-success-fg">
+          {status}
+        </p>
+      )}
       {error && (
-        <p className="text-sm text-danger" data-testid={`image-uploader-error-${uploadType}`}>
+        <p
+          role="alert"
+          className="text-sm text-danger"
+          data-testid={`image-uploader-error-${uploadType}`}
+        >
           {error}
         </p>
       )}
@@ -255,6 +279,7 @@ export default function ImageUploader({
       {previewUrl && (
         <button
           type="button"
+          disabled={isUploading}
           onClick={(e) => {
             e.stopPropagation();
             handleRemove();

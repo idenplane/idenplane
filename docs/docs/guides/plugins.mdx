@@ -31,6 +31,29 @@ Only the entry file is pinned. Keep everything a plugin runs or serves in that f
 Plugins are part of the deployment: install the same plugin files on every instance (bake them into your image). Their enabled state and configuration are in the database, shared by all.
 :::
 
+## Configuring an installed plugin
+
+In the admin console, open **Plugins**, choose **Configure** on the plugin, edit the JSON object and confirm **Replace configuration**. The settings apply to every realm. You can configure a disabled plugin before enabling it.
+
+:::warning Keep secrets out of plugin configuration
+Plugins declare no configuration schema or secret fields. The server stores the object as JSON and returns its values in full to administrators who can read plugins, including in the plugin list and details. Use a secret store or an environment variable for credentials.
+:::
+
+The admin API requires a super-admin or the admin API key. A scoped key must cover all realms and have `system:read` to read or `system:write` to replace the settings.
+
+- `GET /api/v1/admin/plugins/{name}/config` returns `{"config":{}}` for a new plugin or one with no settings.
+- `PUT /api/v1/admin/plugins/{name}/config` replaces the **whole** object. Omitted keys disappear. Send `{"config":{}}` to clear it. Success returns HTTP 204. The master realm records a `PLUGIN` update with the actor and path, without the configuration.
+
+For example, for a plugin that understands `logLevel`, send this request body to the API. In the console enter just the inner object.
+
+```json
+{ "config": { "logLevel": "info" } }
+```
+
+The `config` object can contain nested JSON values. The server checks the object and its size (at most 16,384 bytes of compact UTF-8 JSON). Check the plugin's documentation for supported settings. A missing, null, non-object or oversized `config` returns HTTP 400. An unknown plugin returns HTTP 404.
+
+When settings change, each instance with the plugin enabled runs `onDisable` with the previous settings and `onEnable` with the new `context.config`. The cache bus tells other instances to reread the database. With the bus turned off, restart other instances to reload their plugins. A disabled plugin receives the settings on its next enable. An auth provider also reads the stored configuration at each sign-in. Replacing settings leaves the enabled flag and approved file hash unchanged.
+
 ## Auth-provider plugins
 
 An `auth-provider` plugin is a step of an authentication flow. The flow names it with a step of type `plugin`:
@@ -88,7 +111,7 @@ What the server enforces:
 - **Isolation.** The plugin gets copies: the declared fields (strings of at most 2048 characters), the realm's name and a frozen request. It never gets the HTTP request, the session or the server's objects.
 - **Strength.** The step records no `amr` value and never counts as a second factor, since the server cannot know what the plugin checks. A flow that must reach MFA needs a `totp`, `email_otp` or `webauthn` step too (see [Strength](./auth-flows.mdx#strength-acr-and-methods-amr)).
 
-An example, in `plugins/example-auth-provider/index.js`: a step after the password that asks for a code set in the plugin's stored configuration (`siteCode`, in the `installed_plugins.config` column) or in `EXAMPLE_SITE_CODE`.
+The example in `plugins/example-auth-provider/index.js` asks for a code after the password. Set it in `EXAMPLE_SITE_CODE`. The example also accepts a stored `siteCode` for compatibility. That value takes precedence and is visible to anyone with plugin read access.
 
 ```javascript title="plugins/example-auth-provider/index.js"
 const { timingSafeEqual, createHash } = require('crypto');

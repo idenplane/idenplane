@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import type {
   ThemeStyles,
@@ -24,8 +25,12 @@ import ThemeTemplates from './ThemeTemplates';
 import ThemeVersionHistory from './ThemeVersionHistory';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
-import { Ltr } from '../../components/ui';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { Alert, Button, Ltr } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
 
 // ─── Viewport type ─────────────────────────────────────────────────────────────
 
@@ -37,7 +42,8 @@ type LayoutSection = 'canvas' | 'preview';
 
 // ─── Editor panel type ────────────────────────────────────────────────────────
 
-type EditorPanel = 'palette' | 'canvas' | 'styles' | 'assets' | 'templates' | 'history';
+type EditorPanel =
+  'palette' | 'canvas' | 'styles' | 'assets' | 'templates' | 'history';
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -50,82 +56,94 @@ export default function ThemeBuilderPage() {
   // ── Theme state (shared across all sections) ──────────────────────────────
 
   const [styles, setStyles] = useState<ThemeStyles>(DEFAULT_THEME_STYLES);
-  const [components, setComponents] = useState<ThemeComponent[]>(DEFAULT_THEME_COMPONENTS);
+  const [components, setComponents] = useState<ThemeComponent[]>(
+    DEFAULT_THEME_COMPONENTS,
+  );
   const [assets, setAssets] = useState<ThemeAssets>(DEFAULT_THEME_ASSETS);
-  const [settings, setSettings] = useState<ThemeSettings>(DEFAULT_THEME_SETTINGS);
+  const [settings, setSettings] = useState<ThemeSettings>(
+    DEFAULT_THEME_SETTINGS,
+  );
 
   // ── UI state ─────────────────────────────────────────────────────────────
 
   const [viewportSize, setViewportSize] = useState<ViewportSize>('desktop');
-  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
+  const [selectedComponentId, setSelectedComponentId] = useState<string | null>(
+    null,
+  );
   const [activeSection, setActiveSection] = useState<LayoutSection>('canvas');
   const [editorPanel, setEditorPanel] = useState<EditorPanel>('canvas');
-  const [importError, setImportError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileStatus, setFileStatus] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Placeholder theme state (would come from API in real implementation)
   const [themeId] = useState<string>('demo-theme-id');
   const [currentVersion, setCurrentVersion] = useState<number>(1);
 
-  // ── Rollback notification state ────────────────────────────────────────────
-
-  const [rollbackError, setRollbackError] = useState<string | null>(null);
-  const [rollbackSuccess, setRollbackSuccess] = useState<string | null>(null);
-
-  // ── Auto-save state ─────────────────────────────────────────────────────────
-
-  const [isSaving, setIsSaving] = useState(false);
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<ThemeVersion | null>(null);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const autoSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Refs to track latest values for use in effect
   const themeStateRef = useRef({ styles, components, assets, settings });
-
-  // Update ref when state changes
   useEffect(() => {
     themeStateRef.current = { styles, components, assets, settings };
   }, [styles, components, assets, settings]);
 
-  // ── Save handler ────────────────────────────────────────────────────────────
+  function refreshHistory() {
+    return queryClient.invalidateQueries({
+      queryKey: ['theme-versions', realmName || '', themeId],
+    });
+  }
 
-  const handleSave = useCallback(async (reason: 'manual' | 'auto-save' = 'manual') => {
-    if (isSaving) return;
-    if (!themeId) return;
-    // A read-only admin can edit locally but the server refuses saves.
-    if (!canWrite) return;
-
-    setIsSaving(true);
-    setSaveError(null);
-
-    try {
-      const currentState = themeStateRef.current;
-      await updateTheme(realmName || '', themeId, {
-        styles: currentState.styles,
-        components: currentState.components,
-        assets: currentState.assets,
-        settings: currentState.settings,
-      });
+  const save = useActionMutation({
+    feedback: 'local',
+    mutationFn: async (reason: 'manual' | 'auto-save' | 'publish') => {
+      const state = themeStateRef.current;
+      await updateTheme(realmName || '', themeId, state);
       setLastSaved(new Date());
-      setHasUnsavedChanges(false);
-    } catch (err) {
-      const message = getErrorMessage(err, t('page.saveFailed'));
-      setSaveError(message);
-      // Don't throw - auto-save failures shouldn't break the editor
-      if (reason === 'manual') {
-        throw err;
+      if (themeStateRef.current === state) setHasUnsavedChanges(false);
+      if (reason === 'publish') return publishTheme(realmName || '', themeId);
+    },
+    onSuccess: (result, reason) => {
+      if (reason === 'publish') {
+        if (result?.version) setCurrentVersion(result.version);
+        notify('success', ['theme-builder', 'page.published']);
+        return refreshHistory();
       }
-    } finally {
-      setIsSaving(false);
-    }
-  }, [realmName, themeId, isSaving, canWrite, t]);
+      if (reason === 'manual')
+        notify('success', ['theme-builder', 'page.saved']);
+    },
+  });
 
-  // Ref to track the latest handleSave for use in effect
-  const handleSaveRef = useRef(handleSave);
+  const restore = useActionMutation({
+    feedback: 'local',
+    mutationFn: (version: number) =>
+      rollbackTheme(realmName || '', themeId, version),
+    onSuccess: (theme) => {
+      if (theme.styles) setStyles(theme.styles);
+      if (theme.components) setComponents(theme.components);
+      if (theme.assets) setAssets((prev) => ({ ...prev, ...theme.assets }));
+      if (theme.settings)
+        setSettings((prev) => ({ ...prev, ...theme.settings }));
+      if (theme.version) setCurrentVersion(theme.version);
+      notify('success', ['theme-builder', 'page.restored']);
+      return refreshHistory();
+    },
+  });
+
+  const busy = save.isPending || restore.isPending;
+  const { mutate } = save;
+  const handleSaveRef = useRef(mutate);
   useEffect(() => {
-    handleSaveRef.current = handleSave;
-  }, [handleSave]);
+    handleSaveRef.current = (reason) => {
+      if (canWrite && !busy && !confirmPublish && !restoreTarget)
+        mutate(reason);
+    };
+  }, [canWrite, busy, confirmPublish, restoreTarget, mutate]);
 
   // ── Auto-save effect ────────────────────────────────────────────────────────
 
@@ -159,77 +177,6 @@ export default function ThemeBuilderPage() {
     };
   }, [styles, components, assets, settings]);
 
-  // ── Publish handler ─────────────────────────────────────────────────────────
-
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [publishSuccess, setPublishSuccess] = useState<string | null>(null);
-
-  const handlePublish = useCallback(async () => {
-    if (isPublishing) return;
-    if (!themeId) return;
-
-    setIsPublishing(true);
-    setSaveError(null);
-    setPublishSuccess(null);
-
-    try {
-      // First save any pending changes
-      await handleSave('manual');
-
-      // Then publish
-      const result = await publishTheme(realmName || '', themeId);
-
-      // Update version number from published result
-      if (result.version) {
-        setCurrentVersion(result.version);
-      }
-
-      setPublishSuccess(t('page.published', { version: result.version }));
-      setTimeout(() => setPublishSuccess(null), 3000);
-    } catch (err) {
-      const message = getErrorMessage(err, t('page.publishFailed'));
-      setSaveError(message);
-      throw err;
-    } finally {
-      setIsPublishing(false);
-    }
-  }, [realmName, themeId, isPublishing, handleSave, t]);
-
-  // ── Rollback handler ─────────────────────────────────────────────────────
-
-  const handleRollback = useCallback(async (version: ThemeVersion) => {
-    setRollbackError(null);
-    setRollbackSuccess(null);
-
-    try {
-      const updatedTheme = await rollbackTheme(realmName || '', themeId, version.version);
-      // Update theme state with the rolled-back data
-      if (updatedTheme.styles) {
-        setStyles(updatedTheme.styles);
-      }
-      if (updatedTheme.components) {
-        setComponents(updatedTheme.components);
-      }
-      if (updatedTheme.assets) {
-        setAssets((prev) => ({ ...prev, ...updatedTheme.assets }));
-      }
-      if (updatedTheme.settings) {
-        setSettings((prev) => ({ ...prev, ...updatedTheme.settings }));
-      }
-      // Update current version
-      if (updatedTheme.version) {
-        setCurrentVersion(updatedTheme.version);
-      }
-      setRollbackSuccess(t('page.restored', { version: version.version }));
-      // Clear success message after 3 seconds
-      setTimeout(() => setRollbackSuccess(null), 3000);
-    } catch (err) {
-      const message = getErrorMessage(err, t('page.restoreFailed'));
-      setRollbackError(message);
-      throw err; // Re-throw so ThemeVersionHistory can handle the loading state
-    }
-  }, [realmName, themeId, t]);
-
   // ── Handlers ─────────────────────────────────────────────────────────────
 
   const handleViewportChange = useCallback((size: ViewportSize) => {
@@ -240,9 +187,12 @@ export default function ThemeBuilderPage() {
     setComponents(updated);
   }, []);
 
-  const handleSelectComponent = useCallback((component: DraggableComponent | null) => {
-    setSelectedComponentId(component?.id ?? null);
-  }, []);
+  const handleSelectComponent = useCallback(
+    (component: DraggableComponent | null) => {
+      setSelectedComponentId(component?.id ?? null);
+    },
+    [],
+  );
 
   const handleStylesChange = useCallback((updated: ThemeStyles) => {
     setStyles(updated);
@@ -252,25 +202,37 @@ export default function ThemeBuilderPage() {
     setAssets(updated);
   }, []);
 
-  const handleApplyTemplate = useCallback((template: {
-    styles: ThemeStyles;
-    components: ThemeComponent[];
-    assets: Partial<ThemeAssets>;
-    settings: Partial<ThemeSettings>;
-  }) => {
-    setStyles(template.styles);
-    setComponents(template.components);
-    if (template.assets.logoUrl !== undefined) {
-      setAssets((prev) => ({ ...prev, logoUrl: template.assets.logoUrl ?? null }));
-    }
-    if (template.assets.backgroundImageUrl !== undefined) {
-      setAssets((prev) => ({ ...prev, backgroundImageUrl: template.assets.backgroundImageUrl ?? null }));
-    }
-    if (template.assets.faviconUrl !== undefined) {
-      setAssets((prev) => ({ ...prev, faviconUrl: template.assets.faviconUrl ?? null }));
-    }
-    setSettings((prev) => ({ ...prev, ...template.settings }));
-  }, []);
+  const handleApplyTemplate = useCallback(
+    (template: {
+      styles: ThemeStyles;
+      components: ThemeComponent[];
+      assets: Partial<ThemeAssets>;
+      settings: Partial<ThemeSettings>;
+    }) => {
+      setStyles(template.styles);
+      setComponents(template.components);
+      if (template.assets.logoUrl !== undefined) {
+        setAssets((prev) => ({
+          ...prev,
+          logoUrl: template.assets.logoUrl ?? null,
+        }));
+      }
+      if (template.assets.backgroundImageUrl !== undefined) {
+        setAssets((prev) => ({
+          ...prev,
+          backgroundImageUrl: template.assets.backgroundImageUrl ?? null,
+        }));
+      }
+      if (template.assets.faviconUrl !== undefined) {
+        setAssets((prev) => ({
+          ...prev,
+          faviconUrl: template.assets.faviconUrl ?? null,
+        }));
+      }
+      setSettings((prev) => ({ ...prev, ...template.settings }));
+    },
+    [],
+  );
 
   // ── Import/Export handlers ──────────────────────────────────────────────
 
@@ -284,48 +246,88 @@ export default function ThemeBuilderPage() {
     settings: ThemeSettings;
   }
 
-  const validateImportData = useCallback((data: unknown): data is ThemeExportData => {
-    if (!data || typeof data !== 'object') return false;
-    const obj = data as Record<string, unknown>;
-    if (!obj.styles || typeof obj.styles !== 'object') return false;
-    if (!Array.isArray(obj.components)) return false;
-    if (!obj.assets || typeof obj.assets !== 'object') return false;
-    if (!obj.settings || typeof obj.settings !== 'object') return false;
-    return true;
-  }, []);
+  const validateImportData = useCallback(
+    (data: unknown): data is ThemeExportData => {
+      if (!data || typeof data !== 'object') return false;
+      const obj = data as Record<string, unknown>;
+      if (!obj.styles || typeof obj.styles !== 'object') return false;
+      if (!Array.isArray(obj.components)) return false;
+      if (!obj.assets || typeof obj.assets !== 'object') return false;
+      if (!obj.settings || typeof obj.settings !== 'object') return false;
+      return true;
+    },
+    [],
+  );
 
-  const handleImportTheme = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    setImportError(null);
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const handleImportTheme = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const text = e.target?.result as string;
-        const parsed = JSON.parse(text);
+      setFileError(null);
+      setFileStatus(null);
+      setReading(true);
+      const reader = new FileReader();
+      reader.onloadend = () => setReading(false);
+      reader.onload = (e) => {
+        try {
+          const text = e.target?.result as string;
+          const parsed = JSON.parse(text);
 
-        if (!validateImportData(parsed)) {
-          setImportError(t('page.importInvalidTheme'));
-          return;
+          if (!validateImportData(parsed)) {
+            setFileError(t('page.importInvalidTheme'));
+            return;
+          }
+
+          setStyles(parsed.styles);
+          setComponents(parsed.components);
+          setAssets(parsed.assets);
+          setSettings(parsed.settings);
+          setFileStatus(t('page.imported'));
+        } catch {
+          setFileError(t('page.importInvalidJson'));
         }
+      };
+      reader.onerror = () => {
+        setFileError(t('page.importReadFailed'));
+      };
+      reader.readAsText(file);
 
-        setStyles(parsed.styles);
-        setComponents(parsed.components);
-        setAssets(parsed.assets);
-        setSettings(parsed.settings);
-      } catch {
-        setImportError(t('page.importInvalidJson'));
-      }
-    };
-    reader.onerror = () => {
-      setImportError(t('page.importReadFailed'));
-    };
-    reader.readAsText(file);
+      // Reset the input so the same file can be selected again
+      event.target.value = '';
+    },
+    [validateImportData, t],
+  );
 
-    // Reset the input so the same file can be selected again
-    event.target.value = '';
-  }, [validateImportData, t]);
+  function download() {
+    setFileError(null);
+    setFileStatus(null);
+    let url: string | undefined;
+    try {
+      const exportData = {
+        version: '1.0',
+        realmName,
+        exportedAt: new Date().toISOString(),
+        styles,
+        components,
+        assets,
+        settings,
+      };
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], {
+        type: 'application/json',
+      });
+      url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${realmName}-theme-export.json`;
+      a.click();
+      setFileStatus(t('page.downloadStarted'));
+    } catch {
+      setFileError(t('page.exportFailed'));
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -340,7 +342,9 @@ export default function ThemeBuilderPage() {
           </span>
           {lastSaved && (
             <span className="text-xs text-subtle">
-              {hasUnsavedChanges ? t('page.unsaved') : t('page.savedAt', { time: format.time(lastSaved) })}
+              {hasUnsavedChanges
+                ? t('page.unsaved')
+                : t('page.savedAt', { time: format.time(lastSaved) })}
             </span>
           )}
         </div>
@@ -350,83 +354,79 @@ export default function ThemeBuilderPage() {
             type="file"
             accept=".json,application/json"
             onChange={handleImportTheme}
+            disabled={reading}
             className="hidden"
           />
-          <button
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={reading}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
           >
             {t('page.import')}
-          </button>
-          {importError && (
-            <span className="rounded bg-danger-soft px-2 py-1 text-sm text-danger">
-              {importError}
-            </span>
-          )}
-          <button
-            onClick={() => {
-              const exportData = {
-                version: '1.0',
-                realmName,
-                exportedAt: new Date().toISOString(),
-                styles,
-                components,
-                assets,
-                settings,
-              };
-              const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `${realmName}-theme-export.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
-            className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={reading}
+            onClick={download}
           >
             {t('page.export')}
-          </button>
-          {/* Save button */}
-          <button
-            onClick={() => handleSave('manual')}
-            disabled={!canWrite || isSaving || !hasUnsavedChanges}
-            className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => save.mutate('manual')}
+            disabled={!canWrite || busy || !hasUnsavedChanges}
+            loading={save.isPending && save.variables !== 'publish'}
+            loadingLabel={t('page.saving')}
           >
-            {isSaving ? (
-              <span className="flex items-center gap-1.5">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-indigo-600" />
-                {t('page.saving')}
-              </span>
-            ) : (
-              t('common:actions.save')
-            )}
-          </button>
-          {/* Publish button */}
-          <button
-            onClick={handlePublish}
-            disabled={!canWrite || isPublishing || isSaving}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            {t('common:actions.save')}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setConfirmPublish(true)}
+            disabled={!canWrite || busy}
+            loading={save.isPending && save.variables === 'publish'}
+            loadingLabel={t('page.publishing')}
           >
-            {isPublishing ? (
-              <span className="flex items-center gap-1.5">
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                {t('page.publishing')}
-              </span>
-            ) : (
-              t('page.publish')
+            {t('page.publish')}
+          </Button>
+          <ConfirmDialog
+            isOpen={confirmPublish}
+            title={t('page.publish')}
+            message={t('page.confirmPublish')}
+            confirmText={t('page.publish')}
+            confirmDisabled={!canWrite || restore.isPending}
+            onConfirm={() => save.mutateAsync('publish')}
+            onClose={() => setConfirmPublish(false)}
+          />
+          {restoreTarget && (
+            <ConfirmDialog
+              isOpen
+              title={t('history.restore')}
+              message={t('history.confirmRestore', {
+                version: restoreTarget.version,
+              })}
+              confirmText={t('history.restore')}
+              confirmDisabled={!canWrite || save.isPending}
+              onConfirm={() => restore.mutateAsync(restoreTarget.version)}
+              onClose={() => setRestoreTarget(null)}
+            />
+          )}
+          {save.isError &&
+            !confirmPublish &&
+            !isAuthInterruption(save.error) && (
+              <Alert
+                title={t(
+                  save.variables === 'publish'
+                    ? 'page.publishFailed'
+                    : 'page.saveFailed',
+                )}
+              >
+                {normalizeApiError(save.error, {}).message}
+              </Alert>
             )}
-          </button>
-          {/* Success/Error messages */}
-          {saveError && (
-            <span className="rounded bg-danger-soft px-2 py-1 text-sm text-danger">
-              {saveError}
-            </span>
-          )}
-          {publishSuccess && (
-            <span className="rounded bg-success-soft px-2 py-1 text-sm text-success">
-              {publishSuccess}
-            </span>
-          )}
           <button
             onClick={() => setActiveSection('canvas')}
             className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -450,23 +450,32 @@ export default function ThemeBuilderPage() {
         </div>
       </div>
 
+      {fileError && <Alert>{fileError}</Alert>}
+      {fileStatus && (
+        <p role="status" className="px-6 py-2 text-sm text-success-fg">
+          {fileStatus}
+        </p>
+      )}
+
       {/* Main content area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Component palette */}
         <div className="w-52 shrink-0 overflow-y-auto border-e border-line bg-sunken p-4">
-          <ComponentPalette onAddComponent={(type) => {
-            // When adding from palette, create a new component and add to state
-            const id = `${type}-${Date.now()}`;
-            const newComponent: ThemeComponent = {
-              id,
-              type,
-              label: type.charAt(0).toUpperCase() + type.slice(1),
-              order: components.length,
-              visible: true,
-              props: {},
-            };
-            setComponents((prev) => [...prev, newComponent]);
-          }} />
+          <ComponentPalette
+            onAddComponent={(type) => {
+              // When adding from palette, create a new component and add to state
+              const id = `${type}-${Date.now()}`;
+              const newComponent: ThemeComponent = {
+                id,
+                type,
+                label: type.charAt(0).toUpperCase() + type.slice(1),
+                order: components.length,
+                visible: true,
+                props: {},
+              };
+              setComponents((prev) => [...prev, newComponent]);
+            }}
+          />
         </div>
 
         {/* Middle: Canvas or Live Preview */}
@@ -600,25 +609,14 @@ export default function ThemeBuilderPage() {
                 currentTemplateId={null}
               />
             ) : editorPanel === 'history' ? (
-              <div className="flex flex-col h-full">
-                <ThemeVersionHistory
-                  themeId={themeId}
-                  realmName={realmName || ''}
-                  currentVersion={currentVersion}
-                  onRollback={canWrite ? handleRollback : undefined}
-                />
-                {/* Rollback notifications */}
-                {rollbackError && (
-                  <div className="m-4 rounded-md bg-danger-soft p-3">
-                    <p className="text-sm text-danger-fg">{rollbackError}</p>
-                  </div>
-                )}
-                {rollbackSuccess && (
-                  <div className="m-4 rounded-md bg-success-soft p-3">
-                    <p className="text-sm text-success-fg">{rollbackSuccess}</p>
-                  </div>
-                )}
-              </div>
+              <ThemeVersionHistory
+                themeId={themeId}
+                realmName={realmName || ''}
+                currentVersion={currentVersion}
+                busy={busy}
+                restoring={restore.isPending ? restore.variables : undefined}
+                onRollback={canWrite ? setRestoreTarget : undefined}
+              />
             ) : (
               <div className="flex flex-col gap-6 p-4 overflow-y-auto">
                 <ImageUploader

@@ -1,37 +1,66 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getPlugins, enablePlugin, disablePlugin, deletePlugin } from '../../api/plugins';
-import type { Plugin } from '../../api/plugins';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getPlugins,
+  enablePlugin,
+  disablePlugin,
+  deletePlugin,
+  type Plugin,
+} from '../../api/plugins';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import { getErrorMessage } from '../../utils/getErrorMessage';
-import { Ltr } from '../../components/ui';
+import { Button, EmptyState, Ltr, QueryState } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
 import { useT } from '../../i18n';
+import PluginConfigForm from './PluginConfigForm';
 
-function PluginCard({
-  plugin,
-  onToggle,
-  onDelete,
-  isToggling,
-}: {
-  plugin: Plugin;
-  onToggle: (plugin: Plugin) => void;
-  onDelete: (plugin: Plugin) => void;
-  isToggling: boolean;
-}) {
-  const { t } = useT('plugins');
+const actions = {
+  enable: { request: enablePlugin, success: 'enable.success' },
+  disable: { request: disablePlugin, success: 'disable.success' },
+  delete: { request: deletePlugin, success: 'delete.success' },
+} as const;
+type Action = keyof typeof actions;
+
+function PluginCard({ plugin }: { plugin: Plugin }) {
+  const { t, rich } = useT('plugins');
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const [action, setAction] = useState<Action | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  const change = useActionMutation({
+    feedback: 'local',
+    mutationFn: async (operation: Action) => {
+      await actions[operation].request(plugin.name);
+    },
+    onSuccess: (_, operation) => {
+      notify('success', ['plugins', actions[operation].success]);
+      return queryClient.invalidateQueries({
+        queryKey: ['plugins'],
+        exact: true,
+      });
+    },
+  });
+
   return (
-    <div className="flex flex-col rounded-lg border border-line bg-surface p-6 shadow-sm">
+    <div
+      className={`flex min-w-0 flex-col rounded-lg border border-line bg-surface p-6 shadow-sm ${editing ? 'col-span-full' : ''}`}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-fg">{plugin.name}</h3>
+            <h3 className="break-all font-semibold text-fg">
+              <Ltr>{plugin.name}</Ltr>
+            </h3>
             <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
               <Ltr>v{plugin.version}</Ltr>
             </span>
           </div>
           <p className="mt-1 text-sm text-subtle">{plugin.description}</p>
           <div className="mt-2 flex flex-wrap gap-3 text-xs text-subtle">
-            {plugin.author && <span>{t('card.by', { author: plugin.author })}</span>}
+            {plugin.author && (
+              <span>{t('card.by', { author: plugin.author })}</span>
+            )}
             {plugin.homepage && (
               <a
                 href={plugin.homepage}
@@ -51,9 +80,10 @@ function PluginCard({
           role="switch"
           aria-checked={plugin.enabled}
           aria-label={t('card.toggle', { name: plugin.name })}
-          disabled={isToggling}
-          onClick={() => onToggle(plugin)}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:outline-none disabled:opacity-50 ${plugin.enabled ? 'bg-accent' : 'bg-active'}`}
+          disabled={editing || change.isPending}
+          aria-busy={change.isPending && action !== 'delete'}
+          onClick={() => setAction(plugin.enabled ? 'disable' : 'enable')}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:outline-none disabled:opacity-50 aria-busy:animate-pulse ${plugin.enabled ? 'bg-accent' : 'bg-active'}`}
         >
           <span
             className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${plugin.enabled ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'}`}
@@ -61,117 +91,85 @@ function PluginCard({
         </button>
       </div>
 
-      <div className="mt-4 flex items-center justify-between">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <span
           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${plugin.enabled ? 'bg-success-soft text-success-fg' : 'bg-sunken text-subtle'}`}
         >
-          {plugin.enabled ? t('common:status.enabled') : t('common:status.disabled')}
+          {plugin.enabled
+            ? t('common:status.enabled')
+            : t('common:status.disabled')}
         </span>
-        <button
-          onClick={() => onDelete(plugin)}
-          className="text-sm font-medium text-danger hover:text-danger-fg"
-        >
-          {t('common:actions.delete')}
-        </button>
+        {!editing && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={change.isPending}
+              onClick={() => setEditing(true)}
+            >
+              {t('config.open')}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={change.isPending}
+              loading={change.isPending && action === 'delete'}
+              onClick={() => setAction('delete')}
+            >
+              {t('common:actions.delete')}
+            </Button>
+          </div>
+        )}
       </div>
+      {editing && (
+        <PluginConfigForm
+          name={plugin.name}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      {action && (
+        <ConfirmDialog
+          isOpen
+          title={t(`${action}.title`)}
+          message={rich(`${action}.message`, {
+            name: <Ltr>{plugin.name}</Ltr>,
+          })}
+          onConfirm={() => change.mutateAsync(action)}
+          onClose={() => setAction(null)}
+        />
+      )}
     </div>
   );
 }
 
 export default function PluginsPage() {
   const { t } = useT('plugins');
-  const queryClient = useQueryClient();
-  const [deleteTarget, setDeleteTarget] = useState<Plugin | null>(null);
-
-  const { data: plugins, isLoading, error } = useQuery({
+  const query = useQuery({
     queryKey: ['plugins'],
     queryFn: getPlugins,
+    meta: { feedback: 'local' },
+    gcTime: 0,
   });
-
-  const enableMutation = useMutation({
-    mutationFn: (name: string) => enablePlugin(name),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['plugins'] }),
-  });
-
-  const disableMutation = useMutation({
-    mutationFn: (name: string) => disablePlugin(name),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['plugins'] }),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (name: string) => deletePlugin(name),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['plugins'] });
-      setDeleteTarget(null);
-    },
-  });
-
-  function handleToggle(plugin: Plugin) {
-    if (plugin.enabled) {
-      disableMutation.mutate(plugin.name);
-    } else {
-      enableMutation.mutate(plugin.name);
-    }
-  }
-
-  if (isLoading) {
-    return <div className="text-subtle">{t('loading')}</div>;
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, t('loadFailed'))}
-      </div>
-    );
-  }
+  const plugins = query.data ?? [];
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
-          <p className="mt-1 text-sm text-subtle">{t('subtitle')}</p>
-        </div>
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
+        <p className="mt-1 text-sm text-subtle">{t('subtitle')}</p>
       </div>
-
-      {(enableMutation.isError || disableMutation.isError || deleteMutation.isError) && (
-        <div className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(
-            enableMutation.error ?? disableMutation.error ?? deleteMutation.error,
-            t('operationFailed'),
-          )}
-        </div>
-      )}
-
-      {!plugins || plugins.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('empty')}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <QueryState
+        query={query}
+        loading={t('loading')}
+        failed={t('loadFailed')}
+        empty={plugins.length === 0 && <EmptyState title={t('empty')} />}
+      >
+        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {plugins.map((plugin) => (
-            <PluginCard
-              key={plugin.name}
-              plugin={plugin}
-              onToggle={handleToggle}
-              onDelete={setDeleteTarget}
-              isToggling={
-                (enableMutation.isPending || disableMutation.isPending) &&
-                (enableMutation.variables === plugin.name || disableMutation.variables === plugin.name)
-              }
-            />
+            <PluginCard key={plugin.name} plugin={plugin} />
           ))}
         </div>
-      )}
-
-      <ConfirmDialog
-        isOpen={!!deleteTarget}
-        title={t('delete.title')}
-        message={t('delete.message', { name: deleteTarget?.name ?? '' })}
-        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.name)}
-        onCancel={() => setDeleteTarget(null)}
-      />
+      </QueryState>
     </div>
   );
 }
