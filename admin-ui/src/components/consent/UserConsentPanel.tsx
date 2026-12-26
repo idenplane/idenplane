@@ -1,8 +1,17 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getUserConsents, getUserConsentHistory, type UserConsent } from '../../api/consent';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getUserConsents,
+  getUserConsentHistory,
+  revokeUserConsents,
+  type UserConsent,
+} from '../../api/consent';
 import { useFormat, useT } from '../../i18n';
-import { Ltr } from '../ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { useCanWriteRealm } from '../../hooks/usePermissions';
+import ConfirmDialog from '../ConfirmDialog';
+import { Alert, Button, EmptyState, Ltr, QueryState } from '../ui';
 
 interface UserConsentPanelProps {
   realmName: string;
@@ -21,24 +30,69 @@ const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
 };
 
 type ActionKey = 'granted' | 'revoked' | 'updated' | 'expired';
-const ACTIONS: readonly ActionKey[] = ['granted', 'revoked', 'updated', 'expired'];
+const ACTIONS: readonly ActionKey[] = [
+  'granted',
+  'revoked',
+  'updated',
+  'expired',
+];
 
-export default function UserConsentPanel({ realmName, userId, username }: UserConsentPanelProps) {
+export default function UserConsentPanel({
+  realmName,
+  userId,
+  username,
+}: UserConsentPanelProps) {
   const { t, rich } = useT('consent');
   const format = useFormat();
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [historyPage, setHistoryPage] = useState(1);
 
-  const { data: consents, isLoading: loadingConsents } = useQuery({
+  const canWrite = useCanWriteRealm(realmName);
+  const notify = useNotify();
+  const cache = useQueryClient();
+  const [target, setTarget] = useState<UserConsent | 'all' | null>(null);
+  const current = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['userConsents', realmName, userId],
     queryFn: () => getUserConsents(realmName, userId),
     enabled: !!realmName && !!userId,
   });
 
-  const { data: historyData, isLoading: loadingHistory } = useQuery({
+  const history = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['userConsentHistory', realmName, userId, historyPage],
-    queryFn: () => getUserConsentHistory(realmName, userId, historyPage, PAGE_SIZE),
-    enabled: !!realmName && !!userId,
+    queryFn: () =>
+      getUserConsentHistory(realmName, userId, historyPage, PAGE_SIZE),
+    enabled: activeTab === 'history' && !!realmName && !!userId,
+  });
+  const revoke = useActionMutation({
+    feedback: 'local',
+    mutationFn: (selected: UserConsent | 'all') =>
+      revokeUserConsents(
+        realmName,
+        userId,
+        selected === 'all' ? null : selected.clientId,
+      ),
+    onSuccess: ({ revoked }, selected) => {
+      if (revoked === 0)
+        notify('info', ['consent', 'userPanel.alreadyRevoked']);
+      else if (selected !== 'all')
+        notify('success', ['consent', 'userPanel.revoked']);
+    },
+    // The bulk operation can have recorded some revocations before a failure.
+    onSettled: () => {
+      setHistoryPage(1);
+      cache.invalidateQueries({
+        queryKey: ['userConsents', realmName, userId],
+      });
+      cache.invalidateQueries({
+        queryKey: ['userConsentHistory', realmName, userId],
+      });
+      cache.invalidateQueries({ queryKey: ['consentStatistics', realmName] });
+      cache.invalidateQueries({
+        queryKey: ['consentCategoryStats', realmName],
+      });
+    },
   });
 
   const formatAction = (action: string): string => {
@@ -46,34 +100,36 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
     return ACTIONS.includes(a) ? t(`userPanel.action.${a}`) : action;
   };
 
-  if (loadingConsents && loadingHistory) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('userPanel.loading')}</div>
-      </div>
-    );
-  }
-
-  const hasConsents = consents && consents.length > 0;
-  const hasHistory = historyData && historyData.history.length > 0;
+  const consents = current.data ?? [];
+  const historyData = history.data;
   const pageSize = historyData?.pageSize ?? PAGE_SIZE;
   const total = historyData?.total ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-fg">{t('userPanel.title')}</h2>
+          <h2 className="text-lg font-semibold text-fg">
+            {t('userPanel.title')}
+          </h2>
           <p className="mt-1 text-sm text-subtle">
             {rich('userPanel.subtitle', { username: <Ltr>{username}</Ltr> })}
           </p>
         </div>
       </div>
 
+      {revoke.isSuccess &&
+        revoke.variables === 'all' &&
+        revoke.data.revoked > 0 && (
+          <Alert variant="success" role="status">
+            {t('userPanel.allRevoked', { count: revoke.data.revoked })}
+          </Alert>
+        )}
+
       {/* Tabs */}
       <div className="border-b border-line">
-        <nav className="-mb-px flex space-x-8">
+        <nav className="-mb-px flex gap-8">
           <button
             onClick={() => setActiveTab('current')}
             className={`border-b-2 px-1 pb-4 text-sm font-medium ${
@@ -82,7 +138,9 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                 : 'border-transparent text-subtle hover:border-line-strong hover:text-fg'
             }`}
           >
-            {t('userPanel.currentTab', { n: format.number(consents?.length ?? 0) })}
+            {current.data && !current.isError
+              ? t('userPanel.currentTab', { n: format.number(consents.length) })
+              : t('userPanel.current')}
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -99,55 +157,119 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
 
       {/* Current Consents Tab — one card per client, listing granted scopes */}
       {activeTab === 'current' && (
-        <div className="space-y-4">
-          {hasConsents ? (
-            <div className="space-y-4">
-              {consents.map((consent: UserConsent) => (
-                <div
-                  key={consent.id}
-                  className="rounded-lg border border-line bg-surface p-4 shadow-sm"
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-base font-medium text-fg">
-                      {consent.clientName}
-                    </h3>
-                    <span className="inline-flex rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success-fg">
-                      {t('userPanel.active')}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {consent.scopes.length > 0 ? (
-                      consent.scopes.map((scope) => (
-                        <Ltr
-                          key={scope}
-                          className="inline-flex rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent"
-                        >
-                          {scope}
-                        </Ltr>
-                      ))
-                    ) : (
-                      <span className="text-xs text-subtle">{t('userPanel.noScopes')}</span>
-                    )}
-                  </div>
-                  <p className="mt-3 text-xs text-subtle">
-                    {t('userPanel.granted', { date: format.date(consent.createdAt, DATE_OPTIONS) })}
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              title={t('userPanel.empty.title')}
-              message={t('userPanel.empty.message')}
-            />
+        <QueryState
+          query={current}
+          loading={t('userPanel.loading')}
+          failed={t('userPanel.loadFailed')}
+          empty={
+            !consents.length && (
+              <EmptyState
+                title={t('userPanel.empty.title')}
+                hint={t('userPanel.empty.message')}
+              />
+            )
+          }
+        >
+          {canWrite && (
+            <Button
+              size="sm"
+              variant="danger"
+              loading={revoke.isPending && target === 'all'}
+              onClick={() => setTarget('all')}
+            >
+              {t('userPanel.revokeAll')}
+            </Button>
           )}
-        </div>
+          <div className="space-y-4">
+            {consents.map((consent: UserConsent) => (
+              <div
+                key={consent.id}
+                className="rounded-lg border border-line bg-surface p-4 shadow-sm"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="text-base font-medium text-fg">
+                    {consent.clientName}
+                  </h3>
+                  <span className="inline-flex rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success-fg">
+                    {t('userPanel.active')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {consent.scopes.length > 0 ? (
+                    consent.scopes.map((scope) => (
+                      <Ltr
+                        key={scope}
+                        className="inline-flex rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent"
+                      >
+                        {scope}
+                      </Ltr>
+                    ))
+                  ) : (
+                    <span className="text-xs text-subtle">
+                      {t('userPanel.noScopes')}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-3 text-xs text-subtle">
+                  {t('userPanel.granted', {
+                    date: format.date(consent.createdAt, DATE_OPTIONS),
+                  })}
+                </p>
+                {canWrite && (
+                  <Button
+                    className="mt-3"
+                    variant="danger"
+                    size="sm"
+                    aria-label={t('userPanel.revokeLabel', {
+                      client: consent.clientName,
+                    })}
+                    loading={
+                      revoke.isPending &&
+                      target !== 'all' &&
+                      target?.id === consent.id
+                    }
+                    onClick={() => setTarget(consent)}
+                  >
+                    {t('userPanel.revoke')}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        </QueryState>
+      )}
+      {target && canWrite && (
+        <ConfirmDialog
+          isOpen
+          title={
+            target === 'all' ? t('userPanel.revokeAll') : t('userPanel.revoke')
+          }
+          message={
+            target === 'all'
+              ? t('userPanel.confirmAll', { username })
+              : t('userPanel.confirm', { username, client: target.clientName })
+          }
+          onClose={() => setTarget(null)}
+          onConfirm={() => revoke.mutateAsync(target)}
+        />
       )}
 
       {/* Consent History Tab */}
       {activeTab === 'history' && (
-        <div className="space-y-4">
-          {hasHistory ? (
+        <QueryState
+          query={history}
+          loading={t('userPanel.loading')}
+          failed={t('userPanel.historyFailed')}
+          empty={
+            !historyData?.history.length && (
+              <EmptyState
+                title={t('userPanel.emptyHistory.title')}
+                hint={t('userPanel.emptyHistory.message')}
+              />
+            )
+          }
+        >
+          {historyData && (
             <>
               <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
                 <table className="min-w-full divide-y divide-line">
@@ -183,7 +305,11 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                           {entry.clientName}
                         </td>
                         <td className="px-4 py-3 text-sm text-subtle">
-                          {entry.scopes.length > 0 ? <Ltr>{entry.scopes.join(', ')}</Ltr> : '-'}
+                          {entry.scopes.length > 0 ? (
+                            <Ltr>{entry.scopes.join(', ')}</Ltr>
+                          ) : (
+                            '-'
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
                           {format.date(entry.createdAt, DATE_OPTIONS)}
@@ -221,33 +347,9 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                 </div>
               </div>
             </>
-          ) : (
-            <EmptyState
-              title={t('userPanel.emptyHistory.title')}
-              message={t('userPanel.emptyHistory.message')}
-            />
           )}
-        </div>
+        </QueryState>
       )}
-    </div>
-  );
-}
-
-function EmptyState({ title, message }: { title: string; message: string }) {
-  return (
-    <div className="rounded-lg border border-line bg-surface p-8 text-center shadow-sm">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sunken">
-        <svg className="h-6 w-6 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-          />
-        </svg>
-      </div>
-      <h3 className="mt-4 text-sm font-medium text-fg">{title}</h3>
-      <p className="mt-1 text-sm text-subtle">{message}</p>
     </div>
   );
 }

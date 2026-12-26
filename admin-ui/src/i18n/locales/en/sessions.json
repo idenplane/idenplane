@@ -2,7 +2,7 @@
   "title": "Sessions",
   "activeCount_one": "{{count}} active session",
   "activeCount_other": "{{count}} active sessions",
-  "loadFailed": "Failed to load data: {{message}}",
+  "loadFailed": "Failed to load sessions.",
   "loading": "Loading sessions...",
   "empty": "No active sessions.",
   "tableLabel": "Active sessions",
@@ -14,5 +14,11 @@
   "columns.expires": "Expires",
   "columns.actions": "Actions",
   "revoke": "Revoke",
-  "revokeLabel": "Revoke session for {{user}}"
+  "revokeLabel": "Revoke session for {{user}}",
+  "revokeAll": "Revoke All",
+  "confirm": "Revoke the {{type}} session started by {{user}} on {{date}}?",
+  "confirmAll": "Sign this user out everywhere? This also revokes offline access.",
+  "confirmOffline": "Revoke offline access for the session started on {{date}}?",
+  "revoked": "Session revoked.",
+  "allRevoked": "All sessions revoked."
 }

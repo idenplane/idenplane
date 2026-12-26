@@ -1,76 +1,74 @@
-import { Fragment, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getRealmRoles, createRealmRole, deleteRealmRole, setRealmRoleMfa } from '../../api/roles';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getRealmRoles,
+  createRealmRole,
+  deleteRealmRole,
+  setRealmRoleMfa,
+} from '../../api/roles';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import RoleCompositesPanel from '../../components/roles/RoleCompositesPanel';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import type { Role } from '../../types';
+import RoleUsersPanel from '../../components/roles/RoleUsersPanel';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { Ltr } from '../../components/ui';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Input,
+  Ltr,
+  QueryState,
+} from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
 const emptyRole = { name: '', description: '', requireMfa: false };
 
 export default function RoleListPage() {
   const { t, rich } = useT('roles');
-  const format = useFormat();
+  const notify = useNotify();
+  const form = useRef<HTMLFormElement>(null);
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
 
   const [showCreate, setShowCreate] = useState(false);
   const [newRole, setNewRole] = useState(emptyRole);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
-
-  const { data: roles, isLoading, error } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['roles', name],
     queryFn: () => getRealmRoles(name!),
     enabled: !!name,
   });
 
-  const createMutation = useMutation({
+  const createMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: () => createRealmRole(name!, newRole),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles', name] });
+      notify('success', ['roles', 'form.created']);
       setNewRole(emptyRole);
       setShowCreate(false);
     },
   });
 
-  const mfaMutation = useMutation({
-    mutationFn: ({ role, required }: { role: string; required: boolean }) =>
-      setRealmRoleMfa(name!, role, required),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['roles', name] }),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (roleName: string) => deleteRealmRole(name!, roleName),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['roles', name] });
-      setDeleteTarget(null);
-    },
-  });
-
+  const failure =
+    createMutation.isError && !isAuthInterruption(createMutation.error)
+      ? normalizeApiError(createMutation.error, {})
+      : null;
+  useEffect(() => {
+    if (createMutation.isError)
+      form.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+  }, [createMutation.error, createMutation.isError]);
   function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
-    createMutation.mutate();
-  }
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('list.loading')}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, t('list.loadFailed'))}
-      </div>
-    );
+    if (canWrite) createMutation.mutate();
   }
 
   return (
@@ -79,7 +77,9 @@ export default function RoleListPage() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('list.hint', { realm: <Ltr className="font-medium">{name}</Ltr> })}
+            {rich('list.hint', {
+              realm: <Ltr className="font-medium">{name}</Ltr>,
+            })}
           </p>
         </div>
         {canWrite && (
@@ -93,190 +93,266 @@ export default function RoleListPage() {
       </div>
 
       {/* Create role inline form */}
-      {showCreate && (
+      {canWrite && showCreate && (
         <form
+          ref={form}
           onSubmit={handleCreateSubmit}
           className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
         >
           <h2 className="text-lg font-semibold text-fg">{t('form.title')}</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="new-role-name" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.name')}
-              </label>
-              <input
-                id="new-role-name"
-                type="text"
-                required
-                value={newRole.name}
-                onChange={(e) => setNewRole({ ...newRole, name: e.target.value })}
-                placeholder={t('form.namePlaceholder')}
-                dir="ltr"
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
-            <div>
-              <label htmlFor="new-role-description" className="mb-1.5 block text-sm font-medium text-muted">
-                {t('form.description')}
-              </label>
-              <input
-                id="new-role-description"
-                type="text"
-                value={newRole.description}
-                onChange={(e) => setNewRole({ ...newRole, description: e.target.value })}
-                placeholder={t('form.descriptionPlaceholder')}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="new-role-name"
+              required
+              dir="ltr"
+              label={t('form.name')}
+              value={newRole.name}
+              placeholder={t('form.namePlaceholder')}
+              error={failure?.fieldErrors.name?.join(' ')}
+              disabled={createMutation.isPending}
+              onChange={(e) => setNewRole({ ...newRole, name: e.target.value })}
+            />
+            <Input
+              id="new-role-description"
+              label={t('form.description')}
+              value={newRole.description}
+              placeholder={t('form.descriptionPlaceholder')}
+              error={failure?.fieldErrors.description?.join(' ')}
+              disabled={createMutation.isPending}
+              onChange={(e) =>
+                setNewRole({ ...newRole, description: e.target.value })
+              }
+            />
           </div>
-
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
               id="new-role-requireMfa"
+              disabled={createMutation.isPending}
               checked={newRole.requireMfa}
-              onChange={(e) => setNewRole({ ...newRole, requireMfa: e.target.checked })}
+              onChange={(e) =>
+                setNewRole({ ...newRole, requireMfa: e.target.checked })
+              }
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
+            <span className="text-sm font-medium text-muted">
+              {t('form.requireMfa')}
+            </span>
           </label>
 
-          {createMutation.isError && (
-            <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(createMutation.error, t('form.createFailed'))}
-            </div>
-          )}
-
+          {failure && <Alert>{failure.message}</Alert>}
           <div className="flex justify-end gap-3">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              disabled={createMutation.isPending}
               onClick={() => {
+                createMutation.reset();
                 setShowCreate(false);
                 setNewRole(emptyRole);
               }}
-              className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
               {t('common:actions.cancel')}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              disabled={!canWrite || createMutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              loading={createMutation.isPending}
+              loadingLabel={t('form.creating')}
             >
-              {createMutation.isPending ? t('form.creating') : t('common:actions.create')}
-            </button>
+              {t('common:actions.create')}
+            </Button>
           </div>
         </form>
       )}
-
-      {/* Role table */}
-      {mfaMutation.isError && (
-        <div role="alert" className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(mfaMutation.error, t('list.mfaFailed'))}
-        </div>
-      )}
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table aria-label={t('list.tableLabel')} className="min-w-full divide-y divide-line">
-          <thead className="bg-sunken">
-            <tr>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.name')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.description')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.composite')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('form.requireMfa')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.created')}
-              </th>
-              <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.actions')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {roles && roles.length > 0 ? (
-              roles.map((role) => (
-                <Fragment key={role.id}>
-                <tr className="hover:bg-hover">
-                  <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
-                    {role.name}
-                  </td>
-                  <td className="px-6 py-4 text-sm text-muted">
-                    {role.description || '-'}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                    {role.composite ? t('common:status.yes') : t('common:status.no')}
-                  </td>
-                  <td className="px-6 py-4">
-                    <input
-                      type="checkbox"
-                      aria-label={t('list.requireMfaFor', { role: role.name })}
-                      checked={role.requireMfa ?? false}
-                      disabled={!canWrite || mfaMutation.isPending}
-                      onChange={(e) => mfaMutation.mutate({ role: role.name, required: e.target.checked })}
-                      className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-                    />
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {format.date(role.createdAt)}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-end">
-                    <button
-                      onClick={() => setExpanded(expanded === role.name ? null : role.name)}
-                      aria-expanded={expanded === role.name}
-                      className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
-                    >
-                      {t('associatedRoles')}
-                    </button>
-                    {canWrite && (
-                      <button
-                        onClick={() => setDeleteTarget(role.name)}
-                        className="text-sm font-medium text-danger hover:text-danger-fg"
-                      >
-                        {t('common:actions.delete')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-                {expanded === role.name && (
-                  <tr>
-                    <td colSpan={6} className="bg-sunken px-6 py-4">
-                      <RoleCompositesPanel realmName={name!} roleName={role.name} canWrite={canWrite} />
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
-              ))
-            ) : (
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={!query.data?.length && <EmptyState title={t('list.empty')} />}
+      >
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
+          <table
+            aria-label={t('list.tableLabel')}
+            className="min-w-full divide-y divide-line"
+          >
+            <thead className="bg-sunken">
               <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
-                  {t('list.empty')}
-                </td>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.description')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.composite')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('form.requireMfa')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.created')}
+                </th>
+                <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.actions')}
+                </th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {deleteMutation.isError && (
-          <div className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(deleteMutation.error, t('list.deleteFailed'))}
-          </div>
-        )}
-
-      <ConfirmDialog
-        isOpen={!!deleteTarget}
-        title={t('delete.title')}
-        message={t('delete.message', { role: deleteTarget ?? '' })}
-        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget)}
-        onCancel={() => setDeleteTarget(null)}
-      />
+            </thead>
+            <tbody className="divide-y divide-line">
+              {query.data?.map((role) => (
+                <RoleRow
+                  key={role.id}
+                  role={role}
+                  realmName={name!}
+                  canWrite={canWrite}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </QueryState>
     </div>
+  );
+}
+
+function RoleRow({
+  role,
+  realmName,
+  canWrite,
+}: {
+  role: Role;
+  realmName: string;
+  canWrite: boolean;
+}) {
+  const { t } = useT('roles');
+  const format = useFormat();
+  const cache = useQueryClient();
+  const notify = useNotify();
+  const [panel, setPanel] = useState<'composites' | 'users' | null>(null);
+  const [dialog, setDialog] = useState<'delete' | 'require' | 'relax' | null>(
+    null,
+  );
+  const remove = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteRealmRole(realmName, role.name),
+    onSuccess: () => {
+      notify('success', ['roles', 'delete.success']);
+      for (const key of [
+        'roles',
+        'roleUsers',
+        'userRoles',
+        'userEffectiveRoles',
+        'roleComposites',
+        'users',
+      ]) {
+        cache.invalidateQueries({ queryKey: [key, realmName] });
+      }
+    },
+  });
+  const mfa = useActionMutation({
+    feedback: 'local',
+    mutationFn: (required: boolean) =>
+      setRealmRoleMfa(realmName, role.name, required),
+    onSuccess: () => {
+      notify('success', ['roles', 'list.mfaUpdated']);
+      cache.invalidateQueries({ queryKey: ['roles', realmName] });
+    },
+  });
+  return (
+    <>
+      <tr className="hover:bg-hover">
+        <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
+          {role.name}
+        </td>
+        <td className="px-6 py-4 text-sm text-muted">
+          {role.description || '-'}
+        </td>
+        <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+          {role.composite ? t('common:status.yes') : t('common:status.no')}
+        </td>
+        <td className="px-6 py-4">
+          <input
+            type="checkbox"
+            aria-label={t('list.requireMfaFor', { role: role.name })}
+            checked={role.requireMfa ?? false}
+            disabled={!canWrite || mfa.isPending}
+            aria-busy={mfa.isPending}
+            onChange={(e) => setDialog(e.target.checked ? 'require' : 'relax')}
+            className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+        </td>
+        <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
+          {format.date(role.createdAt)}
+        </td>
+        <td className="whitespace-nowrap px-6 py-4 text-end">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setPanel(panel === 'users' ? null : 'users')}
+              aria-expanded={panel === 'users'}
+            >
+              {t('users.title')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setPanel(panel === 'composites' ? null : 'composites')
+              }
+              aria-expanded={panel === 'composites'}
+            >
+              {t('associatedRoles')}
+            </Button>
+            {canWrite && (
+              <Button
+                variant="danger"
+                size="sm"
+                loading={remove.isPending}
+                onClick={() => setDialog('delete')}
+              >
+                {t('common:actions.delete')}
+              </Button>
+            )}
+          </div>
+          {canWrite && dialog && (
+            <div className="text-start whitespace-normal">
+              <ConfirmDialog
+                isOpen
+                title={
+                  dialog === 'delete' ? t('delete.title') : t('form.requireMfa')
+                }
+                message={
+                  dialog === 'delete'
+                    ? t('delete.message', { role: role.name })
+                    : t(dialog === 'require' ? 'list.require' : 'list.relax', {
+                        role: role.name,
+                      })
+                }
+                onClose={() => setDialog(null)}
+                onConfirm={() =>
+                  dialog === 'delete'
+                    ? remove.mutateAsync()
+                    : mfa.mutateAsync(dialog === 'require')
+                }
+              />
+            </div>
+          )}
+        </td>
+      </tr>
+      {panel && (
+        <tr>
+          <td colSpan={6} className="bg-sunken px-6 py-4">
+            {panel === 'users' ? (
+              <RoleUsersPanel realmName={realmName} roleName={role.name} />
+            ) : (
+              <RoleCompositesPanel
+                realmName={realmName}
+                roleName={role.name}
+                canWrite={canWrite}
+              />
+            )}
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
