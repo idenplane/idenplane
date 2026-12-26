@@ -862,9 +862,11 @@ Each node has exactly one key, `all`, `any` or `signal`. Count the root as level
 | Signal | When it matches |
 | --- | --- |
 | `device_posture` | A reported device fails a check such as disk encryption, screen lock or jailbreak detection. Missing posture never matches. |
-| `network_context` | The latest network record shows a VPN, proxy, Tor exit node, datacenter or suspicious or bad IP reputation. |
+| `network_context` | The latest record shows a proxy, a data center or a suspicious or bad IP reputation. A VPN or Tor exit reported by the application also triggers this signal. |
 | `behavioral_biometrics` | Up to 10 recent interaction samples show a deviation from a baseline with at least 5 samples. |
 | `impossible_travel` | Locations suggest travel faster than 500 km/h since the last unblocked login. This needs coordinates for both addresses. |
+
+ip-api uses one `proxy` flag for VPNs, proxies and Tor exits. Only application reports identify VPNs and Tor exits separately.
 
 Missing signals never match. In particular, reporting behavioral samples alone does not create a baseline. Check for an existing user profile before relying on `behavioral_biometrics`. A plain browser session that never reports device posture cannot trigger `device_posture`.
 
