@@ -10,6 +10,8 @@ For **group names**, request `scope=openid groups` on a new client. For **realm 
 
 ## Where roles appear by default
 
+For a legacy client without default scopes, omitting the `scope` parameter keeps the 1.6.1 role claims in the first access token when consent leaves the request unchanged.
+
 Clients created through the admin API get `roles` as a default scope. In the authorization code flow, an access token for a user with the realm role `manager` and the client role `approve` on `orders` includes these claims.
 
 ```json
@@ -75,6 +77,8 @@ Any claim name other than `realm_access` gives a flat array of realm roles. It e
 
 ## Request group membership
 
+The group details page shows the path derived from the group's name and parent hierarchy. Change `parentId` or `name` to change it. The group API still accepts the deprecated `path` input for compatibility and ignores it.
+
 The realm's discovery document lists `groups` in both `scopes_supported` and `claims_supported`. A client still needs a scope assignment.
 
 The optional built-in `groups` client scope sends direct group names in the access token, ID token and UserInfo. A user in `/engineering/backend` receives `{"groups":["backend"]}`. Names are sorted and deduplicated. Users without groups get no `groups` claim. Set `full.path` to `true` for paths. The [group membership mapper](../configuration/options.md#groups-claim) also adds the claim to introspection unless `introspection.token.claim` is off.
@@ -120,6 +124,8 @@ On a fresh sign-in, `acr_values` is a **voluntary preference** under OpenID Conn
 The [server switch](../configuration/environment-variables.md) is off by default. When enabled, a fresh sign-in that cannot meet the essential requirement ends with `unmet_authentication_requirements`. Plain `acr_values` remains voluntary. Adding the UserInfo mapper only reports the authentication that took place.
 
 ## Protocol mapper reference
+
+New client scopes and protocol mappers support `openid-connect` only. Omit `protocol` to use that default. Existing protocol labels remain readable and keep their current runtime behavior. An update may omit the label or send it unchanged. A scope may also be corrected to `openid-connect`. A mapper's protocol is immutable.
 
 `POST` takes a unique `name` within the scope, `mapperType` (or its Keycloak alias `protocolMapper`), optional `protocol` (default `openid-connect`) and a `config` object where needed. The admin API returns HTTP 400 for unknown types, missing required keys, invalid target switches or a reserved output name such as `sub` or `acr`. The three target switches above apply unless the table specifies a single output.
 

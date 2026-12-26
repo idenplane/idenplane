@@ -258,6 +258,8 @@ resources:
 | Liveness | `/health` | 15s | 20s |
 | Readiness | `/health/ready` | 10s | 10s |
 
+Keep probes on the health endpoints. The root path answers browsers with a redirect to the console and other clients with 404, whether or not the database is available. To disable the redirect and remove the console link from 404 pages, set `env.ROOT_REDIRECT_ENABLED` to `"false"` in your values file. The console remains at `/console/`.
+
 ---
 
 ## Unattended bootstrap
@@ -351,7 +353,9 @@ secrets:
 
 ### Redis (Optional)
 
-Redis is optional. With more than one instance it shares the cache, the revoked-token list, the rate-limit counters and the global request throttle between them. Uploaded themes and backups still need a volume shared by the replicas. Sessions are always stored in PostgreSQL. Enable the bundled Redis:
+Redis is optional. It shares the cache, the revoked-token list, the rate-limit counters and the global request throttle across replicas. PostgreSQL stores sessions and uploaded theme assets. Deploy the same theme directories on every replica and use a shared volume for backups.
+
+To enable the bundled Redis, set the following values.
 
 ```yaml
 redis:

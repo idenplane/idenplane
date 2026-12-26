@@ -695,6 +695,39 @@ describe('ContinuousVerificationController', () => {
   // ── SDK: behavioral samples ────────────────────────────────────────────────
 
   describe('recordBehavioralSamples', () => {
+    it.each([
+      { interactionType: 'other' },
+      { interactionType: 'scroll', scrollVelocity: 'fast' },
+      { interactionType: 'pointer', velocity: Infinity },
+    ])(
+      'rejects an invalid sample %j before recording the batch',
+      async (badSample) => {
+        await expect(
+          controller.recordBehavioralSamples('acme', {
+            sessionId: 's-1',
+            samples: [{ interactionType: 'typing' }, badSample as any],
+          }),
+        ).rejects.toThrow(/samples\[1\]/);
+        expect(behavioralBiometrics.recordSample).not.toHaveBeenCalled();
+      },
+    );
+
+    it('forwards scrollVelocity only for scroll, including zero', async () => {
+      await controller.recordBehavioralSamples('acme', {
+        sessionId: 's-1',
+        samples: [
+          { interactionType: 'scroll', scrollVelocity: 0, velocity: 20 },
+          { interactionType: 'scroll', scrollVelocity: 320 },
+          { interactionType: 'pointer', scrollVelocity: 999, velocity: 50 },
+        ],
+      });
+      expect(
+        behavioralBiometrics.recordSample.mock.calls.map(
+          ([sample]) => sample.velocity,
+        ),
+      ).toEqual([0, 320, 50]);
+    });
+
     it('records each sample for the session user, mapping SDK fields', async () => {
       const result = await controller.recordBehavioralSamples('acme', {
         sessionId: 's-1',
@@ -795,15 +828,25 @@ describe('ContinuousVerificationController', () => {
         'realm-1',
         'user-3',
         '203.0.113.9',
+        { vpnDetected: true },
       );
     });
 
-    it('succeeds without capturing when no IP is given', async () => {
-      const result = await controller.recordNetworkContext('acme', {
-        sessionId: 's-1',
-        ipAddress: null,
-      });
-      expect(result.success).toBe(true);
+    it.each([
+      {},
+      { ipAddress: null },
+      { ipAddress: 'invalid' },
+      { ipAddress: '::1', latitude: 30 },
+      { ipAddress: '::1', latitude: 91, longitude: 1 },
+      { ipAddress: '::1', vpnDetected: 'true' },
+      { ipAddress: '::1', city: 123 },
+    ])('rejects invalid network input %j', async (fields) => {
+      await expect(
+        controller.recordNetworkContext('acme', {
+          sessionId: 's-1',
+          ...fields,
+        } as any),
+      ).rejects.toThrow(BadRequestException);
       expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
     });
 

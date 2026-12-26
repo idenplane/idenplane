@@ -112,4 +112,25 @@ describe('SigningKeyRotationSettings', () => {
     expect(await screen.findByText('Rotation is off')).toBeInTheDocument();
     expect(screen.getByText('Until retired by hand')).toBeInTheDocument();
   });
+
+  it('can retry loading the schedule without losing the configured values', async () => {
+    server.use(
+      http.get(
+        '/admin/realms/:name/keys/rotation',
+        () => HttpResponse.json({}, { status: 503 }),
+        { once: true },
+      ),
+    );
+    render(
+      <SigningKeyRotationSettings
+        realm={makeRealm({ signingKeyRotationDays: 60 })}
+      />,
+    );
+    expect(
+      await screen.findByText('Could not load the rotation schedule.'),
+    ).toBeVisible();
+    expect(screen.getByLabelText('Rotate every (days)')).toHaveValue(60);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('next-publish')).toBeVisible();
+  });
 });

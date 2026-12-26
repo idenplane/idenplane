@@ -86,6 +86,15 @@ export class CsrfService {
       const path = `/realms/${realmName}`;
       const params = new URLSearchParams(fields);
       params.set('error', serverText('msgFormExpired'));
+      // The retry clears the cookie even when it was present but stale.
+      // Express resolves the protocol using the configured trusted proxies.
+      if (
+        retry === '/login' &&
+        req.protocol === 'http' &&
+        req.cookies?.[name] === undefined
+      ) {
+        params.set('missing_cookie', '1');
+      }
       throw new HostedCsrfException(`${path}${retry}?${params}`, name, path);
     }
     throw new ForbiddenException('Invalid or missing CSRF token');

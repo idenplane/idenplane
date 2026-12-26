@@ -1,16 +1,20 @@
-import { describe, it, expect } from 'vitest';
-import { screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
 import UserCreatePage from '../UserCreatePage';
 
 function renderPage(realm = 'test-realm') {
-  return render(<UserCreatePage />, {
-    initialUrl: `/console/realms/${realm}/users/create`,
-    routePattern: '/console/realms/:name/users/create',
-  });
+  return render(
+    <Routes>
+      <Route path="/console/realms/:name/users/create" element={<UserCreatePage />} />
+      <Route path="/console/realms/:name/users" element={<h1>Users</h1>} />
+    </Routes>,
+    { initialUrl: `/console/realms/${realm}/users/create` },
+  );
 }
 
 describe('UserCreatePage', () => {
@@ -53,7 +57,7 @@ describe('UserCreatePage', () => {
     expect(screen.getByLabelText(/^username$/i)).toHaveValue('newuser');
   });
 
-  it('submits the form successfully and shows no error', async () => {
+  it('keeps the creation notice visible after leaving the form', async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -63,9 +67,10 @@ describe('UserCreatePage', () => {
     await user.type(passwordInput, 'secret123');
     await user.click(screen.getByRole('button', { name: /^create user$/i }));
 
-    await waitFor(() => {
-      expect(screen.queryByText(/failed to create user/i)).not.toBeInTheDocument();
-    });
+    expect(await screen.findByRole('heading', { name: 'Users' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('User created.');
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument();
+    expect(screen.queryByText(/secret123/)).not.toBeInTheDocument();
   });
 
   it('shows an error message when the API returns an error', async () => {
@@ -86,10 +91,35 @@ describe('UserCreatePage', () => {
     expect(await screen.findByText(/username already taken/i)).toBeInTheDocument();
   });
 
-  it('shows "Creating..." while the mutation is pending', async () => {
+  it('keeps field values and focuses the first invalid field with all its errors', async () => {
+    server.use(http.post('/admin/realms/:name/users', () =>
+      HttpResponse.json({ message: [
+        'username must be longer than or equal to 2 characters',
+        'username must not contain HTML tags or angle brackets',
+        'password must be longer than or equal to 8 characters',
+      ] }, { status: 400 }),
+    ));
+    renderPage();
+    const username = screen.getByLabelText('Username');
+    const password = screen.getByLabelText('Password');
+    fireEvent.change(username, { target: { value: 'x' } });
+    fireEvent.change(password, { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create User' }));
+    await waitFor(() => expect(username).toHaveFocus());
+    expect(username).toHaveValue('x');
+    expect(username).toHaveAccessibleDescription(/2 characters.*angle brackets/i);
+    expect(password).toHaveAccessibleDescription(/8 characters/i);
+    expect(password).toHaveValue('short');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/check the values/i);
+  });
+
+  it('shows busy immediately and only submits once for double click and Enter', async () => {
+    const request = Promise.withResolvers<void>();
+    const submitted = vi.fn();
     server.use(
       http.post('/admin/realms/:name/users', async () => {
-        await new Promise((r) => setTimeout(r, 100));
+        submitted();
+        await request.promise;
         return HttpResponse.json({}, { status: 201 });
       }),
     );
@@ -100,12 +130,18 @@ describe('UserCreatePage', () => {
     await user.type(screen.getByLabelText(/^username$/i), 'slowuser');
     const passwordInput = document.getElementById('password') as HTMLInputElement;
     await user.type(passwordInput, 'pass');
-    await user.click(screen.getByRole('button', { name: /^create user$/i }));
-
-    expect(await screen.findByRole('button', { name: /creating/i })).toBeInTheDocument();
-    // Let the delayed 201 land before the test ends — see DashboardPage.test.tsx
-    // for why an in-flight request outliving the test breaks the whole run.
-    await waitForElementToBeRemoved(() => screen.queryByRole('button', { name: /creating/i }));
+    try {
+      await user.dblClick(screen.getByRole('button', { name: /^create user$/i }));
+      fireEvent.submit(passwordInput.form!);
+      const button = await screen.findByRole('button', { name: /creating/i });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
+    } finally {
+      request.resolve();
+    }
+    expect(await screen.findByRole('status', {}, { timeout: 5000 })).toHaveTextContent('User created.');
+    expect(submitted).toHaveBeenCalledOnce();
   });
 
   it('can toggle the Enabled checkbox off', async () => {

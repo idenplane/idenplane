@@ -30,21 +30,12 @@ export interface WizardState {
   adminEmail: string | null;
   realmName: string | null;
   realmDisplayName: string | null;
-  smtpConfig: SmtpConfig | null;
+  smtpConfig: SmtpConfigData | null;
   clientId: string | null;
   redirectUris: string[] | null;
   sdkGenerated: boolean;
   createdAt: string;
   updatedAt: string;
-}
-
-export interface SmtpConfig {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  from: string;
-  secure: boolean;
 }
 
 export interface AdminAccountData {
@@ -85,6 +76,8 @@ export interface SmtpTestResult {
 export interface WizardCompleteResult {
   success: boolean;
   message: string;
+  realmName: string;
+  adminUsername: string;
 }
 
 export async function getWizardStatus(): Promise<WizardStatus> {
@@ -135,11 +128,13 @@ export async function testSmtp(testData: SmtpTestData): Promise<SmtpTestResult> 
   return data;
 }
 
-/** The wizard state plus the new client's secret, shown this once. */
-export type SavedClient = WizardState & { clientSecret: string };
+export async function skipSmtp(): Promise<WizardState> {
+  const { data } = await rootClient.post<WizardState>('/setup-wizard/smtp/skip');
+  return data;
+}
 
-export async function saveClient(client: ClientData): Promise<SavedClient> {
-  const { data } = await rootClient.post<SavedClient>(
+export async function saveClient(client: ClientData): Promise<WizardState> {
+  const { data } = await rootClient.post<WizardState>(
     '/setup-wizard/client',
     client,
   );

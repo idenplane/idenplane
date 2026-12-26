@@ -1,11 +1,19 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { getNhiIdentities, getRotationStatusSummary, queryNhiAuditLogs } from '../../api/nhi';
+import {
+  getNhiIdentities,
+  getRotationStatusSummary,
+  queryNhiAuditLogs,
+} from '../../api/nhi';
 import type { NhiIdentityType, NhiLifecycleStatus } from '../../types';
 import { useFormat, useT } from '../../i18n';
-import { Ltr } from '../../components/ui';
-import { identityTypeBadgeKeys, identityTypeLabelKeys, lifecycleStatusKeys } from './labels';
+import { EmptyState, Ltr, QueryState } from '../../components/ui';
+import {
+  identityTypeBadgeKeys,
+  identityTypeLabelKeys,
+  lifecycleStatusKeys,
+} from './labels';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
@@ -21,7 +29,9 @@ function StatCard({ label, value, sublabel, colorClass, icon }: StatCardProps) {
   return (
     <div className="rounded-lg border border-line bg-surface p-5 shadow-sm">
       <div className="flex items-start gap-4">
-        <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${colorClass}`}>
+        <div
+          className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg ${colorClass}`}
+        >
           {icon}
         </div>
         <div className="min-w-0 flex-1">
@@ -70,7 +80,9 @@ function TypeDistribution({ identities }: TypeDistributionProps) {
           <div key={type}>
             <div className="mb-1 flex items-center justify-between text-sm">
               <span className="font-medium text-muted">
-                {type === 'MACHINE_TO_MACHINE' ? t('analytics.m2m') : t(identityTypeLabelKeys[type])}
+                {type === 'MACHINE_TO_MACHINE'
+                  ? t('analytics.m2m')
+                  : t(identityTypeLabelKeys[type])}
               </span>
               <span className="text-subtle">
                 {t('analytics.countWithShare', {
@@ -161,7 +173,9 @@ function BarChart({ data, maxValue }: BarChartProps) {
               />
             </div>
           </div>
-          <span className="w-16 text-end text-sm font-medium text-fg">{format.number(item.value)}</span>
+          <span className="w-16 text-end text-sm font-medium text-fg">
+            {format.number(item.value)}
+          </span>
         </div>
       ))}
     </div>
@@ -173,18 +187,35 @@ function BarChart({ data, maxValue }: BarChartProps) {
 interface RotationStatusCardProps {
   total: number;
   requiring: number;
-  recentlyRotated: number;
-  atRisk: number;
+  due: number;
+  overdue: number;
 }
 
-function RotationStatusCard({ total, requiring, recentlyRotated, atRisk }: RotationStatusCardProps) {
+function RotationStatusCard({
+  total,
+  requiring,
+  due,
+  overdue,
+}: RotationStatusCardProps) {
   const { t } = useT('nhi');
   const format = useFormat();
   const items = [
-    { label: t('analytics.rotation.total'), value: total, color: 'bg-gray-500' },
-    { label: t('analytics.rotation.requiring'), value: requiring, color: 'bg-warning' },
-    { label: t('analytics.rotation.recent'), value: recentlyRotated, color: 'bg-info' },
-    { label: t('analytics.rotation.atRisk'), value: atRisk, color: 'bg-danger' },
+    {
+      label: t('analytics.rotation.total'),
+      value: total,
+      color: 'bg-gray-500',
+    },
+    {
+      label: t('analytics.rotation.requiring'),
+      value: requiring,
+      color: 'bg-warning',
+    },
+    { label: t('analytics.rotation.due'), value: due, color: 'bg-info' },
+    {
+      label: t('analytics.rotation.expired'),
+      value: overdue,
+      color: 'bg-danger',
+    },
   ];
 
   return (
@@ -196,10 +227,14 @@ function RotationStatusCard({ total, requiring, recentlyRotated, atRisk }: Rotat
             <div className="h-2 w-20 overflow-hidden rounded-full bg-sunken">
               <div
                 className={`h-full ${item.color}`}
-                style={{ width: `${total > 0 ? Math.round((item.value / total) * 100) : 0}%` }}
+                style={{
+                  width: `${total > 0 ? Math.round((item.value / total) * 100) : 0}%`,
+                }}
               />
             </div>
-            <span className="w-12 text-end text-sm font-semibold text-fg">{format.number(item.value)}</span>
+            <span className="w-12 text-end text-sm font-semibold text-fg">
+              {format.number(item.value)}
+            </span>
           </div>
         </div>
       ))}
@@ -225,11 +260,6 @@ interface ActivityFeedProps {
 function ActivityFeed({ activities }: ActivityFeedProps) {
   const { t } = useT('nhi');
   const format = useFormat();
-  if (activities.length === 0) {
-    return (
-      <p className="py-6 text-center text-sm text-subtle">{t('analytics.noActivity')}</p>
-    );
-  }
 
   return (
     <div className="divide-y divide-line">
@@ -245,7 +275,8 @@ function ActivityFeed({ activities }: ActivityFeedProps) {
               <Ltr>{activity.action}</Ltr>
             </p>
             <p className="text-xs text-subtle">
-              {activity.ipAddress ? <Ltr>{activity.ipAddress}</Ltr> : '—'} · {format.dateTime(activity.createdAt)}
+              {activity.ipAddress ? <Ltr>{activity.ipAddress}</Ltr> : '—'} ·{' '}
+              {format.dateTime(activity.createdAt)}
             </p>
           </div>
           <span
@@ -271,47 +302,58 @@ export default function NhiAnalyticsPage() {
   const { t, rich } = useT('nhi');
   const format = useFormat();
 
-  const [activityFilter, setActivityFilter] = useState<'all' | 'success' | 'failure'>('all');
+  const [activityFilter, setActivityFilter] = useState<
+    'all' | 'success' | 'failure'
+  >('all');
 
-  const { data: identities, isLoading: identitiesLoading } = useQuery({
+  const identitiesQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['nhi-identities', name],
     queryFn: () => getNhiIdentities(name!),
     enabled: !!name,
   });
 
-  const { data: rotationStatus, isLoading: rotationLoading } = useQuery({
+  const rotationQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['nhi-rotation-status', name],
     queryFn: () => getRotationStatusSummary(name!),
     enabled: !!name,
     retry: false,
   });
 
-  const { data: auditLogs, isLoading: auditLoading } = useQuery({
+  const auditQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['nhi-audit-logs', name, activityFilter],
     queryFn: () =>
       queryNhiAuditLogs(name!, {
         max: 50,
-        success: activityFilter === 'success' ? true : activityFilter === 'failure' ? false : undefined,
+        success:
+          activityFilter === 'success'
+            ? true
+            : activityFilter === 'failure'
+              ? false
+              : undefined,
       }),
     enabled: !!name,
     refetchInterval: 60_000,
   });
 
-  if (identitiesLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('analytics.loading')}</div>
-      </div>
-    );
-  }
+  const identities = identitiesQuery.data;
+  const policies = rotationQuery.data?.policies ?? [];
+  const auditLogs = auditQuery.data;
 
   const totalIdentities = identities?.length ?? 0;
 
-  const activeCount = identities?.filter((id) => id.lifecycleStatus === 'ACTIVE').length ?? 0;
-  const suspendedCount = identities?.filter((id) => id.lifecycleStatus === 'SUSPENDED').length ?? 0;
-  const decommissionedCount = identities?.filter((id) => id.lifecycleStatus === 'DECOMMISSIONED').length ?? 0;
+  const activeCount =
+    identities?.filter((id) => id.lifecycleStatus === 'ACTIVE').length ?? 0;
+  const suspendedCount =
+    identities?.filter((id) => id.lifecycleStatus === 'SUSPENDED').length ?? 0;
+  const decommissionedCount =
+    identities?.filter((id) => id.lifecycleStatus === 'DECOMMISSIONED')
+      .length ?? 0;
 
-  const withCertificate = identities?.filter((id) => id.certificateFingerprint).length ?? 0;
+  const withCertificate =
+    identities?.filter((id) => id.certificateFingerprint).length ?? 0;
   const enabledCount = identities?.filter((id) => id.enabled).length ?? 0;
 
   // Group by identity type for chart
@@ -325,18 +367,23 @@ export default function NhiAnalyticsPage() {
     typeCounts[id.identityType]++;
   });
 
-  const typeChartData = (Object.keys(typeCounts) as NhiIdentityType[]).map((type) => ({
-    label: type === 'MACHINE_TO_MACHINE' ? t('analytics.m2m') : t(identityTypeBadgeKeys[type]),
-    value: typeCounts[type],
-    color:
-      type === 'IOT_DEVICE'
-        ? 'bg-info'
-        : type === 'AI_AGENT'
-        ? 'bg-purple-500'
-        : type === 'SERVICE'
-        ? 'bg-warning'
-        : 'bg-success',
-  }));
+  const typeChartData = (Object.keys(typeCounts) as NhiIdentityType[]).map(
+    (type) => ({
+      label:
+        type === 'MACHINE_TO_MACHINE'
+          ? t('analytics.m2m')
+          : t(identityTypeBadgeKeys[type]),
+      value: typeCounts[type],
+      color:
+        type === 'IOT_DEVICE'
+          ? 'bg-info'
+          : type === 'AI_AGENT'
+            ? 'bg-purple-500'
+            : type === 'SERVICE'
+              ? 'bg-warning'
+              : 'bg-success',
+    }),
+  );
 
   // Filter audit logs
   const filteredLogs = auditLogs ?? [];
@@ -350,7 +397,9 @@ export default function NhiAnalyticsPage() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('analytics.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('analytics.subtitle', { realm: <span className="font-medium">{name}</span> })}
+            {rich('analytics.subtitle', {
+              realm: <span className="font-medium">{name}</span>,
+            })}
           </p>
         </div>
         <button
@@ -361,107 +410,185 @@ export default function NhiAnalyticsPage() {
         </button>
       </div>
 
-      {/* Overview Stats */}
-      <div>
-        <h2 className="mb-3 text-base font-semibold text-fg">{t('analytics.overview')}</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            label={t('analytics.totalIdentities')}
-            value={format.number(totalIdentities)}
-            colorClass="bg-accent-soft"
-            icon={
-              <svg className="h-5 w-5 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
-              </svg>
-            }
-          />
-          <StatCard
-            label={t('analytics.activeIdentities')}
-            value={format.number(activeCount)}
-            sublabel={t('analytics.activeHint', {
-              suspended: format.number(suspendedCount),
-              decommissioned: format.number(decommissionedCount),
-            })}
-            colorClass="bg-success-soft"
-            icon={
-              <svg className="h-5 w-5 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            }
-          />
-          <StatCard
-            label={t('analytics.withCertificates')}
-            value={format.number(withCertificate)}
-            sublabel={t('analytics.ofTotal', {
-              share: format.percent(totalIdentities > 0 ? Math.round((withCertificate / totalIdentities) * 100) / 100 : 0),
-            })}
-            colorClass="bg-emerald-100"
-            icon={
-              <svg className="h-5 w-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
-            }
-          />
-          <StatCard
-            label={t('analytics.enabled')}
-            value={format.number(enabledCount)}
-            sublabel={t('analytics.enabledRate', {
-              share: format.percent(totalIdentities > 0 ? Math.round((enabledCount / totalIdentities) * 100) / 100 : 0),
-            })}
-            colorClass="bg-info-soft"
-            icon={
-              <svg className="h-5 w-5 text-info" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10" />
-              </svg>
-            }
-          />
-        </div>
-      </div>
-
-      {/* Two column layout for charts */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Identity Type Distribution */}
-        <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.typeDistribution')}</h2>
-          {totalIdentities > 0 ? (
-            <TypeDistribution identities={identities ?? []} />
-          ) : (
-            <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
-          )}
-        </div>
-
-        {/* Rotation Status */}
-        <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.rotationStatus')}</h2>
-          {rotationLoading ? (
-            <div className="h-24 animate-pulse rounded-lg bg-sunken" />
-          ) : rotationStatus ? (
-            <RotationStatusCard
-              total={rotationStatus.totalCredentials}
-              requiring={rotationStatus.requiringRotation}
-              recentlyRotated={rotationStatus.recentlyRotated}
-              atRisk={rotationStatus.credentialsAtRisk}
+      <QueryState
+        query={identitiesQuery}
+        loading={t('analytics.loading')}
+        failed={t('list.loadFailed')}
+        empty={
+          !totalIdentities && <EmptyState title={t('analytics.noIdentities')} />
+        }
+      >
+        {/* Overview Stats */}
+        <div>
+          <h2 className="mb-3 text-base font-semibold text-fg">
+            {t('analytics.overview')}
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label={t('analytics.totalIdentities')}
+              value={format.number(totalIdentities)}
+              colorClass="bg-accent-soft"
+              icon={
+                <svg
+                  className="h-5 w-5 text-accent"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"
+                  />
+                </svg>
+              }
             />
-          ) : (
-            <p className="py-6 text-center text-sm text-subtle">{t('analytics.rotationUnavailable')}</p>
-          )}
+            <StatCard
+              label={t('analytics.activeIdentities')}
+              value={format.number(activeCount)}
+              sublabel={t('analytics.activeHint', {
+                suspended: format.number(suspendedCount),
+                decommissioned: format.number(decommissionedCount),
+              })}
+              colorClass="bg-success-soft"
+              icon={
+                <svg
+                  className="h-5 w-5 text-success"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              }
+            />
+            <StatCard
+              label={t('analytics.withCertificates')}
+              value={format.number(withCertificate)}
+              sublabel={t('analytics.ofTotal', {
+                share: format.percent(
+                  totalIdentities > 0
+                    ? Math.round((withCertificate / totalIdentities) * 100) /
+                        100
+                    : 0,
+                ),
+              })}
+              colorClass="bg-emerald-100"
+              icon={
+                <svg
+                  className="h-5 w-5 text-emerald-600"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+                  />
+                </svg>
+              }
+            />
+            <StatCard
+              label={t('analytics.enabled')}
+              value={format.number(enabledCount)}
+              sublabel={t('analytics.enabledRate', {
+                share: format.percent(
+                  totalIdentities > 0
+                    ? Math.round((enabledCount / totalIdentities) * 100) / 100
+                    : 0,
+                ),
+              })}
+              colorClass="bg-info-soft"
+              icon={
+                <svg
+                  className="h-5 w-5 text-info"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"
+                  />
+                </svg>
+              }
+            />
+          </div>
         </div>
-      </div>
 
-      {/* Identity Type Breakdown Chart */}
-      <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.byType')}</h2>
-        {totalIdentities > 0 ? (
+        {/* Two column layout for charts */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Identity Type Distribution */}
+          <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+            <h2 className="mb-4 text-base font-semibold text-fg">
+              {t('analytics.typeDistribution')}
+            </h2>
+            <TypeDistribution identities={identities ?? []} />
+          </div>
+
+          {/* Status Distribution */}
+          <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+            <h2 className="mb-4 text-base font-semibold text-fg">
+              {t('analytics.statusDistribution')}
+            </h2>
+            <StatusDistribution identities={identities ?? []} />
+          </div>
+        </div>
+
+        {/* Identity Type Breakdown Chart */}
+        <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+          <h2 className="mb-4 text-base font-semibold text-fg">
+            {t('analytics.byType')}
+          </h2>
           <BarChart data={typeChartData} />
-        ) : (
-          <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
-        )}
+        </div>
+      </QueryState>
+      <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
+        <h2 className="mb-4 text-base font-semibold text-fg">
+          {t('analytics.rotationStatus')}
+        </h2>
+        <QueryState
+          query={rotationQuery}
+          loading={t('analytics.loading')}
+          failed={t('analytics.rotationUnavailable')}
+          empty={
+            !policies.length && <EmptyState title={t('analytics.noPolicies')} />
+          }
+        >
+          <div className="grid gap-6 lg:grid-cols-2">
+            {policies.map((policy) => (
+              <div key={policy.policyId}>
+                <h3 className="mb-3 font-medium text-fg">
+                  <bdi>{policy.policyName}</bdi>
+                </h3>
+                <RotationStatusCard
+                  total={policy.totalCredentials}
+                  requiring={policy.credentialsRequiringRotation}
+                  due={policy.dueForRotation}
+                  overdue={policy.mustRotate}
+                />
+              </div>
+            ))}
+          </div>
+        </QueryState>
       </div>
 
       {/* Activity Summary */}
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-fg">{t('analytics.recentActivity')}</h2>
+          <h2 className="text-base font-semibold text-fg">
+            {t('analytics.recentActivity')}
+          </h2>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActivityFilter('all')}
@@ -496,44 +623,48 @@ export default function NhiAnalyticsPage() {
           </div>
         </div>
 
-        {/* Activity Stats */}
-        <div className="mb-4 flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-success" />
-            <span className="text-sm text-muted">
-              {t('analytics.successCount', { value: format.number(successCount) })}
-            </span>
+        <QueryState
+          query={auditQuery}
+          loading={t('analytics.loading')}
+          failed={t('analytics.activityFailed')}
+          empty={
+            !filteredLogs.length && (
+              <EmptyState title={t('analytics.noActivity')} />
+            )
+          }
+        >
+          {/* Activity Stats */}
+          <div className="mb-4 flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full bg-success" />
+              <span className="text-sm text-muted">
+                {t('analytics.successCount', {
+                  value: format.number(successCount),
+                })}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="h-3 w-3 rounded-full bg-danger" />
+              <span className="text-sm text-muted">
+                {t('analytics.failedCount', {
+                  value: format.number(failureCount),
+                })}
+              </span>
+            </div>
+            {filteredLogs.length > 0 && (
+              <span className="text-sm text-subtle">
+                {t('analytics.successRate', {
+                  share: format.percent(
+                    Math.round((successCount / filteredLogs.length) * 100) /
+                      100,
+                  ),
+                })}
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-danger" />
-            <span className="text-sm text-muted">
-              {t('analytics.failedCount', { value: format.number(failureCount) })}
-            </span>
-          </div>
-          {filteredLogs.length > 0 && (
-            <span className="text-sm text-subtle">
-              {t('analytics.successRate', {
-                share: format.percent(Math.round((successCount / filteredLogs.length) * 100) / 100),
-              })}
-            </span>
-          )}
-        </div>
 
-        {auditLoading ? (
-          <div className="h-40 animate-pulse rounded-lg bg-sunken" />
-        ) : (
           <ActivityFeed activities={filteredLogs} />
-        )}
-      </div>
-
-      {/* Status Distribution */}
-      <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.statusDistribution')}</h2>
-        {totalIdentities > 0 ? (
-          <StatusDistribution identities={identities ?? []} />
-        ) : (
-          <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
-        )}
+        </QueryState>
       </div>
     </div>
   );

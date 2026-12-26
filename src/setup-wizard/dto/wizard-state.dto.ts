@@ -13,6 +13,40 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
+ * SMTP configuration embedded in wizard state
+ */
+export class SmtpConfigDto {
+  @ApiProperty({ example: 'smtp.example.com' })
+  @IsString()
+  host!: string;
+
+  @ApiProperty({ example: 587 })
+  @IsInt()
+  port!: number;
+
+  @ApiPropertyOptional({ example: 'user@example.com' })
+  @IsOptional()
+  @IsString()
+  user?: string;
+
+  @ApiPropertyOptional({
+    description: 'Placeholder only when a password is saved',
+  })
+  @IsOptional()
+  @IsString()
+  password?: string;
+
+  @ApiProperty({ example: 'noreply@example.com' })
+  @IsString()
+  from!: string;
+
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @IsBoolean()
+  secure?: boolean;
+}
+
+/**
  * DTO for wizard state response
  */
 export class WizardStateDto {
@@ -32,48 +66,44 @@ export class WizardStateDto {
   @IsInt()
   currentStep!: number;
 
-  @ApiPropertyOptional({ description: 'Admin username' })
+  @ApiProperty({ description: 'Admin username', type: String, nullable: true })
   @IsOptional()
   @IsString()
-  adminUsername?: string;
+  adminUsername!: string | null;
 
-  @ApiPropertyOptional({ description: 'Admin email' })
+  @ApiProperty({ description: 'Admin email', type: String, nullable: true })
   @IsOptional()
   @IsEmail()
-  adminEmail?: string;
+  adminEmail!: string | null;
 
-  @ApiPropertyOptional({ description: 'Realm name' })
+  @ApiProperty({ description: 'Realm name', type: String, nullable: true })
   @IsOptional()
   @IsString()
-  realmName?: string;
+  realmName!: string | null;
 
-  @ApiPropertyOptional({ description: 'Realm display name' })
-  @IsOptional()
-  @IsString()
-  realmDisplayName?: string;
-
-  @ApiPropertyOptional({ description: 'SMTP configuration' })
-  @IsOptional()
-  @IsObject()
-  smtpConfig?: SmtpConfigDto;
-
-  @ApiPropertyOptional({ description: 'Client ID' })
-  @IsOptional()
-  @IsString()
-  clientId?: string;
-
-  @ApiPropertyOptional({
-    description: 'Client secret (only available during wizard)',
+  @ApiProperty({
+    description: 'Realm display name',
+    type: String,
+    nullable: true,
   })
   @IsOptional()
   @IsString()
-  clientSecret?: string;
+  realmDisplayName!: string | null;
 
-  @ApiPropertyOptional({ description: 'Redirect URIs', type: [String] })
+  @ApiProperty({ type: SmtpConfigDto, nullable: true })
   @IsOptional()
+  @IsObject()
+  smtpConfig!: SmtpConfigDto | null;
+
+  @ApiProperty({ description: 'Client ID', type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  clientId!: string | null;
+
+  @ApiProperty({ description: 'Redirect URIs', type: [String] })
   @IsArray()
   @IsString({ each: true })
-  redirectUris?: string[];
+  redirectUris!: string[];
 
   @ApiProperty({ description: 'Whether SDK was generated' })
   @IsBoolean()
@@ -89,38 +119,6 @@ export class WizardStateDto {
 }
 
 /**
- * SMTP configuration embedded in wizard state
- */
-export class SmtpConfigDto {
-  @ApiProperty({ example: 'smtp.example.com' })
-  @IsString()
-  host!: string;
-
-  @ApiProperty({ example: 587 })
-  @IsInt()
-  port!: number;
-
-  @ApiPropertyOptional({ example: 'user@example.com' })
-  @IsOptional()
-  @IsString()
-  user?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  password?: string;
-
-  @ApiProperty({ example: 'noreply@example.com' })
-  @IsString()
-  from!: string;
-
-  @ApiPropertyOptional({ default: false })
-  @IsOptional()
-  @IsBoolean()
-  secure?: boolean;
-}
-
-/**
  * Individual wizard step information
  */
 export class WizardStepDto {
@@ -132,7 +130,7 @@ export class WizardStepDto {
   @IsString()
   name!: string;
 
-  @ApiProperty({ example: 'Create your admin account' })
+  @ApiProperty({ example: 'Choose the admin account for the new realm' })
   @IsString()
   description!: string;
 
@@ -149,7 +147,9 @@ export class WizardStepDto {
  * Wizard status response with step details
  */
 export class WizardStatusDto {
-  @ApiProperty({ description: 'Whether this is first run' })
+  @ApiProperty({
+    description: 'Setup is open and there are no realms other than master',
+  })
   @IsBoolean()
   isFirstRun!: boolean;
 
@@ -172,6 +172,20 @@ export class WizardStatusDto {
   @ApiProperty({ description: 'Step information', type: [WizardStepDto] })
   @IsArray()
   steps!: WizardStepDto[];
+}
+
+export class WizardCompletionDto {
+  @ApiProperty()
+  success!: boolean;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiProperty()
+  realmName!: string;
+
+  @ApiProperty()
+  adminUsername!: string;
 }
 
 /**
@@ -197,16 +211,16 @@ export class SaveAdminAccountDto {
  * DTO for saving realm settings (Step 2)
  */
 export class SaveRealmSettingsDto {
-  @ApiProperty({ example: 'master' })
+  @ApiProperty({ example: 'my-company' })
   @IsString()
   @MinLength(2)
-  @Matches(/^[a-z][a-z0-9-]*$/, {
+  @Matches(/^[a-z][a-z0-9-]*[a-z0-9]$/, {
     message:
-      'Realm name must start with a lowercase letter and contain only lowercase letters, numbers, and hyphens',
+      'Realm name must start with a lowercase letter, end with a letter or number and contain only lowercase letters, numbers and hyphens',
   })
   name!: string;
 
-  @ApiPropertyOptional({ example: 'Master Realm' })
+  @ApiPropertyOptional({ example: 'My Company' })
   @IsOptional()
   @IsString()
   displayName?: string;

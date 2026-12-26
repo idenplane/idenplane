@@ -1,6 +1,11 @@
 import apiClient from './client';
 import type { Client, User } from '../types';
 
+export interface ClientSettings extends Client {
+  requiredAcr?: string | null;
+  stepUpCacheDuration?: number;
+}
+
 export async function getClients(realmName: string): Promise<Client[]> {
   const { data } = await apiClient.get<Client[]>(
     `/realms/${encodeURIComponent(realmName)}/clients`,
@@ -11,8 +16,8 @@ export async function getClients(realmName: string): Promise<Client[]> {
 export async function getClientById(
   realmName: string,
   id: string,
-): Promise<Client> {
-  const { data } = await apiClient.get<Client>(
+): Promise<ClientSettings> {
+  const { data } = await apiClient.get<ClientSettings>(
     `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`,
   );
   return data;
@@ -20,9 +25,9 @@ export async function getClientById(
 
 export async function createClient(
   realmName: string,
-  client: Partial<Client>,
-): Promise<Client> {
-  const { data } = await apiClient.post<Client>(
+  client: Partial<ClientSettings>,
+): Promise<ClientSettings> {
+  const { data } = await apiClient.post<ClientSettings>(
     `/realms/${encodeURIComponent(realmName)}/clients`,
     client,
   );
@@ -32,9 +37,9 @@ export async function createClient(
 export async function updateClient(
   realmName: string,
   id: string,
-  client: Partial<Client>,
-): Promise<Client> {
-  const { data } = await apiClient.put<Client>(
+  client: Partial<ClientSettings>,
+): Promise<ClientSettings> {
+  const { data } = await apiClient.put<ClientSettings>(
     `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`,
     client,
   );
@@ -45,7 +50,9 @@ export async function deleteClient(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(id)}`,
+  );
 }
 
 export async function regenerateSecret(

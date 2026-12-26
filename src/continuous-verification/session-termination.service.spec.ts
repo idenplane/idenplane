@@ -79,6 +79,44 @@ describe('SessionTerminationService', () => {
     );
   });
 
+  it('audits a policy termination after the OAuth deletion cascades to the profile', async () => {
+    prisma.sessionRiskProfile.findMany.mockResolvedValue([
+      {
+        ...mockProfile,
+        riskScore: 15,
+        riskLevel: 'LOW',
+        terminationReason: 'Risk policy matched',
+      },
+    ]);
+    await service.checkAndTerminateSessions();
+    expect(sessionsService.revokeSession).toHaveBeenCalledWith(
+      null,
+      'sess-1',
+      'oauth',
+    );
+    expect(prisma.sessionRiskProfile.update).not.toHaveBeenCalled();
+    expect(prisma.continuousRiskEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'TERMINATE_SESSION',
+        triggerReason: 'Risk policy matched',
+        riskScoreAfter: 15,
+      }),
+    });
+    expect(sessionEvents.emitSessionTerminated).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed revocation pending without announcing success or targeting an SSO session', async () => {
+    sessionsService.revokeSession.mockRejectedValue(new Error('unavailable'));
+    await expect(service.terminateSessionById('sess-1')).rejects.toThrow(
+      'unavailable',
+    );
+    expect(sessionsService.revokeSession).toHaveBeenCalledTimes(1);
+    expect(prisma.sessionRiskProfile.update).not.toHaveBeenCalled();
+    expect(prisma.continuousRiskEvent.create).not.toHaveBeenCalled();
+    expect(sessionEvents.emitSessionTerminated).not.toHaveBeenCalled();
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
   describe('terminateSessionById', () => {
     it('pushes a session.terminated event to the affected user over the realtime gateway', async () => {
       await service.terminateSessionById(

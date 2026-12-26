@@ -1,8 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router';
+import { useState } from 'react';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
+import { Link, useParams, useNavigate } from 'react-router';
 import { getNhiIdentities } from '../../api/nhi';
 import type { NhiIdentityType, NhiLifecycleStatus } from '../../types';
-import { CanWrite } from '../../components/PermissionGate';
+import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Button, EmptyState, QueryState } from '../../components/ui';
+import NhiPolicies from './NhiPolicies';
+import NhiBulkRegistration from './NhiBulkRegistration';
 import { useFormat, useT } from '../../i18n';
 import { identityTypeBadgeKeys, lifecycleStatusKeys } from './labels';
 
@@ -26,77 +30,136 @@ export default function NhiListPage() {
   const { t, rich } = useT('nhi');
   const format = useFormat();
 
-  const { data: identities, isLoading, error } = useQuery({
+  const canWrite = useCanWriteRealm();
+  const savingPolicy = useIsMutating({
+    mutationKey: ['nhi-save-policy', name],
+  });
+  const [panel, setPanel] = useState<'policies' | 'bulk' | null>(null);
+
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['nhi-identities', name],
     queryFn: () => getNhiIdentities(name!),
     enabled: !!name,
   });
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('list.loading')}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('list.loadFailed')}
-      </div>
-    );
-  }
+  const identities = query.data ?? [];
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('list.subtitle', { realm: <span className="font-medium">{name}</span> })}
+            {rich('list.subtitle', {
+              realm: <span className="font-medium">{name}</span>,
+            })}
           </p>
         </div>
-        <CanWrite>
-          <button
-            onClick={() => navigate(`/console/realms/${name}/nhi/new`)}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            className="px-3 text-sm font-medium text-accent hover:underline"
+            to={`/console/realms/${name}/nhi-analytics`}
           >
-            {t('list.create')}
-          </button>
-        </CanWrite>
+            {t('analytics.title')}
+          </Link>
+          <Button
+            variant="secondary"
+            aria-expanded={panel === 'policies'}
+            disabled={panel === 'bulk' || savingPolicy > 0}
+            onClick={() => setPanel(panel === 'policies' ? null : 'policies')}
+          >
+            {t('policies.title')}
+          </Button>
+          {canWrite && (
+            <>
+              <Button
+                variant="secondary"
+                disabled={panel !== null}
+                onClick={() => setPanel('bulk')}
+              >
+                {t('bulk.title')}
+              </Button>
+              <Button
+                onClick={() => navigate(`/console/realms/${name}/nhi/new`)}
+              >
+                {t('list.create')}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
-          <thead className="bg-sunken">
-            <tr>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.name')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.type')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.status')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.enabled')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.certificate')}
-              </th>
-              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.col.created')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {Array.isArray(identities) && identities.length > 0 ? (
-              identities.map((identity) => (
+      {panel === 'policies' && name && (
+        <NhiPolicies key={name} realm={name} canWrite={canWrite} />
+      )}
+      {panel === 'bulk' && name && canWrite && (
+        <NhiBulkRegistration
+          key={name}
+          realm={name}
+          onClose={() => setPanel(null)}
+        />
+      )}
+
+      <p className="mb-3 text-sm text-muted">{t('activationHint')}</p>
+      <QueryState
+        query={query}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={!identities.length && <EmptyState title={t('list.empty')} />}
+      >
+        <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
+          <table
+            className="min-w-full divide-y divide-line"
+            aria-label={t('list.title')}
+          >
+            <thead className="bg-sunken">
+              <tr>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.name')}
+                </th>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.type')}
+                </th>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.status')}
+                </th>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.enabled')}
+                </th>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.certificate')}
+                </th>
+                <th
+                  scope="col"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
+                >
+                  {t('list.col.created')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {identities.map((identity) => (
                 <tr
                   key={identity.id}
-                  onClick={() => navigate(`/console/realms/${name}/nhi/${identity.id}`)}
+                  onClick={() =>
+                    navigate(`/console/realms/${name}/nhi/${identity.id}`)
+                  }
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
@@ -137,31 +200,31 @@ export default function NhiListPage() {
                           : 'bg-sunken text-muted'
                       }`}
                     >
-                      {identity.enabled ? t('common:status.yes') : t('common:status.no')}
+                      {identity.enabled
+                        ? t('common:status.yes')
+                        : t('common:status.no')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {identity.certificateFingerprint ? (
-                      <span className="text-success">{t('list.certificateActive')}</span>
+                      <span className="text-success">
+                        {t('list.certificateRecorded')}
+                      </span>
                     ) : (
-                      <span className="text-subtle">{t('common:status.none')}</span>
+                      <span className="text-subtle">
+                        {t('common:status.none')}
+                      </span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {format.date(identity.createdAt)}
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
-                  {t('list.empty')}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </QueryState>
     </div>
   );
 }

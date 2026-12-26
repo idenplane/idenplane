@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   Injectable,
   NotFoundException,
@@ -5,6 +6,8 @@ import {
   BadRequestException,
   Optional,
 } from '@nestjs/common';
+import { registrationFields } from '../registration/registration-fields.js';
+import { RESERVED_CLAIMS } from '../scopes/protocol-mapper.executor.js';
 import { Prisma } from '@prisma/client';
 import type { Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -15,17 +18,8 @@ import {
   ldapWriteFailed,
 } from '../user-federation/ldap-write.service.js';
 
-/** A multiple select posts one string or repeated values from the form parser. */
-export function registrationAttributeValue(type: string, raw: unknown): string {
-  if (typeof raw === 'string') return raw.trim();
-  if (type !== 'multi-select' || !Array.isArray(raw)) return '';
-  return raw
-    .filter((value): value is string => typeof value === 'string')
-    .map((value) => value.trim())
-    .filter(Boolean)
-    .join(',');
-}
-
+import { attributeValueProblem } from './attribute-values.js';
+export { attributeValueProblem } from './attribute-values.js';
 @Injectable()
 export class CustomAttributesService {
   constructor(
@@ -36,6 +30,7 @@ export class CustomAttributesService {
   // ─── Attribute Definitions ────────────────────────────────────────────
 
   async createAttribute(realm: Realm, dto: CreateCustomAttributeDto) {
+    this.checkClaim(dto.mapToOidcClaim);
     this.validateOptionsForType(dto.type ?? 'text', dto.options);
 
     try {
@@ -51,7 +46,10 @@ export class CustomAttributesService {
           options: dto.options
             ? (dto.options as unknown as Prisma.InputJsonValue)
             : undefined,
-          mapToOidcClaim: dto.mapToOidcClaim,
+          mapToOidcClaim:
+            dto.mapToOidcClaim === undefined
+              ? undefined
+              : dto.mapToOidcClaim?.trim() || null,
           sortOrder: dto.sortOrder ?? 0,
         },
       });
@@ -96,13 +94,24 @@ export class CustomAttributesService {
     attributeId: string,
     dto: UpdateCustomAttributeDto,
   ) {
-    await this.findAttributeById(realm, attributeId);
-
-    if (dto.type || dto.options !== undefined) {
-      const type =
-        dto.type ?? (await this.findAttributeById(realm, attributeId)).type;
-      this.validateOptionsForType(type, dto.options);
+    const current = await this.findAttributeById(realm, attributeId);
+    if (dto.name !== undefined && dto.name !== current.name) {
+      throw new BadRequestException('The attribute name is immutable');
     }
+    if (dto.mapToOidcClaim !== current.mapToOidcClaim)
+      this.checkClaim(dto.mapToOidcClaim);
+    // The console posts the whole definition, including [] for a legacy null.
+    const type = dto.type ?? current.type;
+    const optionsChanged =
+      dto.options !== undefined &&
+      !isDeepStrictEqual(dto.options ?? [], current.options ?? []);
+    if (type !== current.type || optionsChanged)
+      this.validateOptionsForType(
+        type,
+        dto.options === undefined
+          ? (current.options as string[] | undefined)
+          : dto.options,
+      );
 
     try {
       return await this.prisma.customAttribute.update({
@@ -113,11 +122,13 @@ export class CustomAttributesService {
           required: dto.required,
           showOnRegistration: dto.showOnRegistration,
           showOnProfile: dto.showOnProfile,
-          options:
-            dto.options !== undefined
-              ? (dto.options as unknown as Prisma.InputJsonValue)
-              : undefined,
-          mapToOidcClaim: dto.mapToOidcClaim,
+          options: optionsChanged
+            ? (dto.options as unknown as Prisma.InputJsonValue)
+            : undefined,
+          mapToOidcClaim:
+            dto.mapToOidcClaim === undefined
+              ? undefined
+              : dto.mapToOidcClaim?.trim() || null,
           sortOrder: dto.sortOrder,
         },
       });
@@ -236,49 +247,27 @@ export class CustomAttributesService {
 
   // ─── Registration Helpers ─────────────────────────────────────────────
 
-  async getRegistrationAttributes(realmId: string) {
-    return this.prisma.customAttribute.findMany({
-      where: { realmId, showOnRegistration: true },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    });
+  getRegistrationAttributes(realmId: string) {
+    return registrationFields(this.prisma, realmId);
   }
 
-  async validateAndSaveRegistrationAttributes(
-    realm: Realm,
-    userId: string,
-    body: Record<string, unknown>,
-  ) {
-    const attributes = await this.getRegistrationAttributes(realm.id);
-    const values = attributes.map((attr) => ({
-      attr,
-      value: registrationAttributeValue(attr.type, body[`attr_${attr.name}`]),
-    }));
-
-    for (const { attr, value } of values) {
-      if (attr.required && !value) {
-        throw new BadRequestException(`'${attr.displayName}' is required`);
-      }
-
-      if (value) {
-        this.validateAttributeValue(
-          attr.type,
-          value,
-          attr.displayName,
-          attr.options as string[] | null,
-        );
-      }
-    }
-
-    const ops = values
-      .filter(({ value }) => value)
-      .map(({ attr, value }) =>
-        this.prisma.userAttribute.create({
-          data: { userId, attributeId: attr.id, value },
-        }),
-      );
-
-    if (ops.length > 0) {
-      await this.prisma.$transaction(ops);
+  private checkClaim(claim?: string) {
+    if (
+      claim &&
+      (RESERVED_CLAIMS.has(claim.trim()) ||
+        [
+          '__proto__',
+          'constructor',
+          'prototype',
+          'email_verified',
+          'phone_number_verified',
+          'realm_access',
+          'resource_access',
+          'groups',
+          'roles',
+        ].includes(claim.trim()))
+    ) {
+      throw new BadRequestException('mapToOidcClaim is reserved');
     }
   }
 
@@ -328,56 +317,4 @@ export class CustomAttributesService {
     const problem = attributeValueProblem(type, value, displayName, options);
     if (problem) throw new BadRequestException(problem);
   }
-}
-
-/**
- * Why `value` is not acceptable for a custom attribute of this type, or
- * null when it is. Shared by the admin API and the importers.
- */
-export function attributeValueProblem(
-  type: string,
-  value: string,
-  displayName: string,
-  options: string[] | null,
-): string | null {
-  switch (type) {
-    case 'number':
-      if (isNaN(Number(value))) {
-        return `'${displayName}' must be a number`;
-      }
-      break;
-    case 'boolean':
-      if (
-        !['true', 'false', '1', '0', 'yes', 'no'].includes(value.toLowerCase())
-      ) {
-        return `'${displayName}' must be a boolean value`;
-      }
-      break;
-    case 'select':
-      if (options && !options.includes(value)) {
-        return `'${displayName}' must be one of: ${options.join(', ')}`;
-      }
-      break;
-    case 'multi-select':
-      if (options) {
-        const selected = value.split(',').map((v) => v.trim());
-        for (const s of selected) {
-          if (!options.includes(s)) {
-            return `'${displayName}' contains invalid option: ${s}`;
-          }
-        }
-      }
-      break;
-    case 'text':
-    default:
-      // Match the rest of the admin DTO surface (username, firstName,
-      // displayName, group/role names): reject angle brackets so stored
-      // attribute values can never become a vector if a downstream sink
-      // ever interpolates them into HTML without escaping.
-      if (/[<>]/.test(value)) {
-        return `'${displayName}' must not contain HTML tags or angle brackets`;
-      }
-      break;
-  }
-  return null;
 }

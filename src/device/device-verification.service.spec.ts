@@ -1,4 +1,5 @@
 import type { Realm } from '@prisma/client';
+import { ConsentService } from '../consent/consent.service.js';
 import {
   DEVICE_VERIFICATION_TYPE,
   DeviceVerificationService,
@@ -32,7 +33,7 @@ describe('DeviceVerificationService', () => {
   };
   let stepUp: { getLoginSessionAcr: jest.Mock; getRiskRequiredAcr: jest.Mock };
   let mfa: { isMfaRequired: jest.Mock };
-  let consent: { grantConsent: jest.Mock };
+  let consent: { writeGrant: jest.Mock };
   let flowRuntime: { resolveBinding: jest.Mock; ssoRequiredAcr: jest.Mock };
   let service: DeviceVerificationService;
 
@@ -75,6 +76,7 @@ describe('DeviceVerificationService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
+    prisma.$transaction.mockImplementation(async (run) => run(prisma));
     crypto = {
       sha256: jest.fn((v: string) => `sha256(${v})`),
     };
@@ -91,7 +93,7 @@ describe('DeviceVerificationService', () => {
       getRiskRequiredAcr: jest.fn().mockResolvedValue(null),
     };
     mfa = { isMfaRequired: jest.fn().mockResolvedValue(false) };
-    consent = { grantConsent: jest.fn().mockResolvedValue({}) };
+    consent = { writeGrant: jest.fn().mockResolvedValue({}) };
     flowRuntime = {
       resolveBinding: jest.fn().mockResolvedValue({ kind: 'legacy' }),
       ssoRequiredAcr: jest.fn(),
@@ -400,7 +402,7 @@ describe('DeviceVerificationService', () => {
           authTime: context.authTime,
         },
       });
-      expect(consent.grantConsent).not.toHaveBeenCalled();
+      expect(consent.writeGrant).not.toHaveBeenCalled();
     });
 
     it('remembers the consent of a client that requires consent', async () => {
@@ -412,12 +414,185 @@ describe('DeviceVerificationService', () => {
         true,
         context,
       );
-      expect(consent.grantConsent).toHaveBeenCalledWith(
+      expect(consent.writeGrant).toHaveBeenCalledWith(
+        prisma,
         realm.id,
         user.id,
         client.id,
         ['openid', 'profile'],
+        {
+          previous: {
+            entry: null,
+            excluded: new Set(),
+            required: new Set(),
+            conflicts: new Set(),
+          },
+        },
       );
+    });
+
+    it('rolls back the device, handle and grant when history fails, allowing a clean retry', async () => {
+      const realConsent = new ConsentService(
+        prisma as never,
+        {} as never,
+        {} as never,
+      );
+      consent.writeGrant.mockImplementation(
+        realConsent.writeGrant.bind(realConsent),
+      );
+      const tx = createMockPrismaService();
+      const pending = verification({}, { requireConsent: true });
+      tx.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
+      tx.userConsent.findUnique.mockResolvedValue({
+        scopes: ['openid', 'profile'],
+        updatedAt: new Date('2025-01-01'),
+      });
+      tx.userConsentHistory.findMany.mockResolvedValue([
+        {
+          action: 'granted',
+          metadata: { policyVersions: { profile: '1' } },
+        },
+      ]);
+      tx.consentCategory.findMany.mockResolvedValue([]);
+      tx.userConsentHistory.create.mockRejectedValueOnce(
+        new Error('history failed'),
+      );
+      const commit = jest.fn();
+      prisma.$transaction.mockImplementation(async (run) => {
+        const result = await run(tx);
+        commit();
+        return result;
+      });
+      const decide = () =>
+        service.decide(realm, pending, user as never, true, context);
+      await expect(decide()).rejects.toThrow('history failed');
+      expect(commit).not.toHaveBeenCalled();
+      expect(prisma.deviceCode.updateMany).not.toHaveBeenCalled();
+      expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.userConsent.upsert).not.toHaveBeenCalled();
+      expect(tx.pendingAction.deleteMany).toHaveBeenCalledTimes(1);
+      expect(tx.deviceCode.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.userConsent.upsert).toHaveBeenCalledTimes(1);
+      expect(tx.userConsentHistory.findMany).toHaveBeenCalledTimes(1);
+      await expect(decide()).resolves.toBe(true);
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(
+        tx.userConsentHistory.create.mock.calls[1][0].data.metadata,
+      ).toMatchObject({
+        policyVersions: { profile: '1' },
+        acceptedAt: '2025-01-01T00:00:00.000Z',
+      });
+    });
+
+    it.each(['deleted', 'disabled', 'required'])(
+      'approves the original device scope after a category change (%s)',
+      async (kind) => {
+        prisma.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
+        prisma.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'updated',
+            metadata: {
+              declinedCategories: { profile: { scopes: ['profile'] } },
+            },
+          },
+        ]);
+        prisma.consentCategory.findMany.mockResolvedValue(
+          kind === 'deleted'
+            ? []
+            : [
+                {
+                  id: 'profile',
+                  key: 'profile',
+                  scopes: [],
+                  enabled: kind !== 'disabled',
+                },
+                ...(kind === 'required'
+                  ? [
+                      {
+                        id: 'locked',
+                        key: 'locked',
+                        scopes: ['profile'],
+                        required: true,
+                      },
+                    ]
+                  : []),
+              ],
+        );
+        const pending = verification({}, { requireConsent: true });
+        pending.device.scope = 'profile';
+        expect(
+          await service.decide(realm, pending, user as never, true, context),
+        ).toBe(true);
+        const { data } = prisma.deviceCode.updateMany.mock.calls[0][0];
+        expect(data.approved).toBe(true);
+        expect(data).not.toHaveProperty('scope');
+        expect(consent.writeGrant.mock.calls[0][4]).toEqual(['profile']);
+      },
+    );
+
+    it.each([true, false])(
+      'removes declined scopes before device approval with requireConsent=%s',
+      async (requireConsent) => {
+        prisma.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
+        prisma.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'updated',
+            metadata: {
+              declinedCategories: {
+                profile: { version: null, policyId: null },
+              },
+            },
+          },
+        ]);
+        prisma.consentCategory.findMany.mockResolvedValue([
+          { id: 'profile', key: 'profile', scopes: [] },
+        ]);
+        const pending = verification({}, { requireConsent });
+        expect(
+          await service.decide(realm, pending, user as never, true, context),
+        ).toBe(true);
+        expect(
+          prisma.deviceCode.updateMany.mock.calls[0][0].data,
+        ).toMatchObject({
+          approved: true,
+          scope: 'openid',
+        });
+        if (requireConsent)
+          expect(consent.writeGrant).toHaveBeenCalledWith(
+            prisma,
+            realm.id,
+            user.id,
+            client.id,
+            ['openid'],
+            expect.objectContaining({ previous: expect.anything() }),
+          );
+        else expect(consent.writeGrant).not.toHaveBeenCalled();
+      },
+    );
+
+    it('denies a device that requested only a declined scope', async () => {
+      prisma.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
+      prisma.userConsentHistory.findMany.mockResolvedValue([
+        {
+          action: 'updated',
+          metadata: {
+            declinedCategories: { profile: { scopes: ['profile'] } },
+          },
+        },
+      ]);
+      prisma.consentCategory.findMany.mockResolvedValue([
+        { id: 'profile', key: 'profile', scopes: [] },
+      ]);
+      const pending = verification({}, { requireConsent: true });
+      pending.device.scope = 'profile';
+      expect(
+        await service.decide(realm, pending, user as never, true, context),
+      ).toBe('denied');
+      expect(prisma.deviceCode.updateMany.mock.calls[0][0].data).toEqual({
+        denied: true,
+        userId: user.id,
+      });
+      expect(consent.writeGrant).not.toHaveBeenCalled();
     });
 
     it('denies for the user', async () => {
@@ -426,7 +601,8 @@ describe('DeviceVerificationService', () => {
       expect(prisma.deviceCode.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: { denied: true, userId: user.id } }),
       );
-      expect(consent.grantConsent).not.toHaveBeenCalled();
+      expect(consent.writeGrant).not.toHaveBeenCalled();
+      expect(prisma.userConsentHistory.findMany).not.toHaveBeenCalled();
     });
 
     it('decides nothing when the handle was already used', async () => {

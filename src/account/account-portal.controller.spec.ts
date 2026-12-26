@@ -335,6 +335,7 @@ describe('AccountPortalController', () => {
       'user-1',
       'uuid-1',
       expect.any(Object),
+      undefined,
     );
     expect(location()).toBe(
       `/realms/acme/account/applications?success=${serverText('msgApplicationRevoked', 'Billing')}`,

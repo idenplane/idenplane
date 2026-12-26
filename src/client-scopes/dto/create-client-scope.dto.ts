@@ -1,4 +1,4 @@
-import { IsString, IsOptional, Matches } from 'class-validator';
+import { IsIn, IsString, IsOptional, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   CLIENT_SCOPE_NAME_PATTERN,
@@ -25,8 +25,8 @@ export class CreateClientScopeDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ default: 'openid-connect' })
+  @ApiPropertyOptional({ default: 'openid-connect', enum: ['openid-connect'] })
   @IsOptional()
-  @IsString()
+  @IsIn(['openid-connect'])
   protocol?: string;
 }

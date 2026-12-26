@@ -1,328 +1,75 @@
-/**
- * SdkIntegrationStep — Step 5: Generate SDK integration code snippets.
- *
- * Displays the created client credentials and generates SDK integration
- * code snippets for common frameworks. Allows users to copy snippets
- * to their clipboard and mark the step as complete.
- *
- * Follows ClientDetailPage patterns for code style and structure.
- */
-
-import { useState, useCallback } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { markSdkGenerated } from '../../../api/wizard';
+import { Button } from '../../../components/ui';
+import { useActionMutation } from '../../../hooks/useActionMutation';
 import { useWizard } from '../../../context/WizardContext';
-import { getErrorMessage } from '../../../utils/getErrorMessage';
 import { useT } from '../../../i18n';
-
-interface CodeSnippet {
-  language: string;
-  label: string;
-  code: string;
-}
-
-/**
- * Generates SDK integration code snippets based on client data
- */
-function generateSnippets(
-  realmName: string,
-  clientId: string,
-  clientSecret: string,
-  redirectUris: string[],
-): CodeSnippet[] {
-  const authServerUrl = 'http://localhost:3000';
-  const firstRedirectUri = redirectUris[0] || 'http://localhost:3000/callback';
-
-  return [
-    {
-      language: 'typescript',
-      label: 'TypeScript / Node.js',
-      code: `import Idenplane from '@idenplane/sdk';
-
-// Initialize the Idenplane SDK
-const auth = new Idenplane({
-  issuer: '${authServerUrl}/realms/${realmName}',
-  clientId: '${clientId}',
-  clientSecret: '${clientSecret}',
-  redirectUri: '${firstRedirectUri}',
-});
-
-// Redirect to login
-await auth.login();
-
-// Get access token after callback
-const token = await auth.getToken();
-console.log('Access token:', token.access_token);
-
-// Logout
-await auth.logout();`,
-    },
-    {
-      language: 'javascript',
-      label: 'JavaScript',
-      code: `<script src="https://cdn.idenplane.example.com/idenplane.min.js"></script>
-<script>
-  const auth = new Idenplane({
-    issuer: '${authServerUrl}/realms/${realmName}',
-    clientId: '${clientId}',
-    clientSecret: '${clientSecret}',
-    redirectUri: '${firstRedirectUri}',
-  });
-
-  // Login redirect
-  auth.login();
-
-  // Handle callback
-  auth.handleRedirect().then(token => {
-    console.log('Token:', token.access_token);
-  });
-</script>`,
-    },
-    {
-      language: 'python',
-      label: 'Python',
-      code: `from idenplane import IdenplaneClient
-
-client = IdenplaneClient(
-    issuer='${authServerUrl}/realms/${realmName}',
-    client_id='${clientId}',
-    client_secret='${clientSecret}',
-    redirect_uri='${firstRedirectUri}',
-)
-
-# Get authorization URL
-auth_url = client.get_auth_url()
-print(f'Login at: {auth_url}')
-
-# Exchange code for token
-token = client.exchange_code(code)
-print(f'Access token: {token.access_token}')`,
-    },
-    {
-      language: 'curl',
-      label: 'cURL',
-      code: `# Get token using client credentials
-curl -X POST ${authServerUrl}/realms/${realmName}/protocol/openid-connect/token \\
-  -H "Content-Type: application/x-www-form-urlencoded" \\
-  -d "grant_type=client_credentials" \\
-  -d "client_id=${clientId}" \\
-  -d "client_secret=${clientSecret}"
-
-# Authorization code flow - Step 1: Get auth code
-curl -X GET "${authServerUrl}/realms/${realmName}/protocol/openid-connect/auth? \\
-  client_id=${clientId}& \\
-  response_type=code& \\
-  redirect_uri=${encodeURIComponent(firstRedirectUri)}"
-
-# Step 2: Exchange code for token
-curl -X POST ${authServerUrl}/realms/${realmName}/protocol/openid-connect/token \\
-  -H "Content-Type: application/x-www-form-urlencoded" \\
-  -d "grant_type=authorization_code" \\
-  -d "client_id=${clientId}" \\
-  -d "client_secret=${clientSecret}" \\
-  -d "code=YOUR_AUTH_CODE" \\
-  -d "redirect_uri=${encodeURIComponent(firstRedirectUri)}"`,
-    },
-    {
-      language: 'java',
-      label: 'Java (Spring Boot)',
-      code: `// Add to pom.xml or build.gradle:
-// implementation 'org.idenplane:idenplane-sdk:1.0.0'
-
-@Autowired
-private IdenplaneClient authMeClient;
-
-@GetMapping("/login")
-public String login(HttpSession session) {
-    String authUrl = authMeClient.getAuthUrl(
-        "${firstRedirectUri}",
-        session.getId()
-    );
-    return "redirect:" + authUrl;
-}
-
-@GetMapping("/callback")
-public String callback(@RequestParam String code) {
-    TokenResponse token = authMeClient.exchangeCode(code);
-    // Store and use token.access_token
-    return "redirect:/dashboard";
-}
-
-// For Spring Security config:
-// .antMatchers("/login", "/callback").permitAll()`,
-    },
-  ];
-}
 
 export default function SdkIntegrationStep() {
   const { t } = useT('setup-wizard');
-  const { client, realmSettings, setSdkGenerated } = useWizard();
-  const [copiedLanguage, setCopiedLanguage] = useState<string | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [sdkMarked, setSdkMarked] = useState(false);
+  const { draft } = useWizard();
 
-  const mutation = useMutation({
-    mutationFn: () => markSdkGenerated(),
-    onSuccess: () => {
-      setSdkGenerated(true);
-      setSdkMarked(true);
+  const config = JSON.stringify(
+    {
+      url: window.location.origin,
+      realm: draft.realmName,
+      clientId: draft.clientId,
+      redirectUri: draft.redirectUris?.[0],
+      storage: 'sessionStorage',
     },
-    onError: (error) => {
-      setLocalError(getErrorMessage(error, t('sdk.markFailed')));
-    },
+    null,
+    2,
+  );
+  const code = `import { IdenplaneClient } from 'idenplane-sdk';
+
+const auth = new IdenplaneClient(${config});
+
+const signedIn = await auth.init();
+const params = new URLSearchParams(window.location.search);
+if (params.has('code') || params.has('error')) {
+  if (await auth.handleCallback()) window.location.replace('/');
+} else if (!signedIn) {
+  await auth.login();
+}`;
+
+  const copy = useActionMutation({
+    networkMode: 'always',
+    feedback: 'local',
+    mutationFn: () => navigator.clipboard.writeText(code),
   });
 
-  const copyToClipboard = useCallback(async (text: string, language: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedLanguage(language);
-      // Reset copied state after 2 seconds
-      setTimeout(() => setCopiedLanguage(null), 2000);
-    } catch {
-      setLocalError(t('sdk.copyFailed'));
-    }
-  }, [t]);
-
-  // No client data - show error state
-  if (!client?.clientId) {
-    return (
-      <div className="max-w-xl">
-        <div className="mb-6">
-          <h2 className="text-xl font-semibold text-fg">{t('sdk.title')}</h2>
-          <p className="mt-1 text-sm text-subtle">
-            {t('sdk.noClientSubtitle')}
-          </p>
-        </div>
-
-        <div className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg">
-          {t('sdk.noClient')}
-        </div>
-      </div>
-    );
-  }
-
-  const realmName = realmSettings?.name || 'master';
-  const snippets = generateSnippets(
-    realmName,
-    client.clientId,
-    client.clientSecret || '',
-    client.redirectUris || [],
-  );
-
   return (
-    <div className="max-w-4xl">
-      <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">{t('sdk.title')}</h2>
-        <p className="mt-1 text-sm text-subtle">
-          {t('sdk.subtitle')}
-        </p>
-      </div>
-
-      {/* Client Credentials Summary */}
-      <div className="mb-6 rounded-lg border border-line bg-sunken p-4">
-        <h3 className="mb-3 text-sm font-medium text-muted">{t('sdk.credentials')}</h3>
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div>
-            <span className="text-subtle">{t('sdk.clientId')}</span>{' '}
-            <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
-              {client.clientId}
-            </code>
-          </div>
-          <div>
-            <span className="text-subtle">{t('sdk.realm')}</span>{' '}
-            <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
-              {realmName}
-            </code>
-          </div>
-        </div>
-        {client.clientSecret && (
-          <div className="mt-2 text-sm">
-            <span className="text-subtle">{t('sdk.clientSecret')}</span>{' '}
-            <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
-              {'•'.repeat(32)}
-            </code>
-            <span className="ms-2 text-xs text-subtle">{t('sdk.hidden')}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Code Snippets */}
-      <div className="space-y-4">
-        {snippets.map((snippet) => (
-          <div
-            key={snippet.language}
-            className="rounded-lg border border-line bg-surface overflow-hidden"
+    <div>
+      <h2 className="text-xl font-semibold text-fg">{t('sdk.title')}</h2>
+      <p className="mt-1 text-sm text-subtle">{t('sdk.subtitle')}</p>
+      <div className="mt-6 overflow-hidden rounded-lg border border-line">
+        <div className="flex items-center justify-between bg-sunken px-4 py-2">
+          <span className="text-sm font-medium text-muted">
+            {t('sdk.browser')}
+          </span>
+          <Button
+            size="sm"
+            loading={copy.isPending}
+            onClick={() => copy.mutate()}
           >
-            {/* Snippet Header */}
-            <div className="flex items-center justify-between border-b border-line bg-sunken px-4 py-2">
-              <span className="text-sm font-medium text-muted">
-                {snippet.label}
-              </span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(snippet.code, snippet.language)}
-                disabled={copiedLanguage === snippet.language}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  copiedLanguage === snippet.language
-                    ? 'bg-success-soft text-success-fg'
-                    : 'bg-accent text-white hover:bg-accent-hover'
-                }`}
-              >
-                {copiedLanguage === snippet.language ? (
-                  <>
-                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                    {t('sdk.copied')}
-                  </>
-                ) : (
-                  <>
-                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-4a2 2 0 00-2-2h-8a2 2 0 00-2 2v4a2 2 0 002 2z" />
-                    </svg>
-                    {t('sdk.copyCode')}
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Code Block */}
-            <pre className="overflow-x-auto bg-gray-900 px-4 py-3 text-sm text-gray-100">
-              <code className="font-mono">{snippet.code}</code>
-            </pre>
-          </div>
-        ))}
+            {t('sdk.copyCode')}
+          </Button>
+        </div>
+        <pre
+          dir="ltr"
+          className="overflow-x-auto bg-gray-900 px-4 py-3 text-start text-sm text-gray-100"
+        >
+          <code>{code}</code>
+        </pre>
       </div>
-
-      {/* Local Error */}
-      {localError && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          aria-atomic="true"
-          className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
-        >
-          {localError}
-        </div>
+      <p className="mt-3 text-sm text-subtle">{t('sdk.storage')}</p>
+      {copy.isSuccess && (
+        <p role="status" className="mt-4 text-sm text-success-fg">
+          {t('sdk.copied')}
+        </p>
       )}
-
-      {/* API Error */}
-      {mutation.isError && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          aria-atomic="true"
-          className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
-        >
-          {getErrorMessage(mutation.error, t('sdk.markFailed'))}
-        </div>
-      )}
-
-      {/* Success Message */}
-      {sdkMarked && (
-        <div className="mt-4 rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          {t('sdk.marked')}
-        </div>
+      {copy.isError && (
+        <p role="alert" className="mt-4 text-sm text-danger-fg">
+          {t('sdk.copyFailed')}
+        </p>
       )}
     </div>
   );

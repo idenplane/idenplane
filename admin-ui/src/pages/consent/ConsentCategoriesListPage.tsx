@@ -1,9 +1,8 @@
+import { EmptyState, QueryState, Ltr } from '../../components/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router';
-import type { ConsentCategory } from '../../types';
 import { getConsentCategories } from '../../api/consent';
 import { CanWrite } from '../../components/PermissionGate';
-import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 
 export default function ConsentCategoriesListPage() {
@@ -12,27 +11,13 @@ export default function ConsentCategoriesListPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
 
-  const { data: consentCategories, isLoading, error } = useQuery({
+  const consentCategoriesQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['consentCategories', name],
-    queryFn: () => getConsentCategories(name!),
+    queryFn: () => getConsentCategories(name!, true),
     enabled: !!name,
   });
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('list.loading')}</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('list.loadFailed')}
-      </div>
-    );
-  }
+  const { data: consentCategories } = consentCategoriesQuery;
 
   return (
     <div>
@@ -40,7 +25,9 @@ export default function ConsentCategoriesListPage() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {rich('list.subtitle', { realm: <Ltr className="font-medium">{name}</Ltr> })}
+            {rich('list.subtitle', {
+              realm: <Ltr className="font-medium">{name}</Ltr>,
+            })}
           </p>
         </div>
         <CanWrite>
@@ -55,30 +42,42 @@ export default function ConsentCategoriesListPage() {
         </CanWrite>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line">
-          <thead className="bg-sunken">
-            <tr>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.name')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.key')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.description')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.required')}
-              </th>
-              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                {t('list.columns.created')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {consentCategories && consentCategories.length > 0 ? (
-              consentCategories.map((category: ConsentCategory) => (
+      <QueryState
+        query={consentCategoriesQuery}
+        loading={t('list.loading')}
+        failed={t('list.loadFailed')}
+        empty={
+          consentCategories?.length === 0 && (
+            <EmptyState title={t('list.empty')} />
+          )
+        }
+      >
+        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+          <table className="min-w-full divide-y divide-line">
+            <thead className="bg-sunken">
+              <tr>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.name')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.key')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.description')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.required')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('detail.version')}
+                </th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                  {t('list.columns.created')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {consentCategories?.map((category) => (
                 <tr
                   key={category.id}
                   onClick={() =>
@@ -89,7 +88,12 @@ export default function ConsentCategoriesListPage() {
                   className="cursor-pointer hover:bg-hover"
                 >
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
-                    {category.displayName}
+                    {category.displayName}{' '}
+                    {category.enabled === false && (
+                      <span className="text-subtle">
+                        {t('common:status.disabled')}
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <code className="rounded bg-sunken px-1.5 py-0.5 text-xs text-muted">
@@ -107,27 +111,23 @@ export default function ConsentCategoriesListPage() {
                           : 'bg-sunken text-muted'
                       }`}
                     >
-                      {category.required ? t('common:status.yes') : t('common:status.no')}
+                      {category.required
+                        ? t('common:status.yes')
+                        : t('common:status.no')}
                     </span>
+                  </td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
+                    <Ltr>{category.policyVersion ?? '-'}</Ltr>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {format.date(category.createdAt)}
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-6 py-8 text-center text-sm text-subtle"
-                >
-                  {t('list.empty')}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </QueryState>
     </div>
   );
 }

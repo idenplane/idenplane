@@ -56,5 +56,19 @@
   "login.table.ipAddress": "IP Address",
   "login.table.error": "Error",
   "login.clearTitle": "Clear Login Events",
-  "login.clearMessage": "Are you sure you want to clear all login events? This action cannot be undone."
+  "login.clearMessage": "Are you sure you want to clear all login events? This action cannot be undone.",
+  "filter.from": "From date (UTC)",
+  "filter.to": "Through date (UTC)",
+  "filter.invalid": "The end date must be on or after the start date.",
+  "login.cleared": "Login events cleared.",
+  "export.title": "Export events",
+  "export.scope": "The export applies the filters above and starts with the newest matches. Use the offset to skip records you already downloaded.",
+  "export.resource": "Exports cannot filter by resource. Clear the resource filter before downloading.",
+  "export.first": "Records to skip",
+  "export.max": "Record limit (1–10,000)",
+  "export.format": "File format",
+  "export.json": "JSON",
+  "export.csv": "CSV",
+  "export.download": "Download events",
+  "export.started": "Event download started."
 }

@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getServiceAccount,
-  updateServiceAccount,
+  getServiceAccountMetrics,
+  type ServiceAccount,
   deleteServiceAccount,
   getApiKeys,
   createApiKey,
@@ -11,12 +12,14 @@ import {
   revokeApiKey,
   rotateApiKey,
   type ApiKey,
-  type ApiKeyCreateResult,
 } from '../../api/serviceAccounts';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { getErrorMessage } from '../../utils/getErrorMessage';
-import { Ltr } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import ServiceAccountForm from './ServiceAccountForm';
+import ApiKeyResult from './ApiKeyResult';
+import { Button, Card, EmptyState, Ltr, QueryState } from '../../components/ui';
 import { useFormat, useT, type Translator } from '../../i18n';
 import ApiKeyForm from './ApiKeyForm';
 import {
@@ -64,115 +67,195 @@ const STATUS_KEY = {
   Active: 'keys.status.active',
 } as const;
 
+type KeyResult = { value: string; gracePeriodEndsAt?: string };
+
+function KeyActions({
+  apiKey,
+  realm,
+  accountId,
+  refresh,
+  onResult,
+  onEdit,
+  disabled,
+}: {
+  apiKey: ApiKey;
+  realm: string;
+  accountId: string;
+  refresh: () => void;
+  onResult: (result: KeyResult) => void;
+  onEdit: () => void;
+  disabled: boolean;
+}) {
+  const { t } = useT('service-accounts');
+  const notify = useNotify();
+  const [action, setAction] = useState<'revoke' | 'rotate'>();
+  const revoke = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => revokeApiKey(realm, accountId, apiKey.id),
+    onSuccess: () => {
+      refresh();
+      notify('success', ['service-accounts', 'keys.revoked']);
+    },
+  });
+  const rotate = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: () => rotateApiKey(realm, accountId, apiKey.id),
+    onSuccess: ({ newKey, gracePeriodEndsAt }) => {
+      onResult({ value: newKey.plainKey, gracePeriodEndsAt });
+      refresh();
+    },
+  });
+  const rotating = action === 'rotate';
+  const label = t(rotating ? 'keys.rotate' : 'keys.revoke');
+  return (
+    <div className="flex items-center gap-2">
+      <Button size="xs" variant="ghost" disabled={disabled} onClick={onEdit}>
+        {t('common:actions.edit')}
+      </Button>
+      <Button
+        size="xs"
+        variant="danger"
+        loading={revoke.isPending}
+        disabled={disabled}
+        onClick={() => setAction('revoke')}
+      >
+        {t('keys.revoke')}
+      </Button>
+      <Button
+        size="xs"
+        variant="secondary"
+        loading={rotate.isPending}
+        disabled={disabled}
+        onClick={() => setAction('rotate')}
+      >
+        {t('keys.rotate')}
+      </Button>
+      {action && (
+        <ConfirmDialog
+          isOpen
+          title={label}
+          confirmText={label}
+          message={t(rotating ? 'keys.confirmRotate' : 'keys.confirmRevoke', {
+            key: apiKey.keyPrefix || apiKey.name || apiKey.id,
+          })}
+          onConfirm={() =>
+            rotating ? rotate.mutateAsync() : revoke.mutateAsync()
+          }
+          onClose={() => {
+            rotate.reset();
+            setAction(undefined);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function ServiceAccountDetailPage() {
-  const { t, rich } = useT('service-accounts');
-  const format = useFormat();
-  const canWrite = useCanWriteRealm();
+  const { t } = useT('service-accounts');
   const { name, accountId: id } = useParams<{
     name: string;
     accountId: string;
   }>();
+  const query = useQuery({
+    queryKey: ['service-account', name, id],
+    queryFn: () => getServiceAccount(name!, id!),
+    enabled: !!name && !!id,
+    meta: { feedback: 'local' },
+  });
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {query.data && (
+        <AccountDetails
+          key={`${name}/${id}`}
+          account={query.data}
+          name={name!}
+        />
+      )}
+    </QueryState>
+  );
+}
+
+function AccountDetails({
+  name,
+  account,
+}: {
+  name: string;
+  account: ServiceAccount;
+}) {
+  const id = account.id;
+  const { t, rich } = useT('service-accounts');
+  const format = useFormat();
+  const canWrite = useCanWriteRealm();
   const navigate = useNavigate();
+  const notify = useNotify();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
-  const [newKey, setNewKey] = useState<ApiKeyCreateResult | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const { data: account, isLoading } = useQuery({
-    queryKey: ['service-account', name, id],
-    queryFn: () => getServiceAccount(name!, id!),
-    enabled: !!name && !!id,
-  });
-
-  const { data: apiKeys } = useQuery({
+  const [newKey, setNewKey] = useState<KeyResult | null>(null);
+  const keys = useQuery({
     queryKey: ['api-keys', name, id],
-    queryFn: () => getApiKeys(name!, id!),
-    enabled: !!name && !!id,
+    queryFn: () => getApiKeys(name, id),
+    meta: { feedback: 'local' },
   });
-
-  const [form, setForm] = useState({
-    name: '',
-    description: '',
-    enabled: true,
+  const metrics = useQuery({
+    queryKey: ['service-account-metrics', name, id],
+    queryFn: () => getServiceAccountMetrics(name, id),
+    meta: { feedback: 'local' },
   });
-
-  const [seededAccount, setSeededAccount] = useState(account);
-  if (account && account !== seededAccount) {
-    setSeededAccount(account);
-    setForm({
-      name: account.name,
-      description: account.description ?? '',
-      enabled: account.enabled,
+  const usage = metrics.data;
+  const apiKeys = keys.data;
+  const keyUsage = new Map(
+    (metrics.isError ? [] : (usage?.keys ?? [])).map((key) => [key.id, key]),
+  );
+  function refresh() {
+    queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
+    queryClient.invalidateQueries({
+      queryKey: ['service-account-metrics', name, id],
     });
   }
-
-  const updateMutation = useMutation({
-    mutationFn: () =>
-      updateServiceAccount(name!, id!, {
-        name: form.name,
-        description: form.description || null,
-        enabled: form.enabled,
-      }),
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteServiceAccount(name, id),
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ['service-account', name, id],
-      });
-      queryClient.invalidateQueries({ queryKey: ['service-accounts', name] });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteServiceAccount(name!, id!),
-    onSuccess: () => {
+      notify('success', ['service-accounts', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['service-accounts', name] });
       navigate(`/console/realms/${name}/service-accounts`);
     },
   });
-
-  const createKeyMutation = useMutation({
+  const createKeyMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: (values: ApiKeyFormValues) =>
-      createApiKey(name!, id!, createApiKeyBody(values)),
+      createApiKey(name, id, createApiKeyBody(values)),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
-      setNewKey(result);
+      refresh();
+      setNewKey({ value: result.plainKey });
       setShowKeyForm(false);
     },
   });
-
-  const editKeyMutation = useMutation({
+  const editKeyMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: ({ key, values }: { key: ApiKey; values: ApiKeyFormValues }) =>
       updateApiKey(
-        name!,
-        id!,
+        name,
+        id,
         key.id,
         updateApiKeyBody(values, apiKeyFormFrom(key)),
       ),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
+      refresh();
       setEditingKey(null);
+      notify('success', ['service-accounts', 'keys.updated']);
     },
   });
-
-  const revokeMutation = useMutation({
-    mutationFn: (keyId: string) => revokeApiKey(name!, id!, keyId),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] }),
-  });
-
-  const rotateMutation = useMutation({
-    mutationFn: (keyId: string) => rotateApiKey(name!, id!, keyId),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
-      setNewKey(result.newKey);
-    },
-  });
-
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    updateMutation.mutate();
-  }
 
   function openCreateForm() {
     setEditingKey(null);
@@ -186,32 +269,8 @@ export default function ServiceAccountDetailPage() {
     setEditingKey(key);
   }
 
-  function handleCopy() {
-    if (newKey) {
-      navigator.clipboard.writeText(newKey.plainKey).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      });
-    }
-  }
-
-  const set = (field: string, value: string | boolean) =>
-    setForm((f) => ({ ...f, [field]: value }));
-
-  if (isLoading) {
-    return <div className="text-subtle">{t('detail.loading')}</div>;
-  }
-
-  if (!account) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('detail.notFound')}
-      </div>
-    );
-  }
-
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{account.name}</h1>
@@ -220,132 +279,58 @@ export default function ServiceAccountDetailPage() {
           )}
         </div>
         {canWrite && (
-          <button
+          <Button
+            variant="danger"
+            loading={deleteMutation.isPending}
             onClick={() => setShowDelete(true)}
-            className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
             {t('common:actions.delete')}
-          </button>
+          </Button>
         )}
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
-      >
-        <div className="space-y-4">
-          <div>
-            <label
-              htmlFor="field-sa-name"
-              className="mb-1.5 block text-sm font-medium text-muted"
-            >
-              {t('create.name')}
-            </label>
-            <input
-              id="field-sa-name"
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="field-sa-description"
-              className="mb-1.5 block text-sm font-medium text-muted"
-            >
-              {t('create.description')}
-            </label>
-            <input
-              id="field-sa-description"
-              type="text"
-              value={form.description}
-              onChange={(e) => set('description', e.target.value)}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="field-sa-enabled"
-              checked={form.enabled}
-              onChange={(e) => set('enabled', e.target.checked)}
-              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-            />
-            <label
-              htmlFor="field-sa-enabled"
-              className="text-sm font-medium text-muted"
-            >
-              {t('common:status.enabled')}
-            </label>
-          </div>
-        </div>
-
-        {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('detail.updated')}
-          </div>
-        )}
-        {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(updateMutation.error, t('detail.updateFailed'))}
-          </div>
-        )}
-
-        {!canWrite && (
-          <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
-        )}
-        <div className="flex justify-end border-t border-line pt-4">
-          <button
-            type="submit"
-            disabled={!canWrite || updateMutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-          >
-            {updateMutation.isPending
-              ? t('detail.saving')
-              : t('common:actions.saveChanges')}
-          </button>
-        </div>
-      </form>
-
+      <ServiceAccountForm realm={name} account={account} />
+      <Card className="space-y-3">
+        <h2 className="text-lg font-semibold text-fg">{t('usage.title')}</h2>
+        <QueryState
+          query={metrics}
+          loading={t('usage.loading')}
+          failed={t('usage.failed')}
+          notFound={t('detail.notFound')}
+        >
+          {usage && (
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt className="text-sm text-muted">{t('usage.total')}</dt>
+                <dd className="text-xl font-semibold text-fg">
+                  {format.number(usage.totalRequests)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted">{t('usage.last')}</dt>
+                <dd className="text-xl font-semibold text-fg">
+                  {usage.lastUsedAt
+                    ? format.dateTime(usage.lastUsedAt)
+                    : t('keys.never')}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </QueryState>
+      </Card>
       {newKey && (
-        <div className="rounded-lg border border-warning-soft bg-warning-soft p-4 space-y-2">
-          <p className="text-sm font-semibold text-warning-fg">
-            {t('keys.copyNow')}
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              readOnly
-              aria-label={t('keys.newKeyLabel')}
-              dir="ltr"
-              value={newKey.plainKey}
-              className="flex-1 rounded-md border border-warning-soft bg-surface px-3 py-2 font-mono text-sm text-fg focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="rounded-md border border-warning-soft bg-surface px-3 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft"
-            >
-              {copied ? t('keys.copied') : t('common:actions.copy')}
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setNewKey(null)}
-            className="text-xs text-warning-fg underline"
-          >
-            {t('common:actions.dismiss')}
-          </button>
-        </div>
+        <ApiKeyResult
+          {...newKey}
+          onDismiss={() => {
+            setNewKey(null);
+            createKeyMutation.reset();
+          }}
+        />
       )}
-
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-fg">{t('keys.title')}</h2>
-          {!showKeyForm && canWrite && (
+          {!showKeyForm && !editingKey && !newKey && canWrite && (
             <button
               type="button"
               onClick={openCreateForm}
@@ -373,14 +358,7 @@ export default function ServiceAccountDetailPage() {
             pendingLabel={t('keys.generating')}
             initial={EMPTY_API_KEY_FORM}
             isPending={createKeyMutation.isPending}
-            error={
-              createKeyMutation.isError
-                ? getErrorMessage(
-                    createKeyMutation.error,
-                    t('keys.generateFailed'),
-                  )
-                : null
-            }
+            error={createKeyMutation.error}
             canWrite={canWrite}
             onSubmit={(values) => createKeyMutation.mutate(values)}
             onCancel={() => setShowKeyForm(false)}
@@ -397,11 +375,7 @@ export default function ServiceAccountDetailPage() {
             pendingLabel={t('detail.saving')}
             initial={apiKeyFormFrom(editingKey)}
             isPending={editKeyMutation.isPending}
-            error={
-              editKeyMutation.isError
-                ? getErrorMessage(editKeyMutation.error, t('keys.updateFailed'))
-                : null
-            }
+            error={editKeyMutation.error}
             canWrite={canWrite}
             onSubmit={(values) =>
               editKeyMutation.mutate({ key: editingKey, values })
@@ -410,8 +384,15 @@ export default function ServiceAccountDetailPage() {
           />
         )}
 
-        {apiKeys && apiKeys.length > 0 && (
-          <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+        <QueryState
+          query={keys}
+          loading={t('keys.loading')}
+          failed={t('keys.failed')}
+          empty={
+            apiKeys?.length === 0 && <EmptyState title={t('keys.empty')} />
+          }
+        >
+          <div className="overflow-x-auto rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
@@ -434,13 +415,21 @@ export default function ServiceAccountDetailPage() {
                     {t('keys.columns.status')}
                   </th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('usage.requests')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('usage.last')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     {t('keys.columns.actions')}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {apiKeys.map((key) => {
+                {apiKeys?.map((key) => {
                   const status = statusOf(key);
+                  const { requestCount, lastUsedAt } =
+                    keyUsage.get(key.id) ?? key;
                   return (
                     <tr key={key.id} className="hover:bg-hover">
                       <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-muted">
@@ -478,37 +467,25 @@ export default function ServiceAccountDetailPage() {
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm">
-                        <div className="flex items-center gap-2">
-                          {!key.revoked && canWrite && (
-                            <button
-                              type="button"
-                              onClick={() => openEditForm(key)}
-                              className="text-accent hover:text-accent-hover"
-                            >
-                              {t('common:actions.edit')}
-                            </button>
-                          )}
-                          {!key.revoked && canWrite && (
-                            <button
-                              type="button"
-                              onClick={() => revokeMutation.mutate(key.id)}
-                              disabled={revokeMutation.isPending}
-                              className="text-danger hover:text-danger-fg disabled:opacity-50"
-                            >
-                              {t('keys.revoke')}
-                            </button>
-                          )}
-                          {!key.revoked && canWrite && (
-                            <button
-                              type="button"
-                              onClick={() => rotateMutation.mutate(key.id)}
-                              disabled={rotateMutation.isPending}
-                              className="text-accent hover:text-indigo-800 disabled:opacity-50"
-                            >
-                              {t('keys.rotate')}
-                            </button>
-                          )}
-                        </div>
+                        {format.number(requestCount)}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm">
+                        {lastUsedAt
+                          ? format.dateTime(lastUsedAt)
+                          : t('keys.never')}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm">
+                        {!key.revoked && canWrite && (
+                          <KeyActions
+                            realm={name}
+                            accountId={id}
+                            apiKey={key}
+                            onEdit={() => openEditForm(key)}
+                            onResult={setNewKey}
+                            refresh={refresh}
+                            disabled={!!newKey || showKeyForm || !!editingKey}
+                          />
+                        )}
                       </td>
                     </tr>
                   );
@@ -516,21 +493,15 @@ export default function ServiceAccountDetailPage() {
               </tbody>
             </table>
           </div>
-        )}
-
-        {apiKeys && apiKeys.length === 0 && (
-          <div className="rounded-md border border-line bg-surface p-6 text-center text-sm text-subtle">
-            {t('keys.empty')}
-          </div>
-        )}
+        </QueryState>
       </div>
 
       <ConfirmDialog
         isOpen={showDelete}
         title={t('detail.deleteDialog.title')}
         message={t('detail.deleteDialog.message', { name: account.name })}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
+        onConfirm={() => deleteMutation.mutateAsync()}
+        onClose={() => setShowDelete(false)}
       />
     </div>
   );

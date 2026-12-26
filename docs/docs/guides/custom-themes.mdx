@@ -142,6 +142,48 @@ Inline scripts without the nonce are blocked: the hosted pages' Content Security
 
 Since 0.10.0 the same applies to `<style>` elements: one without the nonce is ignored by the browser, so a custom template that has its own `<style>` block must add `nonce="{{scriptNonce}}"` to it. The built-in layouts already do, including the block that holds the theme's custom CSS. `style="..."` attributes are still allowed. A page that loads a CAPTCHA widget keeps `'unsafe-inline'` for style elements, because the widget inserts its own.
 
+## Registration and consent templates
+
+These rules apply to directory and plugin themes. If you inherit the built-in templates, you get the controls automatically.
+
+### Registration
+
+In `login/templates/register.hbs`, loop over `customAttributes`. This list includes enabled registration fields and custom attributes marked **Show on Registration**. Use the field's `displayName`, `required`, `placeholder` and `helpText`. Name each control `attr_{{name}}`. Both bundled templates show how to render each `type`.
+
+- For text, email and number inputs use `value` and any `validationPattern`. Leave passwords empty.
+- For a checkbox use `checked` and submit `true` when checked. A boolean uses a choice between `true` and `false`. A select uses `options` and `value`. For a multi-select use `multiOptions` with each option's `value` and `selected`, repeating the control name for multiple values.
+- Render the required `terms_accepted` checkbox only when `termsOfServiceUrl` is present. Use `termsAccepted` when redisplaying the form. Link `privacyPolicyUrl` separately when present.
+- Show `{{error}}`. If the theme omits a required field and no default supplies it, registration stops with an error naming the field. See [registration rules](./registration-captcha.mdx#your-own-sign-up-page).
+
+### Consent
+
+Keep the scope list, `_csrf`, `auth_req_id` and the Allow and Deny buttons in `login/templates/consent.hbs`. The plain list shows the requested scopes, or `openid` if the application omitted `scope`. Categories also cover matching client defaults. To offer category choices, use both template variables inside the form.
+
+- `gdprCategories` lists the applicable categories. Show their names, scopes (`dataTypes`), descriptions, policy text (`content`) and versions. Use each entry's `required` flag to check and lock it. This includes categories that share a requested scope with a required or non-configurable category. Leave optional choices unticked and submit selected IDs as `consent_categories`. Required IDs may be included or omitted. The server grants them either way.
+- `policySnapshot` identifies the choices shown. Post it unchanged as `policy_snapshot` whenever there are categories. With no categories, omit the field or send an empty string. If the configuration changes while the form is open, the user must restart authorization. A snapshot with no checked optional boxes declines all optional categories.
+
+```handlebars
+{{#if gdprCategories}}
+  <input type='hidden' name='policy_snapshot' value='{{policySnapshot}}' />
+  {{#each gdprCategories}}
+    <label>
+      {{#if required}}
+        <input type='checkbox' checked disabled />
+      {{else}}
+        <input type='checkbox' name='consent_categories' value='{{id}}' />
+      {{/if}}
+      {{name}}
+      {{version}}
+      ({{dataTypes}})
+    </label>
+    {{#if description}}<p>{{description}}</p>{{/if}}
+    {{#if content}}<p>{{content}}</p>{{/if}}
+  {{/each}}
+{{/if}}
+```
+
+**Forms copied from 1.6.1 keep working.** Directory and plugin themes keep the old scope list when `consent.hbs` does not read `policySnapshot`. The server withholds `gdprCategories` from the template and its included partials. To move the category controls into a partial, keep the hidden snapshot field in `consent.hbs` itself. If neither field is posted, Allow approves the entire request and records the current versions of all applicable categories. Deny still refuses the whole request. Posting category IDs alone is invalid.
+
 ## MFA setup templates
 
 If you override `totp-setup.hbs`, `security-key-setup.hbs`, `sms-setup.hbs` or `email-otp-setup.hbs`, check for `cancelAction` when rendering **Cancel**. When present, use a separate form that posts `csrfToken` as `_csrf` to `cancelAction`. The server returns the [authorization error](./mfa.mdx#totp-setup) to the application. Otherwise, link to `cancelUrl` as usual. Both shipped themes use the `totpSetupCancel` message for the label.

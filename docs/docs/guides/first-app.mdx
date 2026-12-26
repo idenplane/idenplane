@@ -10,28 +10,34 @@ This is the step between having Idenplane running and having it actually authent
 
 If you have not installed Idenplane yet, start with [Installation](/getting-started/installation).
 
-For [Oracle APEX](./oracle-apex.mdx), follow the Social Sign-In setup to register a confidential client. The setup wizard below creates a public client.
+For [Oracle APEX](./oracle-apex.mdx), follow the Social Sign-In setup to register a confidential client. The browser example on this page uses a public client with PKCE.
 
 ---
 
-## The fast path: the setup wizard
+## Set up your first app with the wizard
 
-A fresh instance serves a six-step wizard in the admin console at **`/console/setup`** that does all of this for you. Sign in first as a super-admin: the initial admin from `ADMIN_USER` / `ADMIN_PASSWORD`, or the `ADMIN_API_KEY`. The wizard API (`/setup-wizard/*`) accepts the same credentials as the Admin API and only the `super-admin` role.
+Open **`/console/setup`**. Idenplane creates the `master` realm and initial administrator at startup. Sign in with that super-admin account or the admin API key. Only a super-admin can use the wizard or its API (`/setup-wizard/*`). The seeded `master` realm does not count against first-run detection.
+
+The wizard saves a draft on the server. Reload the page to resume from your last save. The admin password is hashed and never returned. If you go back to the account step, leave both password fields blank to keep it, or enter a new password. Changing the username or email requires entering a password again.
 
 | Step | What it does |
 |---|---|
-| 1. Create Admin Account | The admin user of the new realm |
-| 2. Configure Realm Settings | Names the realm and sets its basics |
-| 3. Setup SMTP | Optional — skip it if you are not sending email yet |
-| 4. Create First Client | Registers a public OAuth client |
-| 5. SDK Integration | Shows the snippet for your framework |
-| 6. Test Authentication | Runs a login against what you just built |
+| 1. Choose a realm admin | Choose the username, email and password of a user who will have the `super-admin` role in the new realm. Keep using your `master` account for the admin console. |
+| 2. Configure Realm Settings | Choose an unused realm name, for example `my-realm`. The names `master` and `public` are reserved. |
+| 3. Set up SMTP | Optional. Sending a test email saves your settings first. Re-enter or clear the saved password if you change the server, port, username or TLS setting. **Skip for now** discards the mail settings and continues without email. |
+| 4. Configure a public client | Enter a client ID such as `my-web-app` and one exact callback URL per line, for example `http://localhost:5173/callback`. Each URL’s origin becomes an allowed web origin. Use only origins you control. |
+| 5. SDK Integration | Copy the JavaScript example for your app. It uses the first callback URL. |
+| 6. Review setup | Check the saved account, realm, mail settings and client. Choose **Finish Setup** once. |
 
-Step 6 is the part worth not skipping: it proves the whole chain works before you write any of your own code.
+**Finish Setup** creates the realm, its signing key, roles, user, scopes and public client in one transaction. If any part fails, nothing is provisioned. Correct the draft and try again. The client uses Authorization Code with PKCE and supports refresh tokens. There is no client secret to save or put in browser code.
 
-The wizard runs once. After it is completed or skipped, every write to it answers `409 Conflict` ("Setup is already complete") and the console page links to the console instead of showing the form. `POST /setup-wizard/reset` only clears the answers of a wizard still in progress; it never touches realms or users, and it is refused after setup too.
+After completion, choose **Sign in to the new realm**. On the [account page](./account-console.mdx) at `/realms/{realm}/account`, use the credentials from step 1. This checks the account. To verify the client, callback and token exchange as well, continue with [Wire it into your app](#4-wire-it-into-your-app) and use your own values.
 
-The rest of this page is the same thing done by hand — useful if the wizard has already been completed, or if you are scripting a new environment.
+While setup is open, **Reset wizard** clears the draft and starts again. **Skip wizard** discards it and closes setup permanently. Both ask for confirmation. Neither affects existing realms, users or clients. Once you finish or skip the wizard, every wizard write, including reset, returns `409 Conflict`. A super-admin can still read the status and redacted state.
+
+If you use the API, `GET /setup-wizard/state` returns the saved answers. Use `POST /setup-wizard/smtp/skip` to clear just the email settings. Save the client ID and redirect URIs with `POST /setup-wizard/client` before calling `POST /setup-wizard/complete`. Completion returns the new `realmName` and `adminUsername`.
+
+If you skipped the wizard or want to script setup, follow steps 1–3 below to create a realm, client and user manually.
 
 ---
 
@@ -60,7 +66,7 @@ In the console, open your realm and go to **Clients → Create**. The fields tha
 |---|---|
 | Client ID | Anything stable, e.g. `my-web-app` |
 | Client type | **Public** — a browser cannot hold a secret |
-| Grant types | `authorization_code` (the default) — this is Authorization Code + PKCE |
+| Grant types | `authorization_code` for Authorization Code with PKCE, and `refresh_token` for session renewal |
 | Redirect URIs | Exactly where Idenplane may send users back, e.g. `http://localhost:5173/callback` |
 | Web origins | Your app's origin, for CORS |
 
@@ -109,7 +115,7 @@ Install the SDK:
 npm install idenplane-sdk
 ```
 
-Point it at the client you just registered:
+Point it at the client you just registered. Replace the server URL, realm, client ID and callback URL with your values. Serve both pages from the same app origin so the browser can complete the PKCE exchange.
 
 ```typescript
 import { IdenplaneClient } from 'idenplane-sdk';
@@ -125,21 +131,15 @@ export const auth = new IdenplaneClient({
 
 `sessionStorage` lets `init()` restore the tokens after the callback redirects to `/` in the same tab. Scripts on the app's origin can read stored tokens. The SDK default, `memory`, limits XSS exposure and keeps tokens only in the current page. With `memory`, continue in the same document after the callback in a single-page app, or configure silent re-authentication on page load. See [Choosing a storage type](/guides/sdks/javascript-sdk#choosing-a-storage-type).
 
-On startup, restore any existing session and send the user to log in if there isn't one:
+Run the following on both your start page and your registered callback page. Handle the callback before starting a new login so the app can exchange the code. If the callback fails, show the error in your app and let the user retry.
 
 ```typescript
-const isAuthenticated = await auth.init();
-if (!isAuthenticated) {
+const signedIn = await auth.init();
+const params = new URLSearchParams(window.location.search);
+if (params.has('code') || params.has('error')) {
+  if (await auth.handleCallback()) window.location.replace('/');
+} else if (!signedIn) {
   await auth.login();
-}
-```
-
-On the `/callback` route — the URL you registered above — finish the exchange:
-
-```typescript
-const success = await auth.handleCallback();
-if (success) {
-  window.location.replace('/');
 }
 ```
 
@@ -149,14 +149,11 @@ Using React, Vue, Angular or Next.js? The framework packages wrap the same clien
 
 ## 5. Confirm it worked
 
-Once `init()` returns `true`:
+Once `init()` returns `true`, check the username and subject. Expect the username from wizard step 1 or `alice` if you followed the manual example.
 
 ```typescript
-const user = auth.getUserInfo();
-console.log(user?.preferred_username);   // alice
-
-const claims = auth.getTokenClaims();
-console.log(claims?.sub, claims?.exp);
+const username = auth.getUserInfo()?.preferred_username;
+const subject = auth.getTokenClaims()?.sub;
 ```
 
 If you get that far, the realm, the client, the redirect URI and the token exchange are all correct.

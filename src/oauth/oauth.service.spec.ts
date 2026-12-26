@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { OAuthService, AuthorizeParams } from './oauth.service.js';
+import { ConsentService } from '../consent/consent.service.js';
 import { InvalidScopeError } from '../scopes/scope-names.js';
 import {
   createMockPrismaService,
@@ -32,9 +33,11 @@ describe('OAuthService', () => {
     description: null,
     enabled: true,
     redirectUris: ['https://example.com/callback'],
-    webOrigins: [],
+    webOrigins: [] as string[],
     grantTypes: ['authorization_code'],
     requireConsent: false,
+    resourceIdentifier: null,
+    requireApiScope: false,
     backchannelLogoutUri: null,
     backchannelLogoutSessionRequired: true,
     serviceAccountUserId: null,
@@ -69,6 +72,8 @@ describe('OAuthService', () => {
       s ? s.split(' ').filter(Boolean) : [],
     ),
     getClientEffectiveScopes: jest.fn(async () => ['openid']),
+    getScopeMappers: jest.fn(async () => [] as unknown[]),
+    clientScopeNames: jest.fn(async () => ({ defaults: [], optional: [] })),
     toString: jest.fn((scopes: string[]) => scopes.join(' ')),
     resolveClientScopes: jest.fn(async () => [] as string[]),
   };
@@ -362,6 +367,147 @@ describe('OAuthService', () => {
   });
 
   describe('authorizeWithUser', () => {
+    it('preserves an omitted scope for legacy role claims when consent narrowed nothing', async () => {
+      prisma.client.findUnique.mockResolvedValue({
+        ...mockClient,
+        requireConsent: true,
+      });
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([]);
+      await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        { ...validParams, scope: undefined },
+        { approvedScopes: ['openid'] },
+      );
+      expect(
+        prisma.authorizationCode.create.mock.calls[0][0].data.scope,
+      ).toBeUndefined();
+    });
+
+    it.each([true, false])(
+      'revokes earlier sessions in the consent and code transaction and notifies only after commit (commit=%s)',
+      async (commit) => {
+        const logout = { notifySessionsEnded: jest.fn() };
+        const consent = new ConsentService(
+          prisma as never,
+          { sha256: () => 'revision' } as never,
+          logout as never,
+        );
+        const tx = createMockPrismaService();
+        const ended = [
+          { id: 'old', userId: mockUser.id, clientIds: [mockClient.clientId] },
+        ];
+        tx.$queryRaw.mockResolvedValue(ended);
+        tx.userConsent.findUnique.mockResolvedValue({
+          scopes: ['openid', 'profile'],
+        });
+        tx.userConsentHistory.findMany.mockResolvedValue([]);
+        tx.consentCategory.findMany.mockResolvedValue([]);
+        prisma.client.findUnique.mockResolvedValue(mockClient);
+        prisma.consentCategory.findMany.mockResolvedValue([
+          {
+            id: 'profile',
+            key: 'profile',
+            scopes: [],
+            configurableByUser: true,
+            policies: [],
+          },
+        ]);
+        prisma.$transaction.mockImplementation(async (run) => {
+          const result = await run(tx);
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+          if (!commit) throw new Error('rollback');
+          return result;
+        });
+        const params = {
+          response_type: 'code',
+          client_id: mockClient.clientId,
+          redirect_uri: validParams.redirect_uri,
+          scope: 'openid profile',
+          prompt: 'consent',
+        };
+        const approval = await consent.approveRequest(
+          mockRealm.id,
+          {
+            userId: mockUser.id,
+            clientId: mockClient.id,
+            clientName: 'App',
+            realmName: mockRealm.name,
+            scopes: ['openid', 'profile'],
+            oauthParams: params,
+          },
+          { policy_snapshot: 'revision' },
+        );
+        mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+          'openid',
+          'profile',
+        ]);
+        const issue = service.authorizeWithUser(
+          mockRealm,
+          mockUser,
+          params,
+          approval!,
+        );
+        if (commit) {
+          await issue;
+          expect(logout.notifySessionsEnded).toHaveBeenCalledWith(
+            { id: mockRealm.id, name: mockRealm.name },
+            ended,
+          );
+        } else {
+          await expect(issue).rejects.toThrow('rollback');
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+        }
+        expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
+          where: {
+            clientId: mockClient.clientId,
+            session: { userId: mockUser.id, user: { realmId: mockRealm.id } },
+          },
+          data: { revoked: true, rotatedAt: null },
+        });
+        expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(tx.userConsentHistory.create).toHaveBeenCalledTimes(1);
+        expect(tx.authorizationCode.create.mock.calls[0][0].data.scope).toBe(
+          'openid',
+        );
+      },
+    );
+
+    it('does not restore a declined default when the original request is revalidated', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'openid',
+        'profile',
+        'reports',
+      ]);
+      await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        { ...validParams, scope: 'openid profile' },
+        { approvedScopes: ['openid'] },
+      );
+      expect(prisma.authorizationCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ scope: 'openid' }),
+        }),
+      );
+    });
+    it('does not leave the scope untracked when the only default was declined', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'reports',
+      ]);
+      await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        { ...validParams, scope: undefined },
+        { approvedScopes: ['openid'] },
+      );
+      expect(prisma.authorizationCode.create.mock.calls[0][0].data.scope).toBe(
+        'openid',
+      );
+    });
+
     it('does not fall back to the requested scope when no scope is granted', async () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([]);
@@ -518,6 +664,405 @@ describe('OAuthService', () => {
       prisma.client.findMany.mockResolvedValue([{ resourceIdentifier: API }]);
     });
 
+    it.each(['query', 'fragment', 'form_post'])(
+      'returns invalid_target in %s mode without creating a first grant and lets a clean retry succeed',
+      async (mode) => {
+        const scopes = ['openid', 'orders:read'];
+        const params = {
+          ...validParams,
+          resource: API,
+          scope: scopes.join(' '),
+          response_mode: mode,
+        };
+        const request = {
+          userId: mockUser.id,
+          clientId: mockClient.id,
+          clientName: 'My App',
+          realmName: mockRealm.name,
+          scopes,
+          oauthParams: params,
+        };
+        const consent = new ConsentService(
+          prisma as never,
+          { sha256: () => 'revision' } as never,
+          { notifySessionsEnded: jest.fn() } as never,
+        );
+        prisma.consentCategory.findMany.mockResolvedValue([
+          {
+            id: 'orders',
+            key: 'orders',
+            scopes: ['orders:read'],
+            configurableByUser: true,
+            policies: [],
+          },
+        ]);
+        prisma.client.findMany.mockResolvedValue([
+          {
+            resourceIdentifier: API,
+            requireApiScope: true,
+            apiScopes: [{ clientScope: { name: 'orders:read' } }],
+          },
+        ]);
+        prisma.userConsent.findUnique.mockResolvedValue(null);
+        prisma.$transaction.mockImplementation(async (fn) => fn(prisma));
+        for (let i = 0; i < 3; i++) {
+          mockScopesService.resolveClientScopes.mockResolvedValueOnce(scopes);
+          mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce(
+            scopes,
+          );
+        }
+        await expect(
+          service.checkTargets(mockRealm, mockClient, params),
+        ).resolves.toEqual({
+          resources: [API],
+          scope: 'openid orders:read',
+        });
+        const declined = await consent.approveRequest(mockRealm.id, request, {
+          policy_snapshot: 'revision',
+        });
+        const result = await service.authorizeWithUser(
+          mockRealm,
+          mockUser,
+          params,
+          declined!,
+        );
+        if (mode === 'form_post') {
+          expect(result.formPost?.url).toBe(params.redirect_uri);
+          expect(result.formPost?.fields).toMatchObject({
+            error: 'invalid_target',
+            state: params.state,
+          });
+          expect(result.formPost?.fields).not.toHaveProperty('code');
+        } else {
+          const url = new URL(result.redirectUrl!);
+          expect(url.origin + url.pathname).toBe(params.redirect_uri);
+          const fields =
+            mode === 'query'
+              ? url.searchParams
+              : new URLSearchParams(url.hash.slice(1));
+          expect(fields.get('error')).toBe('invalid_target');
+          expect(fields.get('state')).toBe(params.state);
+          expect(fields.has('code')).toBe(false);
+        }
+        expect(prisma.userConsent.upsert).not.toHaveBeenCalled();
+        expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(1);
+        const refusal = prisma.userConsentHistory.create.mock.calls[0][0].data;
+        expect(refusal).toMatchObject({
+          action: 'updated',
+          scopes: [],
+        });
+        expect(refusal.policyVersion).toBeUndefined();
+        expect(refusal.metadata).toEqual({
+          declinedCategories: {
+            orders: { version: null, policyId: null, scopes: ['orders:read'] },
+          },
+        });
+        prisma.userConsentHistory.findMany.mockResolvedValue([refusal]);
+        expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+        expect(
+          await consent.consentedScopes(
+            mockUser.id,
+            mockClient.id,
+            scopes,
+            mockRealm.id,
+          ),
+        ).toBeNull();
+
+        const retry = await consent.approveRequest(mockRealm.id, request, {
+          policy_snapshot: 'revision',
+          consent_categories: 'orders',
+        });
+        await service.authorizeWithUser(mockRealm, mockUser, params, retry!);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+        expect(prisma.userConsent.upsert).toHaveBeenCalledTimes(1);
+        expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(2);
+        expect(
+          prisma.userConsentHistory.create.mock.calls[1][0].data.metadata
+            .declinedCategories,
+        ).toEqual({});
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+        expect(
+          prisma.authorizationCode.create.mock.calls[0][0].data.scope,
+        ).toBe('openid orders:read');
+      },
+    );
+
+    it.each(['explicit', 'mapped', 'rollback'])(
+      'withdraws only previously granted scopes on a failed target check (%s)',
+      async (kind) => {
+        const logout = { notifySessionsEnded: jest.fn() };
+        const consent = new ConsentService(
+          prisma as never,
+          { sha256: () => 'revision' } as never,
+          logout as never,
+        );
+        const tx = createMockPrismaService();
+        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        Object.assign(tx.userConsent, { updateMany });
+        const updatedAt = new Date('2025-04-01');
+        tx.userConsent.findUnique.mockResolvedValue({
+          id: 'grant',
+          userId: mockUser.id,
+          clientId: mockClient.id,
+          client: mockClient,
+          updatedAt,
+          scopes: ['openid', 'profile', 'orders:read'],
+        });
+        tx.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'granted',
+            metadata: {
+              policyVersions: { profile: '1', orders: '1' },
+              policyIds: { profile: 'original', orders: 'old' },
+            },
+          },
+        ]);
+        tx.consentCategory.findMany.mockResolvedValue([
+          { key: 'profile', scopes: [] },
+        ]);
+        tx.$queryRaw.mockResolvedValue([{ id: 'ended' }]);
+        prisma.$transaction.mockImplementation(async (run) => {
+          const result = await run(tx);
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+          if (kind === 'rollback') throw new Error('rollback');
+          return result;
+        });
+        prisma.consentCategory.findMany.mockResolvedValue([
+          {
+            id: 'orders',
+            key: 'orders:read',
+            scopes: [],
+            configurableByUser: true,
+            policies: [],
+          },
+          {
+            id: 'mail',
+            key: 'email',
+            scopes: [],
+            configurableByUser: true,
+            policies: [],
+          },
+        ]);
+        prisma.client.findMany.mockResolvedValue([
+          {
+            resourceIdentifier: API,
+            requireApiScope: true,
+            apiScopes: [{ clientScope: { name: 'orders:read' } }],
+          },
+        ]);
+        const scopes = ['openid', 'email', 'orders:read'];
+        const params = {
+          response_type: 'code',
+          client_id: mockClient.clientId,
+          redirect_uri: validParams.redirect_uri,
+          state: 'abc123',
+          scope: scopes.join(' '),
+          ...(kind !== 'mapped' && { resource: API }),
+        };
+        if (kind === 'mapped') {
+          mockScopesService.getScopeMappers.mockResolvedValueOnce([
+            {
+              mapperType: 'oidc-audience-mapper',
+              config: { 'included.custom.audience': API },
+            },
+          ]);
+        }
+        mockScopesService.resolveClientScopes.mockResolvedValueOnce(scopes);
+        mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce(
+          scopes,
+        );
+        const approval = await consent.approveRequest(
+          mockRealm.id,
+          {
+            userId: mockUser.id,
+            clientId: mockClient.id,
+            clientName: 'My App',
+            realmName: mockRealm.name,
+            scopes,
+            oauthParams: params,
+          },
+          { policy_snapshot: 'revision', consent_categories: 'mail' },
+        );
+        const issue = service.authorizeWithUser(
+          mockRealm,
+          mockUser,
+          params,
+          approval!,
+        );
+        if (kind === 'rollback') {
+          await expect(issue).rejects.toThrow('rollback');
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+        } else {
+          const fields = new URL((await issue).redirectUrl!).searchParams;
+          expect(fields.get('error')).toBe(
+            kind === 'mapped' ? 'access_denied' : 'invalid_target',
+          );
+          expect(fields.get('state')).toBe(params.state);
+          expect(fields.has('code')).toBe(false);
+          expect(logout.notifySessionsEnded).toHaveBeenCalledWith(
+            { id: mockRealm.id, name: mockRealm.name },
+            [{ id: 'ended' }],
+          );
+        }
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(updateMany).toHaveBeenCalledWith({
+          where: { id: 'grant', updatedAt },
+          data: { scopes: ['openid', 'profile'] },
+        });
+        const history = tx.userConsentHistory.create.mock.calls[0][0].data;
+        expect(history.scopes).toEqual(['openid', 'profile']);
+        expect(history.metadata.policyVersions).toEqual({ profile: '1' });
+        expect(history.metadata.policyIds).toEqual({ profile: 'original' });
+        expect(history.metadata.acceptedAt).toBe(updatedAt.toISOString());
+        expect(history.metadata.declinedCategories).toEqual({
+          orders: { version: null, policyId: null, scopes: ['orders:read'] },
+        });
+        expect(tx.refreshToken.updateMany).toHaveBeenCalledWith({
+          where: {
+            clientId: mockClient.clientId,
+            session: { userId: mockUser.id, user: { realmId: mockRealm.id } },
+          },
+          data: { revoked: true, rotatedAt: null },
+        });
+        expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(tx.authorizationCode.create).not.toHaveBeenCalled();
+        expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('checks granted scopes before login and before issuing a code', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      const params = { ...validParams, scope: 'profile', resource: API };
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'profile',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, params),
+      ).resolves.toMatchObject({
+        error: 'invalid_scope',
+        description: expect.stringContaining('API scope'),
+      });
+      await expect(
+        service.authorizeWithUser(mockRealm, mockUser, params),
+      ).rejects.toMatchObject({ oauthError: 'invalid_scope' });
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+      mockScopesService.resolveClientScopes.mockResolvedValueOnce([
+        'orders:read',
+      ]);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'orders:read',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, params),
+      ).resolves.toEqual({ resources: [API], scope: 'orders:read' });
+    });
+
+    it('returns access_denied if a saved refusal leaves an implicit API audience without a permission', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'profile' } }],
+        },
+      ]);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'openid',
+        'profile',
+      ]);
+      mockScopesService.getScopeMappers.mockResolvedValueOnce([
+        {
+          mapperType: 'oidc-audience-mapper',
+          config: { 'included.custom.audience': API },
+        },
+      ]);
+      const response = await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        validParams,
+        { approvedScopes: ['openid'] },
+      );
+      const url = new URL(response.redirectUrl!);
+      expect(url.searchParams.get('error')).toBe('access_denied');
+      expect(url.searchParams.get('state')).toBe(validParams.state);
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+    });
+
+    it('checks the actual built-in assignments, including defaults, for a mapped API', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'profile' } }],
+        },
+      ]);
+      const mapper = {
+        mapperType: 'oidc-audience-mapper',
+        config: { 'included.custom.audience': API },
+      };
+      mockScopesService.getScopeMappers
+        .mockResolvedValueOnce([mapper])
+        .mockResolvedValueOnce([mapper]);
+      mockScopesService.resolveClientScopes.mockResolvedValueOnce(['profile']);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, { scope: 'profile' }),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'openid',
+        'profile',
+      ]);
+      await service.authorizeWithUser(mockRealm, mockUser, validParams);
+      expect(prisma.authorizationCode.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ scope: 'openid profile' }),
+      });
+    });
+
+    it('does not count unassigned offline access for a legacy client', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'offline_access' } }],
+        },
+      ]);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([
+        'offline_access',
+      ]);
+      await expect(
+        service.checkTargets(mockRealm, mockClient, {
+          resource: API,
+          scope: 'offline_access',
+        }),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+    });
+
+    it('still checks a URI client ID when audience mappers cannot be loaded', async () => {
+      mockScopesService.getScopeMappers.mockRejectedValueOnce(
+        new Error('unavailable'),
+      );
+      prisma.client.findMany.mockResolvedValue([
+        {
+          resourceIdentifier: API,
+          requireApiScope: true,
+          apiScopes: [{ clientScope: { name: 'orders:read' } }],
+        },
+      ]);
+      await expect(
+        service.checkTargets(
+          mockRealm,
+          { ...mockClient, clientId: API },
+          validParams,
+        ),
+      ).resolves.toMatchObject({ error: 'invalid_scope' });
+    });
+
     it('stores the requested resources on the code', async () => {
       await service.authorizeWithUser(mockRealm, mockUser, {
         ...validParams,
@@ -623,7 +1168,7 @@ describe('OAuthService', () => {
         validParams,
       );
 
-      const url = new URL(redirectUrl);
+      const url = new URL(redirectUrl!);
       expect(url.origin + url.pathname).toBe('https://example.com/callback');
       expect(url.searchParams.get('error')).toBe('access_denied');
       expect(url.searchParams.get('state')).toBe('abc123');
@@ -650,7 +1195,7 @@ describe('OAuthService', () => {
         validParams,
       );
 
-      expect(new URL(redirectUrl).searchParams.get('code')).toHaveLength(64);
+      expect(new URL(redirectUrl!).searchParams.get('code')).toHaveLength(64);
       expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
     });
   });

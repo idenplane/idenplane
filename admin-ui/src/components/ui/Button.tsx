@@ -12,6 +12,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   iconRight?: (props: IconProps) => React.JSX.Element;
   /** Stretch to the full width of the parent. */
   full?: boolean;
+  loading?: boolean;
+  loadingLabel?: string;
 }
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -50,6 +52,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     icon: Icon,
     iconRight: IconRight,
     full,
+    loading = false,
+    loadingLabel,
+    disabled,
     type = 'button',
     className,
     children,
@@ -58,24 +63,41 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const iconCls = iconSizeClasses[size];
+  const content = (
+    <>
+      {Icon && <Icon className={iconCls} />}
+      {children}
+      {IconRight && <IconRight className={iconCls} />}
+    </>
+  );
   return (
     <button
       ref={ref}
       type={type}
       className={cn(
-        'items-center justify-center rounded-lg font-medium leading-none tracking-[-0.005em] whitespace-nowrap transition-all duration-150',
+        'items-center justify-center rounded-lg font-medium leading-none tracking-[-0.005em] whitespace-nowrap motion-safe:transition-all duration-150',
         'cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
         'focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]',
         full ? 'flex w-full' : 'inline-flex',
+        loading && 'relative',
         sizeClasses[size],
         variantClasses[variant],
         className,
       )}
       {...rest}
+      disabled={disabled || loading}
+      aria-busy={loading || rest['aria-busy']}
+      aria-label={loading && loadingLabel ? loadingLabel : rest['aria-label']}
     >
-      {Icon && <Icon className={iconCls} />}
-      {children}
-      {IconRight && <IconRight className={iconCls} />}
+      {loading ? (
+        <>
+          <span className="inline-flex items-center gap-[inherit] opacity-0">{content}</span>
+          <span
+            aria-hidden="true"
+            className={cn('absolute rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin', iconCls)}
+          />
+        </>
+      ) : content}
     </button>
   );
 });

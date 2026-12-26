@@ -252,6 +252,8 @@ export interface Client {
    * token requested with `resource` set to it has it as its `aud`.
    */
   resourceIdentifier?: string | null;
+  apiScopes?: string[];
+  requireApiScope?: boolean;
   /** The application's home page, linked from the account console's "My applications". */
   baseUrl?: string | null;
   /**

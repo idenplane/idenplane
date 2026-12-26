@@ -1,6 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getClients, updateClient } from '../../api/clients';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { Alert, Button, QueryState } from '../../components/ui';
+import { useFormError } from './useFormError';
 import type { Client } from '../../types';
 import { useT } from '../../i18n';
 
@@ -22,6 +26,7 @@ export default function TokenExchangePanel({
 }) {
   const { t } = useT('clients');
   const queryClient = useQueryClient();
+  const notify = useNotify();
   const confidential = client.clientType === 'CONFIDENTIAL';
   const [enabled, setEnabled] = useState(
     (client.grantTypes ?? []).includes(TOKEN_EXCHANGE_GRANT),
@@ -30,19 +35,24 @@ export default function TokenExchangePanel({
     client.tokenExchangeAudiences ?? [],
   );
 
-  const { data: clients } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['clients', realm],
     queryFn: () => getClients(realm),
     enabled: confidential,
   });
-  const candidates = (clients ?? [])
+  const candidates = (query.data ?? [])
     .map((c) => c.clientId)
     .filter((id) => id !== client.clientId)
     .sort();
   // An audience whose client was deleted stays listed until it is unticked.
-  const listed = [...candidates, ...audiences.filter((a) => !candidates.includes(a))];
+  const listed = [
+    ...candidates,
+    ...audiences.filter((a) => !candidates.includes(a)),
+  ];
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    feedback: 'local',
     mutationFn: () => {
       const others = (client.grantTypes ?? []).filter(
         (g) => g !== TOKEN_EXCHANGE_GRANT,
@@ -53,13 +63,16 @@ export default function TokenExchangePanel({
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['client', realm, client.id] });
+      notify('success', ['clients', 'tokenExchange.saved']);
+      queryClient.invalidateQueries({ queryKey: ['client', realm] });
+      queryClient.invalidateQueries({ queryKey: ['clients', realm] });
     },
   });
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    mutation.mutate();
+    if (canWrite && confidential && (!enabled || query.isSuccess))
+      mutation.mutate();
   }
 
   function toggleAudience(id: string, on: boolean) {
@@ -68,22 +81,19 @@ export default function TokenExchangePanel({
     );
   }
 
-  const serverMessage = (() => {
-    const err = mutation.error as {
-      response?: { data?: { message?: string | string[] } };
-    } | null;
-    const message = err?.response?.data?.message;
-    return Array.isArray(message) ? message.join('; ') : message;
-  })();
-
+  const feedback = useFormError(mutation.error);
   return (
     <form
+      id={feedback.formId}
       onSubmit={handleSubmit}
       aria-labelledby="token-exchange-heading"
       className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
       <div>
-        <h2 id="token-exchange-heading" className="text-lg font-semibold text-fg">
+        <h2
+          id="token-exchange-heading"
+          className="text-lg font-semibold text-fg"
+        >
           {t('tokenExchange.title')}
         </h2>
         <p className="mt-1 text-sm text-subtle">
@@ -92,31 +102,49 @@ export default function TokenExchangePanel({
       </div>
 
       {!confidential ? (
-        <p className="text-sm text-muted">{t('tokenExchange.confidentialOnly')}</p>
+        <p className="text-sm text-muted">
+          {t('tokenExchange.confidentialOnly')}
+        </p>
       ) : (
         <>
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
               id="token-exchange-enabled"
+              {...feedback.field('grantTypes')}
               checked={enabled}
-              disabled={!canWrite}
+              disabled={!canWrite || mutation.isPending}
               onChange={(e) => setEnabled(e.target.checked)}
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="token-exchange-enabled" className="text-sm font-medium text-muted">
+            <label
+              htmlFor="token-exchange-enabled"
+              className="text-sm font-medium text-muted"
+            >
               {t('tokenExchange.allow')}
             </label>
           </div>
 
           {enabled && (
-            <fieldset>
+            <fieldset
+              tabIndex={-1}
+              {...feedback.field('tokenExchangeAudiences')}
+            >
               <legend className="mb-1.5 block text-sm font-medium text-muted">
                 {t('tokenExchange.audiences')}
               </legend>
-              {listed.length === 0 ? (
-                <p className="text-sm text-subtle">{t('tokenExchange.noOtherClients')}</p>
-              ) : (
+              <QueryState
+                query={query}
+                loading={t('common:status.loading')}
+                failed={t('list.loadFailed')}
+                empty={
+                  !listed.length && (
+                    <p className="text-sm text-subtle">
+                      {t('tokenExchange.noOtherClients')}
+                    </p>
+                  )
+                }
+              >
                 <div className="max-h-60 space-y-2 overflow-y-auto">
                   {listed.map((id) => (
                     <div key={id} className="flex items-center gap-2">
@@ -124,17 +152,20 @@ export default function TokenExchangePanel({
                         type="checkbox"
                         id={`token-exchange-audience-${id}`}
                         checked={audiences.includes(id)}
-                        disabled={!canWrite}
+                        disabled={!canWrite || mutation.isPending}
                         onChange={(e) => toggleAudience(id, e.target.checked)}
                         className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                       />
-                      <label htmlFor={`token-exchange-audience-${id}`} className="font-mono text-sm text-muted">
+                      <label
+                        htmlFor={`token-exchange-audience-${id}`}
+                        className="font-mono text-sm text-muted"
+                      >
                         {id}
                       </label>
                     </div>
                   ))}
                 </div>
-              )}
+              </QueryState>
               {audiences.length === 0 && (
                 <p className="mt-2 text-xs text-subtle">
                   {t('tokenExchange.noAudience')}
@@ -143,24 +174,17 @@ export default function TokenExchangePanel({
             </fieldset>
           )}
 
-          {mutation.isSuccess && (
-            <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">{t('tokenExchange.saved')}</div>
+          {feedback.error && (
+            <Alert id={feedback.id}>{feedback.error.message}</Alert>
           )}
-          {mutation.isError && (
-            <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {serverMessage ?? t('tokenExchange.saveFailed')}
-            </div>
-          )}
-
           <div className="flex justify-end">
-            <button
+            <Button
               type="submit"
-              disabled={!canWrite || mutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              disabled={!canWrite || (enabled && !query.isSuccess)}
+              loading={mutation.isPending}
             >
-              {mutation.isPending ? t('common:status.saving') : t('tokenExchange.save')}
-
-            </button>
+              {t('tokenExchange.save')}
+            </Button>
           </div>
         </>
       )}

@@ -145,11 +145,11 @@ export class AuthorizationController {
   @ApiOperation({
     summary: 'Decide for a stored user, as the decision API does',
     description:
-      "Builds the subject from the user (attributes, roles, groups, organizations) exactly as the application decision API (`POST /realms/{realm}/authz/decision`) does, without token claims, and returns the decision (PERMIT, DENY or NOT_APPLICABLE), the deciding policy ids and the subject that was evaluated. With `clientId`, that client's scoped policies apply too. Unlike `evaluate`, the subject cannot be made up: use `evaluate` to try a policy against any attributes.",
+      "Builds the subject from the user (attributes, roles, groups, organizations) exactly as the application decision API (`POST /realms/{realm}/authz/decision`) does, without token claims, and returns the decision (PERMIT, DENY or NOT_APPLICABLE), the reason, the deciding policy ids and the subject that was evaluated. With `clientId`, that client's scoped policies apply too. Unlike `evaluate`, the subject cannot be made up: use `evaluate` to try a policy against any attributes.",
   })
   @ApiResponse({
     status: 200,
-    description: '{ decision, policies, subject }',
+    description: '{ decision, reason, policies, subject }',
   })
   @ApiResponse({
     status: 401,
@@ -169,7 +169,7 @@ export class AuthorizationController {
               environment: dto.environment,
             },
           ],
-          { clientId: dto.clientId },
+          { clientId: dto.clientId, includeReason: true },
         )
       : null;
     if (!answer) {

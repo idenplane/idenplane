@@ -9,6 +9,71 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
+A minor release about the admin console: actions say what happened, and features that only the admin API had now have a page. It also starts enforcing several settings that earlier releases stored without applying.
+- **The admin console reports every action.** Pages show progress, success and the reason for a failure, ask before destructive actions, and offer a retry when a page fails to load. English and Arabic.
+- **New in the console:** mTLS certificates, consent and registration settings that take effect, event exports and audit streams, usage and login risk, organization domain verification, user consents, credential policies for non-human identities, and plugin configuration.
+- **An API can require one of its own scopes** before Idenplane issues a token for it. Off by default.
+- **Settings that are now enforced:** SCIM token scopes and switches, required registration fields, consent categories and continuous-risk policies. Read "Before you upgrade".
+- **SDKs:** no SDK changes. The Go SDK and the iOS SDK are tagged 1.7.0 with no change.
+
+### Before you upgrade
+
+- **Database:** one migration, applied on startup. It adds a column to `clients` and a new table, `client_api_scopes`. Existing resource servers keep their behaviour.
+- **SCIM:** a token created with chosen scopes is now limited to them, and the realm's **User Autocreate** and **Group Sync** switches apply. A sync that lacks a permission gets HTTP 403, including when it deactivates users. Tokens created without a scope choice keep full access. Check your tokens and switches first: [SCIM](https://docs.idenplane.com/guides/scim).
+- **Consent categories** defined earlier now appear on the consent screen, and optional ones start unticked. For applications that require consent, users whose consent is older than a published policy version are asked once, and `prompt=none` returns `consent_required` until they answer. Withdrawing a permission ends that application's sessions and revokes its refresh tokens. Access tokens already issued last until they expire. See [Account console](https://docs.idenplane.com/guides/account-console).
+- **Registration:** required fields and patterns are enforced on the hosted page and in the registration API. The API ignores attributes that are not registration fields.
+- **Continuous-risk policies:** a matching policy can now ask for step-up or end a session even when its score is zero. The console marks a policy whose conditions are empty or invalid **Never matches**. Network-context reports need a valid IP address, otherwise HTTP 400.
+- **Non-human identities:** an invalid lifecycle change returns HTTP 409, also through `PUT`. Decommissioning is final and revokes all credentials.
+- **Setup wizard API:** call `POST /setup-wizard/client` with the client ID and redirect URIs before `POST /setup-wizard/complete`. The wizard creates a public client with PKCE and returns no client secret.
+- **Custom claim mappings:** new or changed ones cannot use reserved claim names. New client scopes and protocol mappers accept only `openid-connect`.
+- **Custom themes:** registration templates should render `customAttributes`. Consent templates can offer the category choices. Forms copied from 1.6.1 keep working and approve the whole request. See [Custom themes](https://docs.idenplane.com/guides/custom-themes).
+- **Clusters:** upgrade every instance before you use **Change password** or edit plugin settings. The LDAP sync fix applies once every instance is upgraded.
+
+### Added
+
+- **Resource servers can require one of their own scopes.** Select the API's scopes and turn on **Require an API scope**, or set `apiScopes` and `requireApiScope` in the admin API or Terraform. Realm export and import carry both (IDENP-122).
+- **Admins can change their own password** from the console header or with `POST /admin/auth/change-password`. The admin's other sessions are ended (IDENP-141).
+- **Consent choices.** Users choose optional consent categories when they sign in to an application and can withdraw them in the account console. Admins publish a new policy version to ask again (IDENP-135).
+- **mTLS in the console.** Manage trusted CAs, revoked certificates and the certificates of each client (IDENP-132).
+- **Event exports, audit streams, login risk and usage.** Export login and admin events as JSON or CSV, manage HTTP and syslog streams, and see login risk assessments, API key usage and monthly active users (IDENP-133).
+- **Users.** Unlock a user, send a verification email, remove an authenticator app, edit custom attributes, and view or revoke consents. A realm role lists the users who hold it directly (IDENP-131).
+- **Organizations and federation.** Verify a domain by DNS, edit SSO connections and mappers, and set an LDAP group filter (IDENP-134).
+- **Non-human identities.** Manage credential policies, register up to 1,000 devices at once and issue device certificates (IDENP-134).
+- **Clients, flows and proxy applications.** Set post-logout redirect URIs and step-up requirements, validate a flow, add missing built-in flows and edit an existing proxy application (IDENP-134).
+- **Test a policy before relying on it.** Try a continuous-risk policy against a session or chosen signals, and an authorization policy against a stored or hypothetical user (IDENP-128, IDENP-139).
+- **Plugin configuration.** A super-admin can read and replace a plugin's settings. Anyone with plugin read access can see them, so keep credentials out of them (IDENP-140).
+- **Migration Wizard.** Add missing Authentik group memberships to existing users, and replace an existing realm on import after confirming it (IDENP-138).
+- **A not-found page for browsers**, in English or Arabic (IDENP-123).
+
+### Changed
+
+- A browser that opens the server root is redirected to `/console/`. Scripts, health checks and API clients still get 404. Set `ROOT_REDIRECT_ENABLED=false` to turn it off (IDENP-123).
+- JSON errors for unknown addresses say `Not Found` and no longer repeat the requested address.
+- Scheduled and manual session-risk assessments apply the same conditions, cooldown and actions (IDENP-128).
+- The console offers only the SCIM mappings the server supports. Stored outbound mappings are kept (IDENP-130).
+
+### Fixed
+
+- **The setup wizard creates a working realm, admin and client.** They are created together, answers survive a reload, and the wizard recognises a new installation.
+- **Continuous-risk policies created in the console** no longer save empty conditions that never match (IDENP-128).
+- **A new non-human identity can be activated** in the console (IDENP-127).
+- **Admins can end an impersonation** from the user page, also after a reload (IDENP-129).
+- **A scheduled LDAP sync could run twice in a cluster.** The running sync now keeps its lock, and the provider page shows the last successful sync next to the last attempt.
+- **Sign-in over plain HTTP in Safari** and other WebKit browsers explains the missing secure cookie instead of only saying that the page expired (IDENP-143).
+- **The network number from ip-api** is read correctly and stored in the same format as MaxMind. ip-api reports VPN, proxy and Tor as one proxy flag (IDENP-145).
+- **Hosted registration and the registration API** share the same fields, defaults and validation. An unusable stored rule is skipped with a warning in the log (IDENP-135).
+
+### Security
+
+- SCIM provisioning tokens created with chosen scopes could read and write everything. Their scopes are now enforced on users, groups and Bulk operations (IDENP-130).
+- A permission the user refuses in a consent category is left out at sign-in, code exchange, refresh and device approval. A category that names one organization covers all organization permissions (IDENP-135, IDENP-147).
+
+### Documentation
+
+- **[Protecting an API](https://docs.idenplane.com/guides/protecting-an-api)** says why an API must check `scope` as well as `aud`, and how to require an API scope.
+
 ## [1.6.1] - 2026-12-24
 
 A security release. Upgrade if a resource server decides by the `scope` of machine tokens, in particular Oracle ORDS.

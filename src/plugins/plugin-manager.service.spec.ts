@@ -1,5 +1,11 @@
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+  Logger,
+} from '@nestjs/common';
 import { PluginManagerService } from './plugin-manager.service.js';
+import { MAX_PLUGIN_CONFIG_BYTES } from './plugins.dto.js';
 import { PluginRegistry } from './plugin-registry.js';
 import { PluginLoaderService } from './plugin-loader.service.js';
 import {
@@ -60,6 +66,7 @@ describe('PluginManagerService', () => {
   let prisma: MockPrismaService;
   let registry: PluginRegistry;
   let loader: PluginLoaderService;
+  const publish = jest.fn();
 
   beforeEach(() => {
     prisma = createMockPrismaService();
@@ -75,7 +82,7 @@ describe('PluginManagerService', () => {
     const bus = {
       onMessage: jest.fn(),
       onReset: jest.fn(),
-      publish: jest.fn(),
+      publish,
     };
     service = new PluginManagerService(
       prisma as any,
@@ -308,6 +315,94 @@ describe('PluginManagerService', () => {
     });
   });
 
+  describe('replaceConfig', () => {
+    it('writes just the config on a disabled plugin and uses it at the next enable', async () => {
+      const plugin = makeEventListenerPlugin();
+      registry.register(plugin, false);
+      const config = { routes: ['east', 'north'] };
+      prisma.installedPlugin.update
+        .mockResolvedValueOnce(makeDbRecord({ enabled: false, config }))
+        .mockResolvedValueOnce(makeDbRecord({ enabled: true, config }));
+      prisma.installedPlugin.findUnique
+        .mockResolvedValueOnce(makeDbRecord({ enabled: false, config }))
+        .mockResolvedValueOnce(makeDbRecord({ enabled: true, config }));
+      await service.replaceConfig(plugin.name, config);
+      expect(prisma.installedPlugin.update).toHaveBeenCalledWith({
+        where: { name: plugin.name },
+        data: { config },
+      });
+      expect(publish.mock.calls).toEqual([
+        ['plugin-state', { name: plugin.name }],
+      ]);
+      expect(registry.isEnabled(plugin.name)).toBe(false);
+      expect(plugin.onEnable).not.toHaveBeenCalled();
+      expect(plugin.onDisable).not.toHaveBeenCalled();
+      await service.enablePlugin(plugin.name);
+      expect(plugin.onEnable).toHaveBeenCalledWith(
+        expect.objectContaining({ config }),
+      );
+    });
+
+    it('counts UTF-8 bytes including JSON syntax and accepts the exact limit', async () => {
+      const room = MAX_PLUGIN_CONFIG_BYTES - Buffer.byteLength('{"x":""}');
+      const config = { x: 'م'.repeat(room / 2) };
+      prisma.installedPlugin.update.mockResolvedValue(makeDbRecord({ config }));
+      await service.replaceConfig('test-listener', config);
+      await expect(
+        service.replaceConfig('test-listener', { x: config.x + 'a' }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.installedPlugin.update).toHaveBeenCalledTimes(1);
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns 404 for a missing row and never announces a failed change', async () => {
+      prisma.installedPlugin.update
+        .mockRejectedValueOnce({ code: 'P2025' })
+        .mockRejectedValueOnce(new Error('query included a private value'));
+      await expect(service.replaceConfig('missing', {})).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(service.replaceConfig('test-listener', {})).rejects.toThrow(
+        'Could not save plugin configuration',
+      );
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('clears old settings on a running plugin, isolates hook errors and omits their messages', async () => {
+      const plugin = makeEventListenerPlugin();
+      (loader.discoverAll as jest.Mock).mockResolvedValue([
+        { plugin, sourcePath: '/plugins/test' },
+      ]);
+      const config = { region: 'east' };
+      prisma.installedPlugin.findUnique.mockResolvedValue(
+        makeDbRecord({ config }),
+      );
+      await service.onModuleInit();
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      try {
+        (plugin.onDisable as jest.Mock).mockRejectedValue(
+          new Error(JSON.stringify(config)),
+        );
+        prisma.installedPlugin.update.mockResolvedValue(
+          makeDbRecord({ config: {} }),
+        );
+        await service.replaceConfig(plugin.name, {});
+        expect(plugin.onDisable).toHaveBeenCalledWith(
+          expect.objectContaining({ config }),
+        );
+        expect(plugin.onEnable).toHaveBeenLastCalledWith(
+          expect.objectContaining({ config: {} }),
+        );
+        expect(warn).toHaveBeenCalled();
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('east');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   // ─── enablePlugin ───────────────────────────────────────────────────────
 
   describe('enablePlugin', () => {
@@ -324,6 +419,9 @@ describe('PluginManagerService', () => {
       );
       await service.onModuleInit();
       prisma.installedPlugin.update.mockClear();
+      prisma.installedPlugin.update.mockResolvedValue(
+        makeDbRecord({ fileHash: 'hash-b' }),
+      );
 
       prisma.installedPlugin.findUnique
         .mockResolvedValueOnce(
@@ -614,6 +712,67 @@ describe('PluginManagerService across instances', () => {
     );
     return { registry, plugin, service };
   };
+
+  it('reloads changed settings once per instance and catches up after a missed message', async () => {
+    const prisma = createMockPrismaService();
+    const bus = sharedBus();
+    const a = instance(prisma, bus);
+    const b = instance(prisma, bus);
+    const config = { region: 'east', options: [1, 2] };
+    let stored = makeDbRecord({ config });
+    prisma.installedPlugin.findUnique.mockImplementation(async () => stored);
+    prisma.installedPlugin.update.mockResolvedValue(stored);
+    (a.plugin.onEnable as jest.Mock).mockImplementation(({ config }) => {
+      config.region = 'local';
+    });
+    await a.service.replaceConfig(a.plugin.name, config);
+    await flush();
+    stored = makeDbRecord({ config: { options: [1, 2], region: 'east' } });
+    bus.reset();
+    await flush();
+    for (const { plugin, registry } of [a, b]) {
+      expect(plugin.onDisable).toHaveBeenCalledTimes(1);
+      expect(plugin.onEnable).toHaveBeenCalledTimes(1);
+      expect(registry.isEnabled(plugin.name)).toBe(true);
+    }
+    expect(b.plugin.onEnable).toHaveBeenCalledWith(
+      expect.objectContaining({ config }),
+    );
+    stored = makeDbRecord({ config: { region: 'west' } });
+    bus.reset();
+    await flush();
+    expect(b.plugin.onDisable).toHaveBeenLastCalledWith(
+      expect.objectContaining({ config }),
+    );
+    expect(b.plugin.onEnable).toHaveBeenLastCalledWith(
+      expect.objectContaining({ config: { region: 'west' } }),
+    );
+  });
+
+  it('honours a disable that arrives during a reload', async () => {
+    const prisma = createMockPrismaService();
+    const bus = sharedBus();
+    const { plugin, registry, service } = instance(prisma, bus);
+    let stored = makeDbRecord({ config: { mode: 'on' } });
+    prisma.installedPlugin.update.mockResolvedValue(stored);
+    prisma.installedPlugin.findUnique.mockImplementation(async () => stored);
+    let finish!: () => void;
+    (plugin.onEnable as jest.Mock).mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const save = service.replaceConfig(plugin.name, { mode: 'on' });
+    await flush();
+    expect(plugin.onEnable).toHaveBeenCalled();
+    stored = makeDbRecord({ enabled: false });
+    bus.reset();
+    finish();
+    await save;
+    await flush();
+    expect(registry.isEnabled(plugin.name)).toBe(false);
+    expect(plugin.onDisable).toHaveBeenCalledTimes(2);
+  });
 
   it('stops a plugin on every instance when one of them disables it', async () => {
     const prisma = createMockPrismaService();

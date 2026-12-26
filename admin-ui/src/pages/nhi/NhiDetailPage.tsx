@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getNhiIdentityById,
   updateNhiIdentity,
   deleteNhiIdentity,
+  activateNhiIdentity,
   suspendNhiIdentity,
   reactivateNhiIdentity,
   decommissionNhiIdentity,
@@ -15,6 +16,7 @@ import {
   type NhiPkiRuleField,
 } from '../../api/nhi';
 import type {
+  NhiIdentity,
   NhiIdentityType,
   NhiLifecycleStatus,
   NhiCredential,
@@ -26,9 +28,28 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import NhiOAuthClientPanel from './NhiOAuthClientPanel';
 import NhiRotateCertificateDialog from './NhiRotateCertificateDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { Ltr } from '../../components/ui';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Input,
+  Ltr,
+  QueryState,
+} from '../../components/ui';
+import { isAuthInterruption } from '../../api/client';
+import { normalizeApiError } from '../../api/errors';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { toList } from './listFields';
+import { useFormFailure } from './useFormFailure';
+import CopyValue from './CopyValue';
+import DeviceCertificate from './DeviceCertificate';
 import { useFormat, useT, type TranslationKey } from '../../i18n';
-import { credentialTypeKeys, identityTypeBadgeKeys, lifecycleStatusKeys } from './labels';
+import {
+  credentialTypeKeys,
+  identityTypeBadgeKeys,
+  lifecycleStatusKeys,
+} from './labels';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -46,6 +67,20 @@ const statusColors: Record<NhiLifecycleStatus, string> = {
   DECOMMISSIONED: 'bg-sunken text-muted',
 };
 
+const lifecycleActions = {
+  activate: activateNhiIdentity,
+  suspend: suspendNhiIdentity,
+  reactivate: reactivateNhiIdentity,
+  decommission: decommissionNhiIdentity,
+};
+
+const nextAction = {
+  PROVISIONING: { action: 'activate', pending: 'detail.activating' },
+  ACTIVE: { action: 'suspend', pending: 'detail.suspending' },
+  SUSPENDED: { action: 'reactivate', pending: 'detail.reactivating' },
+  DECOMMISSIONED: null,
+} as const;
+
 const credentialTypeColors: Record<NhiCredentialType, string> = {
   API_KEY: 'bg-accent-soft text-accent',
   CERTIFICATE: 'bg-emerald-100 text-emerald-700',
@@ -54,14 +89,38 @@ const credentialTypeColors: Record<NhiCredentialType, string> = {
   OAUTH: 'bg-rose-100 text-rose-700',
 };
 
-const credentialStatusBadges: Record<NhiCredentialStatus, { label: TranslationKey<'nhi'>; className: string }> = {
-  active: { label: 'credentials.status.active', className: 'bg-success-soft text-success-fg' },
-  grace: { label: 'credentials.status.grace', className: 'bg-warning-soft text-warning-fg' },
-  revoked: { label: 'credentials.status.revoked', className: 'bg-danger-soft text-danger-fg' },
-  expired: { label: 'credentials.status.expired', className: 'bg-sunken text-muted' },
-  not_yet_valid: { label: 'credentials.status.notYetValid', className: 'bg-warning-soft text-warning-fg' },
-  disabled: { label: 'credentials.status.disabled', className: 'bg-sunken text-muted' },
-  identity_inactive: { label: 'credentials.status.identityInactive', className: 'bg-sunken text-muted' },
+const credentialStatusBadges: Record<
+  NhiCredentialStatus,
+  { label: TranslationKey<'nhi'>; className: string }
+> = {
+  active: {
+    label: 'credentials.status.active',
+    className: 'bg-success-soft text-success-fg',
+  },
+  grace: {
+    label: 'credentials.status.grace',
+    className: 'bg-warning-soft text-warning-fg',
+  },
+  revoked: {
+    label: 'credentials.status.revoked',
+    className: 'bg-danger-soft text-danger-fg',
+  },
+  expired: {
+    label: 'credentials.status.expired',
+    className: 'bg-sunken text-muted',
+  },
+  not_yet_valid: {
+    label: 'credentials.status.notYetValid',
+    className: 'bg-warning-soft text-warning-fg',
+  },
+  disabled: {
+    label: 'credentials.status.disabled',
+    className: 'bg-sunken text-muted',
+  },
+  identity_inactive: {
+    label: 'credentials.status.identityInactive',
+    className: 'bg-sunken text-muted',
+  },
 };
 
 const pkiRuleLabels: Record<NhiPkiRuleField, TranslationKey<'nhi'>> = {
@@ -89,6 +148,7 @@ const EMPTY_CREDENTIAL_FORM = {
   credentialType: 'API_KEY' as NhiCredentialType,
   name: '',
   expiresAt: '',
+  allowedIpRanges: '',
   rotationRequired: false,
   tlsAuthMode: '' as '' | NhiTlsAuthMode,
   certificatePem: '',
@@ -115,7 +175,9 @@ function jwtFields(form: typeof EMPTY_CREDENTIAL_FORM) {
     ...(form.jwtIssuer ? { jwtIssuer: form.jwtIssuer } : {}),
     ...(form.jwtSubject ? { jwtSubject: form.jwtSubject } : {}),
     ...(form.jwtAudience ? { jwtAudience: form.jwtAudience } : {}),
-    ...(form.jwtSigningAlgorithm ? { jwtSigningAlgorithm: form.jwtSigningAlgorithm } : {}),
+    ...(form.jwtSigningAlgorithm
+      ? { jwtSigningAlgorithm: form.jwtSigningAlgorithm }
+      : {}),
     ...(form.jwtMaxAssertionLifetime
       ? { jwtMaxAssertionLifetime: Number(form.jwtMaxAssertionLifetime) }
       : {}),
@@ -125,33 +187,71 @@ function jwtFields(form: typeof EMPTY_CREDENTIAL_FORM) {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function NhiDetailPage() {
+  const { t } = useT('nhi');
+  const { name, id } = useParams<{ name: string; id: string }>();
+  const query = useQuery({
+    queryKey: ['nhi-identity', name, id],
+    queryFn: () => getNhiIdentityById(name!, id!),
+    enabled: !!name && !!id,
+    meta: { feedback: 'local' },
+  });
+  return (
+    <QueryState
+      query={query}
+      loading={t('detail.loading')}
+      failed={t('detail.loadFailed')}
+      notFound={t('detail.notFound')}
+    >
+      {name && id && query.data && (
+        <IdentityDetails
+          key={`${name}/${id}`}
+          identity={query.data}
+          name={name}
+          id={id}
+        />
+      )}
+    </QueryState>
+  );
+}
+
+function IdentityDetails({
+  identity,
+  name,
+  id,
+}: {
+  identity: NhiIdentity;
+  name: string;
+  id: string;
+}) {
   const canWrite = useCanWriteRealm();
   const { t, rich } = useT('nhi');
   const format = useFormat();
-  const { name, id } = useParams<{ name: string; id: string }>();
+  const notify = useNotify();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [showDelete, setShowDelete] = useState(false);
   const [showCreateCredential, setShowCreateCredential] = useState(false);
-  const [selectedCredentialId, setSelectedCredentialId] = useState<string | null>(null);
-  const [newCredentialResult, setNewCredentialResult] = useState<{ key: string } | null>(null);
-  const [rotatingCredential, setRotatingCredential] = useState<NhiCredential | null>(null);
+  const [revoking, setRevoking] = useState<NhiCredential | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    'suspend' | 'decommission' | null
+  >(null);
+  const [rotatingCredential, setRotatingCredential] =
+    useState<NhiCredential | null>(null);
 
   // Create credential form state
   const [credForm, setCredForm] = useState(EMPTY_CREDENTIAL_FORM);
 
-  const { data: identity, isLoading } = useQuery({
-    queryKey: ['nhi-identity', name, id],
-    queryFn: () => getNhiIdentityById(name!, id!),
-    enabled: !!name && !!id,
-  });
-
-  const { data: credentials } = useQuery({
+  const credentialQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['nhi-credentials', name, id],
-    queryFn: () => getNhiCredentials(name!, id!),
-    enabled: !!name && !!id,
+    queryFn: () => getNhiCredentials(name, id),
   });
+  const credentials = credentialQuery.data ?? [];
+  function refreshCredentials() {
+    queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
+    queryClient.invalidateQueries({ queryKey: ['nhi-rotation-status', name] });
+  }
 
   const [form, setForm] = useState({
     name: '',
@@ -162,85 +262,117 @@ export default function NhiDetailPage() {
 
   // Seed the editable form from fetched data when the loaded identity changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededIdentity, setSeededIdentity] = useState(identity);
-  if (identity && identity !== seededIdentity) {
+  const [seededIdentity, setSeededIdentity] = useState<typeof identity>();
+  if (identity !== seededIdentity) {
     setSeededIdentity(identity);
-    setForm({
-      name: identity.name || '',
-      description: identity.description || '',
-      agentPurpose: identity.agentPurpose || '',
-      enabled: identity.enabled,
-    });
+    // A lifecycle-only change should leave unsaved settings in the form.
+    if (
+      !seededIdentity ||
+      identity.lifecycleStatus === 'DECOMMISSIONED' ||
+      identity.name !== seededIdentity.name ||
+      identity.description !== seededIdentity.description ||
+      identity.agentPurpose !== seededIdentity.agentPurpose ||
+      identity.enabled !== seededIdentity.enabled
+    ) {
+      setForm({
+        name: identity.name || '',
+        description: identity.description || '',
+        agentPurpose: identity.agentPurpose || '',
+        enabled: identity.enabled,
+      });
+    }
   }
 
-  const updateMutation = useMutation({
+  const updateMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: () =>
-      updateNhiIdentity(name!, id!, {
+      updateNhiIdentity(name, id, {
         name: form.name,
         description: form.description || null,
         agentPurpose: form.agentPurpose || null,
         enabled: form.enabled,
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      notify('success', ['nhi', 'detail.updated']);
       queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
       queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
+      if (updated.enabled !== identity.enabled) {
+        queryClient.invalidateQueries({
+          queryKey: ['nhi-credentials', name, id],
+        });
+      }
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: () => deleteNhiIdentity(name!, id!),
+  const updateFailure = useFormFailure(
+    updateMutation.error,
+    t('detail.updateFailed'),
+  );
+
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: () => deleteNhiIdentity(name, id),
     onSuccess: () => {
+      notify('success', ['nhi', 'detail.deleted']);
       queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
+      queryClient.invalidateQueries({
+        queryKey: ['nhi-rotation-status', name],
+      });
       navigate(`/console/realms/${name}/nhi`);
     },
   });
 
-  const suspendMutation = useMutation({
-    mutationFn: () => suspendNhiIdentity(name!, id!),
-    onSuccess: () => {
+  const lifecycle = useActionMutation({
+    feedback: 'local',
+    mutationKey: ['nhi-lifecycle', name, id],
+    mutationFn: (action: keyof typeof lifecycleActions) =>
+      lifecycleActions[action](name, id),
+    onSuccess: async (updated, action) => {
+      const queryKey = ['nhi-identity', name, id];
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, updated);
+      notify('success', ['nhi', `detail.${action}Success`]);
+    },
+    onError: () => {
+      // Another admin may have changed the status since this page loaded.
       queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
     },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
+      refreshCredentials();
+      queryClient.invalidateQueries({ queryKey: ['nhi-audit-logs', name] });
+    },
   });
 
-  const reactivateMutation = useMutation({
-    mutationFn: () => reactivateNhiIdentity(name!, id!),
+  const revokeCredentialMutation = useActionMutation({
+    feedback: 'local',
+    mutationFn: (credentialId: string) =>
+      revokeNhiCredential(name, id, credentialId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
+      notify('success', ['nhi', 'credentials.revoked']);
+      refreshCredentials();
     },
   });
 
-  const decommissionMutation = useMutation({
-    mutationFn: () => decommissionNhiIdentity(name!, id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-identity', name, id] });
-    },
+  const rotateCredentialMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationFn: (credentialId: string) =>
+      rotateNhiCredential(name, id, credentialId),
+    onSuccess: refreshCredentials,
   });
 
-  const revokeCredentialMutation = useMutation({
-    mutationFn: (credentialId: string) => revokeNhiCredential(name!, id!, credentialId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
-      setSelectedCredentialId(null);
-    },
-  });
-
-  const rotateCredentialMutation = useMutation({
-    mutationFn: (credentialId: string) => rotateNhiCredential(name!, id!, credentialId),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
-      if (data.newCredential.plainKey) {
-        setNewCredentialResult({ key: data.newCredential.plainKey });
-      }
-      setSelectedCredentialId(null);
-    },
-  });
-
-  const createCredentialMutation = useMutation({
+  const createCredentialMutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () =>
-      createNhiCredential(name!, id!, {
+      createNhiCredential(name, id, {
         credentialType: credForm.credentialType,
         name: credForm.name,
         expiresAt: credForm.expiresAt || undefined,
+        allowedIpRanges: credForm.allowedIpRanges
+          ? toList(credForm.allowedIpRanges)
+          : undefined,
         rotationRequired: credForm.rotationRequired,
         ...(credForm.credentialType === 'CERTIFICATE' && credForm.tlsAuthMode
           ? { tlsAuthMode: credForm.tlsAuthMode }
@@ -250,51 +382,53 @@ export default function NhiDetailPage() {
         credForm.certificatePem
           ? { certificatePem: credForm.certificatePem }
           : {}),
-        ...(credForm.credentialType === 'CERTIFICATE' && credForm.tlsAuthMode === 'PKI'
+        ...(credForm.credentialType === 'CERTIFICATE' &&
+        credForm.tlsAuthMode === 'PKI'
           ? { [credForm.ruleField]: credForm.ruleValue }
           : {}),
         ...(credForm.credentialType === 'JWT' ? jwtFields(credForm) : {}),
       }),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
+      refreshCredentials();
       setShowCreateCredential(false);
       setCredForm(EMPTY_CREDENTIAL_FORM);
-      // API_KEY and OAUTH credentials: the secret, shown once.
-      if (data.plainKey) {
-        setNewCredentialResult({ key: data.plainKey });
-      }
+      if (!data.plainKey) notify('success', ['nhi', 'credentials.created']);
     },
   });
+  const createFailure = useFormFailure(
+    createCredentialMutation.error,
+    t('credentialForm.failed'),
+  );
+  const newKey =
+    createCredentialMutation.data?.plainKey ??
+    rotateCredentialMutation.data?.newCredential.plainKey;
+
+  function dismissKey() {
+    createCredentialMutation.reset();
+    rotateCredentialMutation.reset();
+  }
+
+  function closeCredentialForm() {
+    if (createCredentialMutation.isPending) return;
+    setShowCreateCredential(false);
+    setCredForm(EMPTY_CREDENTIAL_FORM);
+    createCredentialMutation.reset();
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    updateMutation.mutate();
+    if (canWrite && !isDecommissioned && !identityBusy) updateMutation.mutate();
   }
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">{t('detail.loading')}</div>
-      </div>
-    );
-  }
-
-  if (!identity) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {t('detail.notFound')}
-      </div>
-    );
-  }
-
-  const isActive = identity.lifecycleStatus === 'ACTIVE';
-  const isSuspended = identity.lifecycleStatus === 'SUSPENDED';
   const isDecommissioned = identity.lifecycleStatus === 'DECOMMISSIONED';
+  const next = nextAction[identity.lifecycleStatus];
+  const identityBusy =
+    lifecycle.isPending || updateMutation.isPending || deleteMutation.isPending;
 
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-fg">{identity.name}</h1>
@@ -316,60 +450,74 @@ export default function NhiDetailPage() {
           <p className="mt-1 text-sm text-subtle">
             {identity.description || t('detail.noDescription')}
             {identity.certificateFingerprint && (
-              <span className="ms-2 text-success">· {t('detail.certificateActive')}</span>
+              <span className="ms-2 text-success">
+                · {t('detail.certificateRecorded')}
+              </span>
             )}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isDecommissioned && (
-            <>
-              {isActive && canWrite && (
-                <button
-                  onClick={() => suspendMutation.mutate()}
-                  disabled={suspendMutation.isPending}
-                  className="rounded-md border border-warning-soft px-4 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft disabled:opacity-50"
-                >
-                  {suspendMutation.isPending ? t('detail.suspending') : t('detail.suspend')}
-                </button>
-              )}
-              {isSuspended && canWrite && (
-                <button
-                  onClick={() => reactivateMutation.mutate()}
-                  disabled={reactivateMutation.isPending}
-                  className="rounded-md border border-success-soft px-4 py-2 text-sm font-medium text-success-fg hover:bg-success-soft disabled:opacity-50"
-                >
-                  {reactivateMutation.isPending ? t('detail.reactivating') : t('detail.reactivate')}
-                </button>
-              )}
-              {canWrite && (
-                <button
-                  onClick={() => decommissionMutation.mutate()}
-                  disabled={decommissionMutation.isPending}
-                  className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
-                >
-                  {decommissionMutation.isPending ? t('detail.decommissioning') : t('detail.decommission')}
-                </button>
-              )}
-            </>
-          )}
-          {!isDecommissioned && canWrite && (
-            <button
+        {next && canWrite && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() =>
+                next.action === 'suspend'
+                  ? setConfirmAction('suspend')
+                  : lifecycle.mutate(next.action)
+              }
+              disabled={identityBusy}
+              loading={
+                lifecycle.isPending && lifecycle.variables === next.action
+              }
+              loadingLabel={t(next.pending)}
+            >
+              {t(`detail.${next.action}`)}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => setConfirmAction('decommission')}
+              disabled={identityBusy}
+              loading={
+                lifecycle.isPending && lifecycle.variables === 'decommission'
+              }
+              loadingLabel={t('detail.decommissioning')}
+            >
+              {t('detail.decommission')}
+            </Button>
+            <Button
+              variant="danger"
               onClick={() => setShowDelete(true)}
-              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
+              disabled={identityBusy}
+              loading={deleteMutation.isPending}
             >
               {t('common:actions.delete')}
-            </button>
-          )}
-        </div>
+            </Button>
+          </div>
+        )}
       </div>
+
+      {identity.lifecycleStatus === 'ACTIVE' && !identity.enabled && (
+        <p className="text-sm text-warning-fg">{t('detail.disabledHint')}</p>
+      )}
+      {lifecycle.isError &&
+        (lifecycle.variables === 'activate' ||
+          lifecycle.variables === 'reactivate') &&
+        !isAuthInterruption(lifecycle.error) && (
+          <Alert title={t(`detail.${lifecycle.variables}Failed`)}>
+            {normalizeApiError(lifecycle.error, {}).message}
+          </Alert>
+        )}
 
       {/* Settings form */}
       <form
+        id={updateFailure.id}
         onSubmit={handleSubmit}
         className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
-        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
+        <h2 className="text-lg font-semibold text-fg">
+          {t('detail.settings')}
+        </h2>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -381,10 +529,11 @@ export default function NhiDetailPage() {
             </label>
             <input
               id="field-nhi-name"
+              {...updateFailure.field('name')}
               type="text"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              disabled={isDecommissioned}
+              disabled={isDecommissioned || !canWrite || identityBusy}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-subtle"
             />
           </div>
@@ -397,10 +546,13 @@ export default function NhiDetailPage() {
             </label>
             <input
               id="field-nhi-agentPurpose"
+              {...updateFailure.field('agentPurpose')}
               type="text"
               value={form.agentPurpose}
-              onChange={(e) => setForm({ ...form, agentPurpose: e.target.value })}
-              disabled={isDecommissioned}
+              onChange={(e) =>
+                setForm({ ...form, agentPurpose: e.target.value })
+              }
+              disabled={isDecommissioned || !canWrite || identityBusy}
               placeholder={t('detail.agentPurposePlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-subtle"
             />
@@ -416,9 +568,10 @@ export default function NhiDetailPage() {
           </label>
           <textarea
             id="field-nhi-description"
+            {...updateFailure.field('description')}
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
-            disabled={isDecommissioned}
+            disabled={isDecommissioned || !canWrite || identityBusy}
             rows={2}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:cursor-not-allowed disabled:bg-sunken disabled:text-subtle"
           />
@@ -429,9 +582,10 @@ export default function NhiDetailPage() {
             <input
               type="checkbox"
               id="nhi-enabled"
+              {...updateFailure.field('enabled')}
               checked={form.enabled}
               onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-              disabled={isDecommissioned}
+              disabled={isDecommissioned || !canWrite || identityBusy}
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent disabled:cursor-not-allowed"
             />
             <label
@@ -446,7 +600,9 @@ export default function NhiDetailPage() {
         {/* Permission Scopes */}
         {identity.permissionScopes && identity.permissionScopes.length > 0 && (
           <div className="border-t border-line pt-4">
-            <h3 className="mb-2 text-sm font-medium text-fg">{t('detail.permissionScopes')}</h3>
+            <h3 className="mb-2 text-sm font-medium text-fg">
+              {t('detail.permissionScopes')}
+            </h3>
             <div className="flex flex-wrap gap-2">
               {identity.permissionScopes.map((scope) => (
                 <span
@@ -463,7 +619,9 @@ export default function NhiDetailPage() {
         {/* Tags */}
         {identity.tags && identity.tags.length > 0 && (
           <div className="border-t border-line pt-4">
-            <h3 className="mb-2 text-sm font-medium text-fg">{t('detail.tags')}</h3>
+            <h3 className="mb-2 text-sm font-medium text-fg">
+              {t('detail.tags')}
+            </h3>
             <div className="flex flex-wrap gap-2">
               {identity.tags.map((tag) => (
                 <span
@@ -477,36 +635,29 @@ export default function NhiDetailPage() {
           </div>
         )}
 
-        {updateMutation.isSuccess && (
-          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            {t('detail.updated')}
-          </div>
-        )}
-
-        {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {t('detail.updateFailed')}
-          </div>
-        )}
+        {updateFailure.alert}
 
         {!canWrite && (
           <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
-          <button
+          <Button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending || isDecommissioned}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            disabled={!canWrite || identityBusy || isDecommissioned}
+            loading={updateMutation.isPending}
+            loadingLabel={t('common:status.saving')}
           >
-            {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
-          </button>
+            {t('common:actions.saveChanges')}
+          </Button>
         </div>
       </form>
 
       {/* Certificate info */}
       {identity.certificateFingerprint && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">{t('certificate.title')}</h2>
+          <h2 className="text-lg font-semibold text-fg">
+            {t('certificate.title')}
+          </h2>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
             <div>
               <dt className="text-subtle">{t('certificate.fingerprint')}</dt>
@@ -542,25 +693,61 @@ export default function NhiDetailPage() {
         </div>
       )}
 
-      <NhiOAuthClientPanel realmName={name!} identityId={id!} readOnly={isDecommissioned || !canWrite} />
+      <NhiOAuthClientPanel
+        realmName={name}
+        identityId={id}
+        readOnly={isDecommissioned || !canWrite}
+      />
 
       {/* Credentials section */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-fg">{t('credentials.title')}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-fg">
+            {t('credentials.title')}
+          </h2>
           {!isDecommissioned && canWrite && (
-            <button
-              onClick={() => setShowCreateCredential(true)}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
-            >
-              {t('credentials.create')}
-            </button>
+            <>
+              <Button
+                disabled={!!newKey}
+                onClick={() => setShowCreateCredential(true)}
+              >
+                {t('credentials.create')}
+              </Button>
+              <DeviceCertificate
+                realm={name}
+                identityId={id}
+                name={identity.name}
+              />
+            </>
           )}
         </div>
-
-        {credentials && credentials.length > 0 ? (
-          <div className="overflow-hidden rounded-lg border border-line">
-            <table className="min-w-full divide-y divide-line" aria-label={t('credentials.title')}>
+        {newKey && canWrite && !isDecommissioned && (
+          <div className="space-y-3 rounded-md bg-success-soft p-4 text-sm text-success-fg">
+            <p role="status">{t('newCredential.notice')}</p>
+            <code className="block break-all rounded-md bg-surface p-3 text-fg">
+              <Ltr>{newKey}</Ltr>
+            </code>
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyValue value={newKey} />
+              <Button variant="secondary" size="sm" onClick={dismissKey}>
+                {t('common:actions.dismiss')}
+              </Button>
+            </div>
+          </div>
+        )}
+        <QueryState
+          query={credentialQuery}
+          loading={t('credentials.loading')}
+          failed={t('credentials.loadFailed')}
+          empty={
+            !credentials.length && <EmptyState title={t('credentials.empty')} />
+          }
+        >
+          <div className="overflow-x-auto rounded-lg border border-line">
+            <table
+              className="min-w-full divide-y divide-line"
+              aria-label={t('credentials.title')}
+            >
               <thead className="bg-sunken">
                 <tr>
                   <th
@@ -600,7 +787,9 @@ export default function NhiDetailPage() {
                     {t('credentials.col.rotation')}
                   </th>
                   <th scope="col" className="relative px-4 py-3">
-                    <span className="sr-only">{t('credentials.col.actions')}</span>
+                    <span className="sr-only">
+                      {t('credentials.col.actions')}
+                    </span>
                   </th>
                 </tr>
               </thead>
@@ -609,6 +798,11 @@ export default function NhiDetailPage() {
                   <tr key={cred.id}>
                     <td className="whitespace-nowrap px-4 py-3 text-sm font-medium text-fg">
                       {cred.name}
+                      {cred.certSubject && (
+                        <p className="text-xs text-subtle">
+                          <Ltr>{cred.certSubject}</Ltr>
+                        </p>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm">
                       <span
@@ -618,26 +812,58 @@ export default function NhiDetailPage() {
                       >
                         {t(credentialTypeKeys[cred.credentialType])}
                       </span>
+                      {(cred.credentialType === 'CERTIFICATE' ||
+                        cred.credentialType === 'MTLS') && (
+                        <p className="mt-1 text-xs text-muted">
+                          {cred.tlsAuthMode === 'SELF_SIGNED'
+                            ? t('credentials.selfSigned')
+                            : cred.tlsAuthMode === 'PKI'
+                              ? t('credentials.pki')
+                              : t('credentialForm.clientAuthNone')}
+                        </p>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm font-mono text-subtle">
-                      {cred.keyPrefix ? <Ltr>{cred.keyPrefix}</Ltr> : '—'}
+                      {cred.certThumbprintS256 ? (
+                        <Ltr className="block max-w-44 whitespace-normal break-all text-xs">
+                          {t('credentials.thumbprint', {
+                            value: cred.certThumbprintS256,
+                          })}
+                        </Ltr>
+                      ) : cred.keyPrefix ? (
+                        <Ltr>{cred.keyPrefix}</Ltr>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
+                      {cred.certNotAfter && (
+                        <p>
+                          {t('certificate.validUntil')}{' '}
+                          {format.dateTime(cred.certNotAfter)}
+                        </p>
+                      )}
                       {cred.expiresAt
                         ? format.date(cred.expiresAt)
-                        : t('credentials.never')}
+                        : !cred.certNotAfter && t('credentials.never')}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm">
-                      {cred.status ? (
+                      {cred.status && !cred.revoked ? (
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                             credentialStatusBadges[cred.status].className
                           }`}
                           title={
                             cred.status === 'grace' && cred.rotationGraceUntil
-                              ? t('credentials.worksUntil', { date: format.dateTime(cred.rotationGraceUntil) })
+                              ? t('credentials.worksUntil', {
+                                  date: format.dateTime(
+                                    cred.rotationGraceUntil,
+                                  ),
+                                })
                               : cred.tlsAuthMode === 'SELF_SIGNED'
-                                ? t('credentials.thumbprint', { value: cred.certThumbprintS256 ?? '' })
+                                ? t('credentials.thumbprint', {
+                                    value: cred.certThumbprintS256 ?? '',
+                                  })
                                 : undefined
                           }
                         >
@@ -646,6 +872,12 @@ export default function NhiDetailPage() {
                       ) : cred.revoked ? (
                         <span className="inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">
                           {t('credentials.status.revoked')}
+                        </span>
+                      ) : !cred.tlsAuthMode &&
+                        (cred.credentialType === 'CERTIFICATE' ||
+                          cred.credentialType === 'MTLS') ? (
+                        <span className="text-subtle">
+                          {t('credentials.stored')}
                         </span>
                       ) : cred.enabled ? (
                         <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
@@ -659,34 +891,44 @@ export default function NhiDetailPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm">
                       {cred.rotationRequired ? (
-                        <span className="text-warning">{t('credentials.rotationRequired')}</span>
+                        <span className="text-warning">
+                          {t('credentials.rotationRequired')}
+                        </span>
                       ) : (
-                        <span className="text-subtle">{t('credentials.rotationOptional')}</span>
+                        <span className="text-subtle">
+                          {t('credentials.rotationOptional')}
+                        </span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-end text-sm">
                       {!cred.revoked && !isDecommissioned && (
                         <div className="flex items-center justify-end gap-2">
                           {canRotate(cred) && canWrite && (
-                            <button
-                              onClick={() =>
-                                cred.tlsAuthMode
-                                  ? setRotatingCredential(cred)
-                                  : rotateCredentialMutation.mutate(cred.id)
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              onClick={() => setRotatingCredential(cred)}
+                              disabled={!!newKey}
+                              loading={
+                                rotateCredentialMutation.isPending &&
+                                rotatingCredential?.id === cred.id
                               }
-                              disabled={rotateCredentialMutation.isPending}
-                              className="rounded-md border border-line-strong px-2 py-1 text-xs font-medium text-muted hover:bg-hover disabled:opacity-50"
                             >
                               {t('credentials.rotate')}
-                            </button>
+                            </Button>
                           )}
                           {canWrite && (
-                            <button
-                              onClick={() => setSelectedCredentialId(cred.id)}
-                              className="rounded-md border border-danger-soft px-2 py-1 text-xs font-medium text-danger-fg hover:bg-danger-soft"
+                            <Button
+                              size="xs"
+                              variant="danger"
+                              onClick={() => setRevoking(cred)}
+                              loading={
+                                revokeCredentialMutation.isPending &&
+                                revoking?.id === cred.id
+                              }
                             >
                               {t('credentials.revoke')}
-                            </button>
+                            </Button>
                           )}
                         </div>
                       )}
@@ -696,9 +938,7 @@ export default function NhiDetailPage() {
               </tbody>
             </table>
           </div>
-        ) : (
-          <p className="py-4 text-center text-sm text-subtle">{t('credentials.empty')}</p>
-        )}
+        </QueryState>
       </div>
 
       {/* Metadata */}
@@ -719,63 +959,60 @@ export default function NhiDetailPage() {
           </div>
           <div>
             <dt className="text-subtle">{t('metadata.created')}</dt>
-            <dd className="mt-0.5 text-fg">{format.dateTime(identity.createdAt)}</dd>
+            <dd className="mt-0.5 text-fg">
+              {format.dateTime(identity.createdAt)}
+            </dd>
           </div>
           <div>
             <dt className="text-subtle">{t('metadata.updated')}</dt>
-            <dd className="mt-0.5 text-fg">{format.dateTime(identity.updatedAt)}</dd>
+            <dd className="mt-0.5 text-fg">
+              {format.dateTime(identity.updatedAt)}
+            </dd>
           </div>
           {identity.suspendedAt && (
             <div>
               <dt className="text-subtle">{t('metadata.suspendedAt')}</dt>
-              <dd className="mt-0.5 text-fg">{format.dateTime(identity.suspendedAt)}</dd>
+              <dd className="mt-0.5 text-fg">
+                {format.dateTime(identity.suspendedAt)}
+              </dd>
             </div>
           )}
           {identity.decommissionedAt && (
             <div>
               <dt className="text-subtle">{t('metadata.decommissionedAt')}</dt>
-              <dd className="mt-0.5 text-fg">{format.dateTime(identity.decommissionedAt)}</dd>
+              <dd className="mt-0.5 text-fg">
+                {format.dateTime(identity.decommissionedAt)}
+              </dd>
             </div>
           )}
         </dl>
       </div>
 
-      {/* New credential result banner */}
-      {newCredentialResult && (
-        <div className="rounded-md border border-success-soft bg-success-soft p-4">
-          <p className="mb-2 text-sm font-medium text-success-fg">
-            {t('newCredential.notice')}
-          </p>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg">
-              <Ltr>{newCredentialResult.key}</Ltr>
-            </code>
-            <button
-              onClick={() => navigator.clipboard.writeText(newCredentialResult.key)}
-              className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
-            >
-              {t('common:actions.copy')}
-            </button>
-            <button
-              onClick={() => setNewCredentialResult(null)}
-              className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
-            >
-              {t('common:actions.dismiss')}
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Create credential dialog */}
-      {showCreateCredential && (
+      {showCreateCredential && canWrite && !isDecommissioned && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setShowCreateCredential(false)} />
-          <div className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-xl">
-            <h3 className="text-lg font-semibold text-fg">{t('credentials.create')}</h3>
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={closeCredentialForm}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-credential-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-lg bg-surface p-6 shadow-xl"
+          >
+            <h3
+              id="create-credential-title"
+              className="text-lg font-semibold text-fg"
+            >
+              {t('credentials.create')}
+            </h3>
             <form
+              id={createFailure.id}
               onSubmit={(e) => {
                 e.preventDefault();
-                createCredentialMutation.mutate();
+                if (!createCredentialMutation.isPending)
+                  createCredentialMutation.mutate();
               }}
               className="mt-4 space-y-4"
             >
@@ -788,14 +1025,22 @@ export default function NhiDetailPage() {
                 </label>
                 <select
                   id="field-cred-type"
+                  {...createFailure.field('credentialType')}
                   value={credForm.credentialType}
                   onChange={(e) =>
-                    setCredForm({ ...credForm, credentialType: e.target.value as NhiCredentialType })
+                    setCredForm({
+                      ...credForm,
+                      credentialType: e.target.value as NhiCredentialType,
+                    })
                   }
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="API_KEY">{t('credentialForm.typeApiKey')}</option>
-                  <option value="CERTIFICATE">{t('credentialForm.typeCertificate')}</option>
+                  <option value="API_KEY">
+                    {t('credentialForm.typeApiKey')}
+                  </option>
+                  <option value="CERTIFICATE">
+                    {t('credentialForm.typeCertificate')}
+                  </option>
                   <option value="JWT">{t('credentialForm.typeJwt')}</option>
                   <option value="OAUTH">{t('credentialForm.typeOauth')}</option>
                 </select>
@@ -810,9 +1055,12 @@ export default function NhiDetailPage() {
                 </label>
                 <input
                   id="field-cred-name"
+                  {...createFailure.field('name')}
                   type="text"
                   value={credForm.name}
-                  onChange={(e) => setCredForm({ ...credForm, name: e.target.value })}
+                  onChange={(e) =>
+                    setCredForm({ ...credForm, name: e.target.value })
+                  }
                   required
                   placeholder={t('credentialForm.namePlaceholder')}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -822,20 +1070,33 @@ export default function NhiDetailPage() {
               {credForm.credentialType === 'CERTIFICATE' && (
                 <>
                   <div>
-                    <label htmlFor="field-cred-tls-mode" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-tls-mode"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.clientAuth')}
                     </label>
                     <select
                       id="field-cred-tls-mode"
+                      {...createFailure.field('tlsAuthMode')}
                       value={credForm.tlsAuthMode}
                       onChange={(e) =>
-                        setCredForm({ ...credForm, tlsAuthMode: e.target.value as '' | NhiTlsAuthMode })
+                        setCredForm({
+                          ...credForm,
+                          tlsAuthMode: e.target.value as '' | NhiTlsAuthMode,
+                        })
                       }
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     >
-                      <option value="">{t('credentialForm.clientAuthNone')}</option>
-                      <option value="SELF_SIGNED">{t('credentialForm.clientAuthSelfSigned')}</option>
-                      <option value="PKI">{t('credentialForm.clientAuthPki')}</option>
+                      <option value="">
+                        {t('credentialForm.clientAuthNone')}
+                      </option>
+                      <option value="SELF_SIGNED">
+                        {t('credentialForm.clientAuthSelfSigned')}
+                      </option>
+                      <option value="PKI">
+                        {t('credentialForm.clientAuthPki')}
+                      </option>
                     </select>
                   </div>
                   {credForm.tlsAuthMode === 'PKI' ? (
@@ -844,44 +1105,66 @@ export default function NhiDetailPage() {
                         aria-label={t('credentialForm.rule')}
                         value={credForm.ruleField}
                         onChange={(e) =>
-                          setCredForm({ ...credForm, ruleField: e.target.value as NhiPkiRuleField })
+                          setCredForm({
+                            ...credForm,
+                            ruleField: e.target.value as NhiPkiRuleField,
+                          })
                         }
                         className="rounded-md border border-line-strong px-2 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                       >
-                        {(Object.keys(pkiRuleLabels) as NhiPkiRuleField[]).map((field) => (
-                          <option key={field} value={field}>
-                            {t(pkiRuleLabels[field])}
-                          </option>
-                        ))}
+                        {(Object.keys(pkiRuleLabels) as NhiPkiRuleField[]).map(
+                          (field) => (
+                            <option key={field} value={field}>
+                              {t(pkiRuleLabels[field])}
+                            </option>
+                          ),
+                        )}
                       </select>
                       <input
                         aria-label={t('credentialForm.ruleValue')}
+                        {...createFailure.field(credForm.ruleField)}
                         dir="ltr"
                         type="text"
                         required
                         value={credForm.ruleValue}
-                        onChange={(e) => setCredForm({ ...credForm, ruleValue: e.target.value })}
+                        onChange={(e) =>
+                          setCredForm({
+                            ...credForm,
+                            ruleValue: e.target.value,
+                          })
+                        }
                         placeholder={t('credentialForm.ruleValuePlaceholder')}
                         className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                       />
                     </div>
                   ) : (
                     <div>
-                      <label htmlFor="field-cred-pem" className="mb-1.5 block text-sm font-medium text-muted">
+                      <label
+                        htmlFor="field-cred-pem"
+                        className="mb-1.5 block text-sm font-medium text-muted"
+                      >
                         {t('credentialForm.certificatePem')}
                       </label>
                       <textarea
                         id="field-cred-pem"
+                        {...createFailure.field('certificatePem')}
                         rows={5}
                         required={credForm.tlsAuthMode === 'SELF_SIGNED'}
                         value={credForm.certificatePem}
-                        onChange={(e) => setCredForm({ ...credForm, certificatePem: e.target.value })}
+                        onChange={(e) =>
+                          setCredForm({
+                            ...credForm,
+                            certificatePem: e.target.value,
+                          })
+                        }
                         dir="ltr"
                         translate="no"
                         placeholder="-----BEGIN CERTIFICATE-----"
                         className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-xs shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                       />
-                      <p className="mt-1 text-xs text-subtle">{t('certificateOnlyHint')}</p>
+                      <p className="mt-1 text-xs text-subtle">
+                        {t('certificateOnlyHint')}
+                      </p>
                     </div>
                   )}
                 </>
@@ -890,11 +1173,15 @@ export default function NhiDetailPage() {
               {credForm.credentialType === 'JWT' && (
                 <>
                   <div>
-                    <label htmlFor="field-cred-jwt-keys" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-keys"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.publicKeys')}
                     </label>
                     <select
                       id="field-cred-jwt-keys"
+                      {...createFailure.field('jwksFromIssuer')}
                       value={credForm.jwtKeySource}
                       onChange={(e) =>
                         setCredForm({
@@ -904,9 +1191,15 @@ export default function NhiDetailPage() {
                       }
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     >
-                      <option value="publicKeyPem">{t('credentialForm.keySourcePem')}</option>
-                      <option value="jwksUri">{t('credentialForm.keySourceJwksUri')}</option>
-                      <option value="jwksFromIssuer">{t('credentialForm.keySourceIssuer')}</option>
+                      <option value="publicKeyPem">
+                        {t('credentialForm.keySourcePem')}
+                      </option>
+                      <option value="jwksUri">
+                        {t('credentialForm.keySourceJwksUri')}
+                      </option>
+                      <option value="jwksFromIssuer">
+                        {t('credentialForm.keySourceIssuer')}
+                      </option>
                     </select>
                   </div>
                   {credForm.jwtKeySource === 'jwksFromIssuer' ? (
@@ -918,15 +1211,24 @@ export default function NhiDetailPage() {
                     </p>
                   ) : credForm.jwtKeySource === 'publicKeyPem' ? (
                     <div>
-                      <label htmlFor="field-cred-jwt-pem" className="mb-1.5 block text-sm font-medium text-muted">
+                      <label
+                        htmlFor="field-cred-jwt-pem"
+                        className="mb-1.5 block text-sm font-medium text-muted"
+                      >
                         {t('credentialForm.publicKeyPem')}
                       </label>
                       <textarea
                         id="field-cred-jwt-pem"
+                        {...createFailure.field('publicKeyPem')}
                         rows={5}
                         required
                         value={credForm.jwtPublicKeyPem}
-                        onChange={(e) => setCredForm({ ...credForm, jwtPublicKeyPem: e.target.value })}
+                        onChange={(e) =>
+                          setCredForm({
+                            ...credForm,
+                            jwtPublicKeyPem: e.target.value,
+                          })
+                        }
                         dir="ltr"
                         translate="no"
                         placeholder="-----BEGIN PUBLIC KEY-----"
@@ -938,15 +1240,24 @@ export default function NhiDetailPage() {
                     </div>
                   ) : (
                     <div>
-                      <label htmlFor="field-cred-jwt-uri" className="mb-1.5 block text-sm font-medium text-muted">
+                      <label
+                        htmlFor="field-cred-jwt-uri"
+                        className="mb-1.5 block text-sm font-medium text-muted"
+                      >
                         {t('credentialForm.jwksUri')}
                       </label>
                       <input
                         id="field-cred-jwt-uri"
+                        {...createFailure.field('jwksUri')}
                         type="url"
                         required
                         value={credForm.jwtJwksUri}
-                        onChange={(e) => setCredForm({ ...credForm, jwtJwksUri: e.target.value })}
+                        onChange={(e) =>
+                          setCredForm({
+                            ...credForm,
+                            jwtJwksUri: e.target.value,
+                          })
+                        }
                         dir="ltr"
                         placeholder="https://workload.example.com/jwks.json"
                         className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -954,16 +1265,27 @@ export default function NhiDetailPage() {
                     </div>
                   )}
                   <div>
-                    <label htmlFor="field-cred-jwt-alg" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-alg"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.signingAlgorithm')}
                     </label>
                     <select
                       id="field-cred-jwt-alg"
+                      {...createFailure.field('jwtSigningAlgorithm')}
                       value={credForm.jwtSigningAlgorithm}
-                      onChange={(e) => setCredForm({ ...credForm, jwtSigningAlgorithm: e.target.value })}
+                      onChange={(e) =>
+                        setCredForm({
+                          ...credForm,
+                          jwtSigningAlgorithm: e.target.value,
+                        })
+                      }
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     >
-                      <option value="">{t('credentialForm.anyAlgorithm')}</option>
+                      <option value="">
+                        {t('credentialForm.anyAlgorithm')}
+                      </option>
                       <option value="RS256">RS256</option>
                       <option value="PS256">PS256</option>
                       <option value="PS384">PS384</option>
@@ -972,43 +1294,67 @@ export default function NhiDetailPage() {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="field-cred-jwt-iss" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-iss"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.issuer')}
                     </label>
                     <input
                       id="field-cred-jwt-iss"
+                      {...createFailure.field('jwtIssuer')}
                       type="text"
-                      required={credForm.jwtKeySource === 'jwksFromIssuer' || credForm.jwtSubject !== ''}
+                      required={
+                        credForm.jwtKeySource === 'jwksFromIssuer' ||
+                        credForm.jwtSubject !== ''
+                      }
                       value={credForm.jwtIssuer}
-                      onChange={(e) => setCredForm({ ...credForm, jwtIssuer: e.target.value })}
+                      onChange={(e) =>
+                        setCredForm({ ...credForm, jwtIssuer: e.target.value })
+                      }
                       dir="ltr"
                       placeholder={t('credentialForm.issuerPlaceholder')}
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="field-cred-jwt-aud" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-aud"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.audience')}
                     </label>
                     <input
                       id="field-cred-jwt-aud"
+                      {...createFailure.field('jwtAudience')}
                       type="text"
                       value={credForm.jwtAudience}
-                      onChange={(e) => setCredForm({ ...credForm, jwtAudience: e.target.value })}
+                      onChange={(e) =>
+                        setCredForm({
+                          ...credForm,
+                          jwtAudience: e.target.value,
+                        })
+                      }
                       dir="ltr"
                       placeholder={t('credentialForm.audiencePlaceholder')}
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="field-cred-jwt-sub" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-sub"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.subject')}
                     </label>
                     <input
                       id="field-cred-jwt-sub"
+                      {...createFailure.field('jwtSubject')}
                       type="text"
                       value={credForm.jwtSubject}
-                      onChange={(e) => setCredForm({ ...credForm, jwtSubject: e.target.value })}
+                      onChange={(e) =>
+                        setCredForm({ ...credForm, jwtSubject: e.target.value })
+                      }
                       dir="ltr"
                       placeholder={t('credentialForm.subjectPlaceholder')}
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -1018,21 +1364,32 @@ export default function NhiDetailPage() {
                     </p>
                   </div>
                   <div>
-                    <label htmlFor="field-cred-jwt-lifetime" className="mb-1.5 block text-sm font-medium text-muted">
+                    <label
+                      htmlFor="field-cred-jwt-lifetime"
+                      className="mb-1.5 block text-sm font-medium text-muted"
+                    >
                       {t('credentialForm.maxLifetime')}
                     </label>
                     <input
                       id="field-cred-jwt-lifetime"
+                      {...createFailure.field('jwtMaxAssertionLifetime')}
                       type="number"
                       min={60}
                       max={86400}
                       value={credForm.jwtMaxAssertionLifetime}
-                      onChange={(e) => setCredForm({ ...credForm, jwtMaxAssertionLifetime: e.target.value })}
+                      onChange={(e) =>
+                        setCredForm({
+                          ...credForm,
+                          jwtMaxAssertionLifetime: e.target.value,
+                        })
+                      }
                       placeholder="300"
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     />
                     <p className="mt-1 text-xs text-subtle">
-                      {rich('credentialForm.maxLifetimeHint', { claim: <Ltr>exp</Ltr> })}
+                      {rich('credentialForm.maxLifetimeHint', {
+                        claim: <Ltr>exp</Ltr>,
+                      })}
                     </p>
                   </div>
                 </>
@@ -1047,6 +1404,20 @@ export default function NhiDetailPage() {
                 </p>
               )}
 
+              <Input
+                label={t('credentialForm.allowedIpRanges')}
+                hint={t('credentialForm.ipHint')}
+                dir="ltr"
+                pattern=".*[^\s,].*"
+                value={credForm.allowedIpRanges}
+                onChange={(event) =>
+                  setCredForm({
+                    ...credForm,
+                    allowedIpRanges: event.target.value,
+                  })
+                }
+                {...createFailure.field('allowedIpRanges')}
+              />
               <div>
                 <label
                   htmlFor="field-cred-expires"
@@ -1056,9 +1427,12 @@ export default function NhiDetailPage() {
                 </label>
                 <input
                   id="field-cred-expires"
+                  {...createFailure.field('expiresAt')}
                   type="date"
                   value={credForm.expiresAt}
-                  onChange={(e) => setCredForm({ ...credForm, expiresAt: e.target.value })}
+                  onChange={(e) =>
+                    setCredForm({ ...credForm, expiresAt: e.target.value })
+                  }
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
               </div>
@@ -1067,71 +1441,99 @@ export default function NhiDetailPage() {
                 <input
                   type="checkbox"
                   id="field-cred-rotation"
+                  {...createFailure.field('rotationRequired')}
                   checked={credForm.rotationRequired}
-                  onChange={(e) => setCredForm({ ...credForm, rotationRequired: e.target.checked })}
+                  onChange={(e) =>
+                    setCredForm({
+                      ...credForm,
+                      rotationRequired: e.target.checked,
+                    })
+                  }
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
-                <label htmlFor="field-cred-rotation" className="text-sm font-medium text-muted">
+                <label
+                  htmlFor="field-cred-rotation"
+                  className="text-sm font-medium text-muted"
+                >
                   {t('credentialForm.rotationRequired')}
                 </label>
               </div>
 
-              {createCredentialMutation.isError && (
-                <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-                  {t('credentialForm.failed')}
-                </div>
-              )}
-
+              {createFailure.alert}
               <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateCredential(false)}
-                  className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
+                <Button
+                  variant="secondary"
+                  onClick={closeCredentialForm}
+                  disabled={createCredentialMutation.isPending}
                 >
                   {t('common:actions.cancel')}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
-                  disabled={!canWrite || createCredentialMutation.isPending}
-                  className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+                  loading={createCredentialMutation.isPending}
+                  loadingLabel={t('credentialForm.creating')}
                 >
-                  {createCredentialMutation.isPending ? t('credentialForm.creating') : t('common:actions.create')}
-                </button>
+                  {t('common:actions.create')}
+                </Button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {rotatingCredential && (
-        <NhiRotateCertificateDialog
-          realmName={name!}
-          identityId={id!}
-          credential={rotatingCredential}
-          onClose={() => setRotatingCredential(null)}
-          onRotated={() =>
-            queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] })
-          }
-        />
+      {canWrite && !isDecommissioned && (
+        <>
+          {rotatingCredential &&
+            (rotatingCredential.tlsAuthMode ? (
+              <NhiRotateCertificateDialog
+                realmName={name}
+                identityId={id}
+                credential={rotatingCredential}
+                onClose={() => setRotatingCredential(null)}
+                onRotated={refreshCredentials}
+              />
+            ) : (
+              <ConfirmDialog
+                isOpen
+                title={t('rotate.title', { name: rotatingCredential.name })}
+                message={t('rotate.confirm')}
+                onConfirm={() =>
+                  rotateCredentialMutation.mutateAsync(rotatingCredential.id)
+                }
+                onClose={() => setRotatingCredential(null)}
+              />
+            ))}
+          {revoking && (
+            <ConfirmDialog
+              isOpen
+              title={t('credentials.revokeTitle')}
+              message={t('credentials.revokeMessage', { name: revoking.name })}
+              onConfirm={() =>
+                revokeCredentialMutation.mutateAsync(revoking.id)
+              }
+              onClose={() => setRevoking(null)}
+            />
+          )}
+          {confirmAction && (
+            <ConfirmDialog
+              isOpen
+              title={t(`detail.${confirmAction}`)}
+              message={t(`detail.${confirmAction}Confirm`, {
+                name: identity.name,
+              })}
+              onConfirm={() => lifecycle.mutateAsync(confirmAction)}
+              onClose={() => setConfirmAction(null)}
+            />
+          )}
+          <ConfirmDialog
+            isOpen={showDelete}
+            title={t('detail.deleteTitle')}
+            message={t('detail.deleteMessage', { name: identity.name })}
+            onConfirm={() => deleteMutation.mutateAsync()}
+            onClose={() => setShowDelete(false)}
+          />
+        </>
       )}
-
-      {/* Revoke confirmation */}
-      <ConfirmDialog
-        isOpen={!!selectedCredentialId}
-        title={t('credentials.revokeTitle')}
-        message={t('credentials.revokeMessage')}
-        onConfirm={() => selectedCredentialId && revokeCredentialMutation.mutate(selectedCredentialId)}
-        onCancel={() => setSelectedCredentialId(null)}
-      />
-
-      {/* Delete confirmation */}
-      <ConfirmDialog
-        isOpen={showDelete}
-        title={t('detail.deleteTitle')}
-        message={t('detail.deleteMessage', { name: identity.name })}
-        onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setShowDelete(false)}
-      />
     </div>
   );
 }

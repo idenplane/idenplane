@@ -112,11 +112,12 @@ export class Idenplane {
     return (await r.json()).keys;
   }
 
-  async clientCredentials(realm, clientId, secret) {
+  async clientCredentials(realm, clientId, secret, extra = {}) {
     return this.form(`/realms/${realm}/protocol/openid-connect/token`, {
       grant_type: 'client_credentials',
       client_id: clientId,
       client_secret: secret,
+      ...extra,
     });
   }
 
@@ -157,9 +158,11 @@ export class Idenplane {
   /**
    * Signs a user in through the hosted pages with the authorization code
    * flow (PKCE), answering the TOTP challenge and the consent page when they
-   * appear, and returns the token response.
+   * appear, and returns the token response. `allowCategories` names the
+   * optional consent categories to tick; `consentPages` in the result counts
+   * how often the consent page was shown.
    */
-  async browserSignIn({ realm, clientId, clientSecret, redirectUri, username, password, totpSecret, jar = new CookieJar() }) {
+  async browserSignIn({ realm, clientId, clientSecret, redirectUri, username, password, totpSecret, jar = new CookieJar(), scope = 'openid profile email', allowCategories = [] }) {
     const verifier = b64url(randomBytes(32));
     const challenge = b64url(createHash('sha256').update(verifier).digest());
     const state = b64url(randomBytes(12));
@@ -167,7 +170,7 @@ export class Idenplane {
       client_id: clientId,
       redirect_uri: redirectUri,
       response_type: 'code',
-      scope: 'openid profile email',
+      scope,
       state,
       nonce: b64url(randomBytes(12)),
       code_challenge: challenge,
@@ -175,6 +178,7 @@ export class Idenplane {
     });
     let step = await this.browse(jar, 'GET', `/realms/${realm}/protocol/openid-connect/auth?${q}`);
     let code;
+    let consentPages = 0;
     const seen = [];
     for (let hop = 0; hop < 15; hop++) {
       if (step.status >= 300 && step.status < 400) {
@@ -202,7 +206,11 @@ export class Idenplane {
         const fields = { ...hiddenFields(step.text, 'totpForm'), code: await freshTotp(totpSecret) };
         step = await this.browse(jar, 'POST', `/realms/${realm}/totp`, fields);
       } else if (/value="grant"/.test(step.text)) {
-        const fields = { ...hiddenFields(step.text), action: 'grant' };
+        consentPages++;
+        const fields = [
+          ...Object.entries({ ...hiddenFields(step.text), action: 'grant' }),
+          ...allowCategories.map((id) => ['consent_categories', id]),
+        ];
         step = await this.browse(jar, 'POST', action, fields);
       } else {
         throw new Error(`unrecognised page during sign-in (${seen.join(' -> ')}): csrf=${!!csrf} ${step.text.slice(0, 400)}`);
@@ -218,7 +226,7 @@ export class Idenplane {
       code_verifier: verifier,
     });
     assert(tokens.status === 200 && tokens.json?.access_token, `code exchange failed: ${tokens.status} ${tokens.text.slice(0, 300)}`);
-    return { tokens: tokens.json, jar };
+    return { tokens: tokens.json, jar, consentPages };
   }
 }
 

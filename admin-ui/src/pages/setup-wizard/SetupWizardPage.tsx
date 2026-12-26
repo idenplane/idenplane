@@ -1,129 +1,141 @@
-/**
- * SetupWizardPage — Main wizard container integrating all steps.
- *
- * This is the main wizard page that orchestrates all setup steps:
- * 1. Admin Account creation
- * 2. Realm Settings configuration
- * 3. SMTP Configuration (optional)
- * 4. First Client creation
- * 5. SDK Integration
- * 6. Test Authentication
- *
- * Follows RealmCreatePage patterns for structure and styling.
- */
-
-import { useWizard } from '../../context/WizardContext';
+import { useState } from 'react';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useIsMutating } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import {
+  completeWizard,
+  markSdkGenerated,
+  resetWizard,
+  skipSmtp,
+  skipWizard,
+} from '../../api/wizard';
+import ConfirmDialog from '../../components/ConfirmDialog';
 import SetupWizardSidebar from '../../components/SetupWizard/SetupWizardSidebar';
 import SetupWizardFooter from '../../components/SetupWizard/SetupWizardFooter';
 import { STEP_KEYS } from '../../components/SetupWizard/steps';
+import { isAuthInterruption } from '../../api/client';
+import { useNotify } from '../../hooks/useNotify';
+import { Alert, Ltr } from '../../components/ui';
+import { useWizard } from '../../context/WizardContext';
 import { useFormat, useT } from '../../i18n';
-
-// Step components
+import { getErrorMessage } from '../../utils/getErrorMessage';
 import AdminAccountStep from './steps/AdminAccountStep';
 import RealmSettingsStep from './steps/RealmSettingsStep';
 import SmtpConfigStep from './steps/SmtpConfigStep';
 import FirstClientStep from './steps/FirstClientStep';
 import SdkIntegrationStep from './steps/SdkIntegrationStep';
-import TestAuthStep from './steps/TestAuthStep';
+import ReviewStep from './steps/ReviewStep';
 
-// Step components map for dynamic rendering
 const STEP_COMPONENTS = [
   AdminAccountStep,
   RealmSettingsStep,
   SmtpConfigStep,
   FirstClientStep,
   SdkIntegrationStep,
-  TestAuthStep,
+  ReviewStep,
 ] as const;
 
+const actions = {
+  reset: resetWizard,
+  skip: skipWizard,
+  skipSmtp,
+  sdk: markSdkGenerated,
+};
+type Confirmation = 'reset' | 'skip' | 'skipSmtp';
+
 export default function SetupWizardPage() {
-  const { t } = useT('setup-wizard');
+  const { t, rich } = useT('setup-wizard');
   const format = useFormat();
   const {
     currentStep,
+    draft,
+    formRef,
     next,
     previous,
-    wizardCompleted,
-    wizardSkipped,
     progress,
     isLastStep,
-    canGoPrevious,
+    busy,
+    reset,
+    setDraft,
   } = useWizard();
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const Step = STEP_COMPONENTS[currentStep];
+  const step = STEP_KEYS[currentStep];
 
-  // Get current step component
-  const CurrentStepComponent = STEP_COMPONENTS[currentStep];
-  const stepName = t(`steps.${STEP_KEYS[currentStep]}.title`);
+  const testingEmail =
+    useIsMutating({ mutationKey: ['setup-wizard', 'test-email'] }) > 0;
+  const notify = useNotify();
+  const update = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
+    mutationKey: ['setup-wizard', step],
+    mutationFn: async (action: keyof typeof actions | 'finish') => {
+      if (action === 'finish') {
+        const result = await completeWizard();
+        if (!result.success) throw new Error(t('actions.failed'));
+        return { action, result } as const;
+      }
+      return { action, result: await actions[action]() } as const;
+    },
+    onSuccess({ action, result: saved }) {
+      if (action === 'finish') return;
+      if (action === 'reset') {
+        notify('success', ['setup-wizard', 'actions.resetDone']);
+        reset(saved);
+      } else if (action === 'skip') setDraft(saved);
+      else {
+        notify('success', [
+          'setup-wizard',
+          action === 'sdk' ? 'sdk.saved' : 'smtp.skipped',
+        ]);
+        next(saved);
+      }
+    },
+  });
+  const skippingSmtp = update.isPending && update.variables === 'skipSmtp';
+  const created = update.data?.action === 'finish' ? update.data.result : null;
 
-  // Handle next step navigation
   function handleNext() {
-    if (isLastStep) {
-      // Last step handled by TestAuthStep directly
-      return;
-    }
-    next();
+    if (isLastStep) update.mutate('finish');
+    else if (step === 'sdk') update.mutate('sdk');
+    else formRef.current?.requestSubmit();
   }
 
-  // Handle back step navigation
-  function handleBack() {
-    previous();
-  }
-
-  // Handle skip (SMTP step)
-  function handleSkip() {
-    // For SMTP step, just proceed to next step
-    next();
-  }
-
-  // Show completion screen if wizard is done
-  if (wizardCompleted || wizardSkipped) {
+  if (draft.skipped || created) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-sunken">
+      <div className="flex min-h-screen items-center justify-center bg-sunken px-4">
         <div className="mx-auto w-full max-w-lg rounded-lg bg-surface p-8 text-center shadow-lg">
-          {wizardCompleted ? (
+          <div role="status">
+            <h1 className="text-2xl font-bold text-fg">
+              {draft.skipped ? t('page.skippedTitle') : t('page.completeTitle')}
+            </h1>
+          </div>
+          {created ? (
             <>
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-success-soft">
-                <svg
-                  className="h-8 w-8 text-success"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              </div>
-              <h1 className="text-2xl font-bold text-fg">{t('page.completeTitle')}</h1>
               <p className="mt-2 text-sm text-subtle">
-                {t('page.completeBody')}
+                {rich('page.completeBody', {
+                  username: <bdi>{created.adminUsername}</bdi>,
+                  realm: <Ltr>{created.realmName}</Ltr>,
+                })}
               </p>
+              <a
+                href={`/realms/${encodeURIComponent(created.realmName)}/account`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-block rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
+              >
+                {t('page.signIn')}
+              </a>
             </>
           ) : (
-            <>
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-sunken">
-                <svg
-                  className="h-8 w-8 text-muted rtl:-scale-x-100"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M13 5l7 7-7 7M5 5l7 7-7 7"
-                  />
-                </svg>
-              </div>
-              <h1 className="text-2xl font-bold text-fg">{t('page.skippedTitle')}</h1>
-              <p className="mt-2 text-sm text-subtle">
-                {t('page.skippedBody')}
-              </p>
-            </>
+            <p className="mt-2 text-sm text-subtle">{t('page.skippedBody')}</p>
           )}
+          <Link
+            to="/console"
+            className="mt-5 block text-sm font-medium text-accent hover:underline"
+          >
+            {t('route.goToConsole')}
+          </Link>
         </div>
       </div>
     );
@@ -131,60 +143,94 @@ export default function SetupWizardPage() {
 
   return (
     <div className="flex min-h-screen bg-sunken">
-      {/* Sidebar with step navigation */}
-      <SetupWizardSidebar />
-
-      {/* Main content area */}
-      <div className="flex flex-1 flex-col">
-        {/* Header */}
-        <header className="border-b border-line bg-surface px-8 py-4">
-          <div className="flex items-center justify-between">
+      <div className="hidden md:block">
+        <SetupWizardSidebar />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="border-b border-line bg-surface px-4 py-4 sm:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h1 className="text-xl font-semibold text-fg">{t('page.title')}</h1>
+              <h1 className="text-xl font-semibold text-fg">
+                {t('page.title')}
+              </h1>
               <p className="mt-0.5 text-sm text-subtle">
-                {t('page.stepOf', { step: currentStep + 1, total: STEP_KEYS.length, name: stepName })}
+                {t('page.stepOf', {
+                  step: currentStep + 1,
+                  total: STEP_KEYS.length,
+                  name: t(`steps.${step}.title`),
+                })}
               </p>
             </div>
-
-            {/* Progress indicator */}
-            <div className="flex items-center gap-4">
-              <div className="w-48">
-                <div className="flex items-center justify-between text-xs text-subtle">
-                  <span>{t('page.progress')}</span>
-                  <span>{format.percent(Math.round(progress) / 100)}</span>
-                </div>
-                <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-active">
-                  <div
-                    className="h-full rounded-full bg-accent transition-all duration-300"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-              </div>
+            <div className="flex gap-4 text-sm font-medium">
+              {(['reset', 'skip'] as const).map((action) => (
+                <button
+                  type="button"
+                  key={action}
+                  disabled={busy}
+                  onClick={() => setConfirmation(action)}
+                  className="text-accent hover:underline disabled:opacity-50"
+                >
+                  {t(`actions.${action}`)}
+                </button>
+              ))}
             </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-subtle">
+            <span>{t('page.progress')}</span>
+            <span>{format.percent(Math.round(progress) / 100)}</span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-active">
+            <div
+              className="h-full rounded-full bg-accent transition-all"
+              style={{ width: `${progress}%` }}
+            />
           </div>
         </header>
-
-        {/* Step content */}
-        <main className="flex-1 overflow-y-auto px-8 py-8">
-          <div className="mx-auto max-w-2xl">
-            {/* Step component */}
-            <div className="rounded-lg bg-surface p-8 shadow-sm">
-              <CurrentStepComponent />
-            </div>
-          </div>
+        <main className="flex-1 px-4 py-6 sm:px-8">
+          <fieldset
+            disabled={busy}
+            className="mx-auto min-w-0 max-w-2xl rounded-lg bg-surface p-5 shadow-sm sm:p-8"
+          >
+            <Step />
+            {update.error &&
+              !confirmation &&
+              !isAuthInterruption(update.error) && (
+                <Alert className="mt-4">
+                  {getErrorMessage(update.error, t('actions.failed'))}
+                </Alert>
+              )}
+          </fieldset>
         </main>
-
-        {/* Footer with navigation */}
         <SetupWizardFooter
           onNext={handleNext}
-          onBack={handleBack}
-          onSkip={handleSkip}
-          nextLabel={isLastStep ? t('nav.finishSetup') : t('common:actions.next')}
-          showSkip={currentStep === 2} // SMTP step is optional
-          nextDisabled={false}
-          backDisabled={!canGoPrevious}
+          onBack={previous}
+          showSkip={step === 'smtp'}
+          onSkip={() =>
+            draft.smtpConfig
+              ? setConfirmation('skipSmtp')
+              : update.mutate('skipSmtp')
+          }
+          nextLabel={
+            step === 'sdk' ? t('common:actions.next') : t('form.saveContinue')
+          }
+          isLoading={busy}
+          skipping={!confirmation && skippingSmtp}
+          nextBusy={busy && !testingEmail && !confirmation && !skippingSmtp}
         />
       </div>
+      {confirmation && (
+        <ConfirmDialog
+          open
+          title={t(`actions.${confirmation}`)}
+          message={t(`confirm.${confirmation}`)}
+          confirmText={t(`actions.${confirmation}`)}
+          onConfirm={() => update.mutateAsync(confirmation)}
+          onClose={() => {
+            update.reset();
+            setConfirmation(null);
+          }}
+        />
+      )}
     </div>
   );
 }

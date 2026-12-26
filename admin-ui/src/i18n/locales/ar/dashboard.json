@@ -86,5 +86,15 @@
   "heatmap.days_two": "يومين",
   "heatmap.days_few": "{{count}} أيام",
   "heatmap.days_many": "{{count}} يومًا",
-  "heatmap.days_other": "{{count}} يوم"
+  "heatmap.days_other": "{{count}} يوم",
+  "blockedIps.failed": "تعذّر تحميل عناوين IP المحظورة.",
+  "blockedIps.confirm": "هل تريد السماح بمحاولات تسجيل الدخول من هذا العنوان قبل انتهاء الحظر؟",
+  "blockedIps.unblocked": "تم إلغاء حظر عنوان IP.",
+  "lockedUsers.failed": "تعذّر تحميل الحسابات المقفلة.",
+  "heatmap.failed": "تعذّر تحميل أعداد محاولات تسجيل الدخول الفاشلة.",
+  "events.loginLoading": "جارٍ تحميل أحداث تسجيل الدخول…",
+  "events.adminLoading": "جارٍ تحميل أحداث الإدارة…",
+  "events.loginFailed": "تعذّر تحميل أحداث تسجيل الدخول.",
+  "events.adminFailed": "تعذّر تحميل أحداث الإدارة.",
+  "realms.failed": "تعذّر تحميل المجالات."
 }

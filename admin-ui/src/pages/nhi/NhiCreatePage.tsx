@@ -1,19 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams, useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { createNhiIdentity } from '../../api/nhi';
 import type { NhiIdentityType } from '../../types';
 import { useT } from '../../i18n';
 import { identityTypeLabelKeys, NHI_IDENTITY_TYPES } from './labels';
-import { getErrorMessage } from '../../utils/getErrorMessage';
-
-/** Split a comma/newline separated string into a trimmed, de-empted list. */
-function toList(raw: string): string[] {
-  return raw
-    .split(/[\n,]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
+import { Button } from '../../components/ui';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { toList } from './listFields';
+import { useFormFailure } from './useFormFailure';
 
 export default function NhiCreatePage() {
   const { name } = useParams<{ name: string }>();
@@ -30,7 +26,9 @@ export default function NhiCreatePage() {
     tags: '',
   });
 
-  const mutation = useMutation({
+  const notify = useNotify();
+  const mutation = useActionMutation({
+    feedback: 'local',
     mutationFn: () =>
       createNhiIdentity(name!, {
         name: form.name,
@@ -43,10 +41,13 @@ export default function NhiCreatePage() {
         tags: form.tags ? toList(form.tags) : undefined,
       }),
     onSuccess: (result) => {
+      notify('success', ['nhi', 'create.success']);
       queryClient.invalidateQueries({ queryKey: ['nhi-identities', name] });
       navigate(`/console/realms/${name}/nhi/${result.id}`);
     },
   });
+
+  const failure = useFormFailure(mutation.error, t('create.failed'));
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -61,19 +62,30 @@ export default function NhiCreatePage() {
       <div>
         <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          {rich('create.subtitle', { realm: <span className="font-medium">{name}</span> })}
+          {rich('create.subtitle', {
+            realm: <span className="font-medium">{name}</span>,
+          })}
         </p>
+        <p className="mt-2 text-sm text-muted">{t('activationHint')}</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        id={failure.id}
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-nhi-name" className="mb-1.5 block text-sm font-medium text-muted">
+              <label
+                htmlFor="field-nhi-name"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('create.nameRequired')}
               </label>
               <input
                 id="field-nhi-name"
+                {...failure.field('name')}
                 type="text"
                 required
                 placeholder={t('create.namePlaceholder')}
@@ -83,11 +95,15 @@ export default function NhiCreatePage() {
               />
             </div>
             <div>
-              <label htmlFor="field-nhi-type" className="mb-1.5 block text-sm font-medium text-muted">
+              <label
+                htmlFor="field-nhi-type"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('create.identityType')}
               </label>
               <select
                 id="field-nhi-type"
+                {...failure.field('identityType')}
                 value={form.identityType}
                 onChange={(e) => set('identityType', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -102,11 +118,15 @@ export default function NhiCreatePage() {
           </div>
 
           <div>
-            <label htmlFor="field-nhi-description" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-nhi-description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('create.description')}
             </label>
             <textarea
               id="field-nhi-description"
+              {...failure.field('description')}
               rows={2}
               value={form.description}
               onChange={(e) => set('description', e.target.value)}
@@ -116,11 +136,15 @@ export default function NhiCreatePage() {
 
           {form.identityType === 'AI_AGENT' && (
             <div>
-              <label htmlFor="field-nhi-purpose" className="mb-1.5 block text-sm font-medium text-muted">
+              <label
+                htmlFor="field-nhi-purpose"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
                 {t('create.agentPurpose')}
               </label>
               <input
                 id="field-nhi-purpose"
+                {...failure.field('agentPurpose')}
                 type="text"
                 placeholder={t('create.agentPurposePlaceholder')}
                 value={form.agentPurpose}
@@ -131,11 +155,15 @@ export default function NhiCreatePage() {
           )}
 
           <div>
-            <label htmlFor="field-nhi-scopes" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-nhi-scopes"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('create.permissionScopes')}
             </label>
             <input
               id="field-nhi-scopes"
+              {...failure.field('permissionScopes')}
               type="text"
               dir="ltr"
               translate="no"
@@ -144,15 +172,21 @@ export default function NhiCreatePage() {
               onChange={(e) => set('permissionScopes', e.target.value)}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">{t('create.commaSeparated')}</p>
+            <p className="mt-1 text-xs text-subtle">
+              {t('create.commaSeparated')}
+            </p>
           </div>
 
           <div>
-            <label htmlFor="field-nhi-tags" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-nhi-tags"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               {t('create.tags')}
             </label>
             <input
               id="field-nhi-tags"
+              {...failure.field('tags')}
               type="text"
               dir="ltr"
               translate="no"
@@ -161,15 +195,13 @@ export default function NhiCreatePage() {
               onChange={(e) => set('tags', e.target.value)}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">{t('create.commaSeparated')}</p>
+            <p className="mt-1 text-xs text-subtle">
+              {t('create.commaSeparated')}
+            </p>
           </div>
         </div>
 
-        {mutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(mutation.error, t('create.failed'))}
-          </div>
-        )}
+        {failure.alert}
 
         <div className="flex justify-end gap-3 border-t border-line pt-4">
           <Link
@@ -178,13 +210,13 @@ export default function NhiCreatePage() {
           >
             {t('common:actions.cancel')}
           </Link>
-          <button
+          <Button
             type="submit"
-            disabled={mutation.isPending}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            loading={mutation.isPending}
+            loadingLabel={t('create.creating')}
           >
-            {mutation.isPending ? t('create.creating') : t('create.submit')}
-          </button>
+            {t('create.submit')}
+          </Button>
         </div>
       </form>
     </div>

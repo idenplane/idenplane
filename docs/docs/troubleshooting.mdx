@@ -14,6 +14,24 @@ Every behavior described below reflects what the server code actually does — n
 
 ---
 
+## Server root and sign-in
+
+### The server root redirects or returns 404
+
+Open `/console/` directly to reach the admin console. Since 1.7.0, a browser that opens the server root is redirected there by default, and a browser that opens an unknown address sees a not-found page. Scripts, health checks and API clients are not affected: they get the same JSON 404 as before. The server recognises a browser by the `Sec-Fetch-Mode: navigate` header, which current browsers send. With [`ROOT_REDIRECT_ENABLED=false`](./configuration/environment-variables.md#server), the server treats `/` as an unknown path and omits the console link from HTML 404 pages.
+
+For a health check, use `/health/live` to check the process and `/health/ready` to check whether the server can take traffic.
+
+### “This page has expired” after submitting the sign-in form {#local-http-sign-in}
+
+Open a fresh sign-in page from the application and try again. Idenplane checks that the form token matches the cookie it sent to your browser. An old tab can have a stale token.
+
+If this happens on every attempt over HTTP, the browser may have discarded the `Secure` cookie. Idenplane marks the login cookies `Secure` by design. In a test on `http://localhost`, WebKit, the engine Safari uses, rejected them; the test did not cover Safari itself. Use HTTPS with Safari. For a plain HTTP trial on `localhost`, use Chrome, Edge or Firefox, which accept these cookies there. Since 1.7.0 the sign-in page shows this hint itself. Keep the cookie protections in place.
+
+If the browser already uses HTTPS and you see the HTTP hint, check the [reverse proxy](./deployment/bare-metal.mdx#reverse-proxy-configuration). It should overwrite `X-Forwarded-Proto` with the original scheme. Set `TRUSTED_PROXIES` to the proxy's address or CIDR and `BASE_URL` to the public HTTPS origin.
+
+---
+
 ## OAuth Errors & Token Exchange
 
 The token endpoint (`/realms/{realm}/protocol/openid-connect/token`) returns [RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)-shaped errors: `{ "error": "<code>", "error_description": "<detail>" }`. Most failures are `invalid_grant` with a 400 status, but a failed `invalid_client` check returns 401 with a `WWW-Authenticate: Basic realm="<realm>", error="invalid_client"` header.
@@ -50,7 +68,7 @@ Always send the identical `redirect_uri` value to both endpoints.
 
 ### `invalid_scope` when requesting a token for an API
 
-The token endpoint returns HTTP 400 if a token for a resource server would have an empty or missing `scope`. Check the scopes the caller receives. Request an assigned API scope or make it a default on the client. For a service account API key, check the key's scopes. For an NHI credential, check the identity's `permissionScopes`. Asking for `openid` alone cannot satisfy `client_credentials`.
+The token endpoint returns HTTP 400 if a token for a resource server would have an empty or missing `scope`. With **Require an API scope** on, even a token with other scopes is refused unless at least one matches the API's list. Check the scopes the caller receives. Request an assigned API scope or make it a default on the client. For a service account API key, check the key's scopes. For an NHI credential, check the identity's `permissionScopes`. Asking for `openid` alone cannot satisfy `client_credentials`.
 
 For user grants, request the scope during authorization or device setup. An older refresh token can already name a resource even if the refresh request omits `resource`. If its grant is empty, authorize again. For token exchange, get a subject token with the required scope. See [Protecting an API](./guides/protecting-an-api.mdx).
 
@@ -84,7 +102,7 @@ If a CORS change seems not to apply, check that the processes can receive these 
 
 ## SAML SSO
 
-Idenplane's SAML module (`src/saml/`) implements Idenplane **as an Identity Provider (IdP)** issuing assertions to registered Service Providers — it does not consume assertions from an external IdP. (Delegating login to an external OIDC provider is the separate Identity Providers feature; LDAP is separate again, under User Federation.)
+As an identity provider (IdP), Idenplane issues assertions to registered [SAML applications](./guides/saml-applications.mdx). The checks below apply to that role. As a service provider (SP), Idenplane also accepts assertions from [external SAML identity providers](./guides/saml-identity-providers.mdx) through the broker.
 
 ### What the IdP checks on an AuthnRequest
 
@@ -103,7 +121,9 @@ Idenplane accepts AuthnRequests over the HTTP-Redirect binding (`GET`, raw DEFLA
 
 A refused request gets `400` with a short reason; the server log (`warn`, `SamlIdpService`) says exactly which check failed.
 
-`ForceAuthn`, `IsPassive`, `ProtocolBinding` and `RequestedAuthnContext` are read from the signed request but not acted on: the response always goes back with the HTTP-POST binding, and an existing SSO session answers without a new sign-in. Idenplane does not handle SAML `LogoutRequest`s.
+`ForceAuthn="true"` requires a fresh sign-in. `IsPassive="true"` reuses a valid session without prompting. If there is no usable session or both flags are true, a passive request gets `NoPassive`.
+
+Idenplane always sends the sign-in response by HTTP-POST, regardless of `ProtocolBinding`. It ignores `RequestedAuthnContext` and applies the realm's sign-in policy. For `LogoutRequest` and `LogoutResponse` over HTTP-Redirect or HTTP-POST, see [Single Logout](./guides/saml-applications.mdx#single-logout).
 
 ### `Unknown or disabled SAML service provider`
 

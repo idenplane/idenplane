@@ -1,21 +1,31 @@
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '../../api/clients';
-import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import ClientSessionFields from './ClientSessionFields';
+import CopyValue from './CopyValue';
+import { useFormError } from './useFormError';
 import {
   CLIENT_TEMPLATES,
   TEMPLATE_CATEGORY_LABELS,
   type ClientTemplate,
 } from '../../data/clientTemplates';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
-import { Ltr } from '../../components/ui';
+import { Ltr, Alert, Button } from '../../components/ui';
 import { useT } from '../../i18n';
 
-const TEMPLATE_CATEGORIES = Array.from(new Set(CLIENT_TEMPLATES.map((t) => t.category)));
+const TEMPLATE_CATEGORIES = Array.from(
+  new Set(CLIENT_TEMPLATES.map((t) => t.category)),
+);
 
 export default function ClientCreatePage() {
   const { name } = useParams<{ name: string }>();
+  return name ? <ClientCreateForm key={name} name={name} /> : null;
+}
+
+function ClientCreateForm({ name }: { name: string }) {
   const { t, rich } = useT('clients');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -26,15 +36,19 @@ export default function ClientCreatePage() {
     description: '',
     clientType: 'CONFIDENTIAL' as 'CONFIDENTIAL' | 'PUBLIC',
     redirectUris: '',
+    postLogoutRedirectUris: '',
+    requiredAcr: '',
+    stepUpCacheDuration: '900',
     webOrigins: '',
     grantTypes: 'authorization_code',
     requireConsent: false,
     enabled: true,
   });
 
-  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const notify = useNotify();
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const selectedTemplate = CLIENT_TEMPLATES.find((t) => t.id === selectedTemplateId) ?? null;
+  const selectedTemplate =
+    CLIENT_TEMPLATES.find((t) => t.id === selectedTemplateId) ?? null;
 
   function applyTemplate(template: ClientTemplate | null) {
     if (!template) {
@@ -53,14 +67,19 @@ export default function ClientCreatePage() {
     }));
   }
 
-  const mutation = useMutation({
+  const mutation = useActionMutation({
+    feedback: 'local',
+    gcTime: 0,
     mutationFn: () =>
-      createClient(name!, {
+      createClient(name, {
         clientId: form.clientId,
         name: form.name,
         description: form.description,
         clientType: form.clientType,
         redirectUris: splitLines(form.redirectUris),
+        postLogoutRedirectUris: splitLines(form.postLogoutRedirectUris),
+        requiredAcr: form.requiredAcr || null,
+        stepUpCacheDuration: Number(form.stepUpCacheDuration),
         webOrigins: form.webOrigins
           .split('\n')
           .map((s) => s.trim())
@@ -74,21 +93,29 @@ export default function ClientCreatePage() {
       }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['clients', name] });
-      if (data.clientSecret) {
-        setCreatedSecret(data.clientSecret);
-      } else {
+      if (!data.clientSecret) {
+        notify('success', ['clients', 'create.success.title']);
         navigate(`/console/realms/${name}/clients`);
       }
     },
   });
 
+  const createdSecret = mutation.data?.clientSecret;
+  const feedback = useFormError(mutation.error);
+  const logoutProblems = redirectUriProblems(
+    splitLines(form.postLogoutRedirectUris),
+    false,
+  );
   // A new client always gets exact redirect URI matching: a wildcard is
   // refused here, before the server refuses it too.
-  const redirectProblems = redirectUriProblems(splitLines(form.redirectUris), false);
+  const redirectProblems = redirectUriProblems(
+    splitLines(form.redirectUris),
+    false,
+  );
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (redirectProblems.length > 0) return;
+    if (redirectProblems.length > 0 || logoutProblems.length > 0) return;
     mutation.mutate();
   }
 
@@ -96,7 +123,12 @@ export default function ClientCreatePage() {
     return (
       <div className="mx-auto max-w-2xl">
         <div className="rounded-lg border border-success-soft bg-success-soft p-6">
-          <h2 className="text-lg font-semibold text-success-fg">{t('create.success.title')}</h2>
+          {/* The status region holds the heading only, never the secret. */}
+          <div role="status">
+            <h2 className="text-lg font-semibold text-success-fg">
+              {t('create.success.title')}
+            </h2>
+          </div>
           <p className="mt-2 text-sm text-success-fg">
             {t('create.success.saveSecret')}
           </p>
@@ -105,19 +137,20 @@ export default function ClientCreatePage() {
               {t('create.success.secret')}
             </label>
             <div className="flex items-center gap-2">
-              <code className="flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg">
+              <code
+                dir="ltr"
+                className="min-w-0 break-all flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg"
+              >
                 {createdSecret}
               </code>
-              <button
-                onClick={() => navigator.clipboard.writeText(createdSecret)}
-                className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
-              >
-                {t('common:actions.copy')}
-              </button>
+              <CopyValue value={createdSecret} />
             </div>
           </div>
           <button
-            onClick={() => navigate(`/console/realms/${name}/clients`)}
+            onClick={() => {
+              mutation.reset();
+              navigate(`/console/realms/${name}/clients`);
+            }}
             className="mt-6 rounded-md bg-success px-4 py-2 text-sm font-medium text-white hover:bg-green-800"
           >
             {t('create.success.goToClients')}
@@ -132,30 +165,43 @@ export default function ClientCreatePage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          {rich('create.subtitle', { realm: <Ltr className="font-medium">{name}</Ltr> })}
+          {rich('create.subtitle', {
+            realm: <Ltr className="font-medium">{name}</Ltr>,
+          })}
         </p>
       </div>
 
       <div className="mb-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <label htmlFor="template" className="mb-1.5 block text-sm font-medium text-muted">
+        <label
+          htmlFor="template"
+          className="mb-1.5 block text-sm font-medium text-muted"
+        >
           {t('create.template.label')}
         </label>
         <select
           id="template"
+          disabled={mutation.isPending}
           value={selectedTemplateId}
           onChange={(e) =>
-            applyTemplate(CLIENT_TEMPLATES.find((t) => t.id === e.target.value) ?? null)
+            applyTemplate(
+              CLIENT_TEMPLATES.find((t) => t.id === e.target.value) ?? null,
+            )
           }
           className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
         >
           <option value="">{t('create.template.none')}</option>
           {TEMPLATE_CATEGORIES.map((category) => (
-            <optgroup key={category} label={t(TEMPLATE_CATEGORY_LABELS[category])}>
-              {CLIENT_TEMPLATES.filter((tpl) => tpl.category === category).map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
-                  {tpl.name}
-                </option>
-              ))}
+            <optgroup
+              key={category}
+              label={t(TEMPLATE_CATEGORY_LABELS[category])}
+            >
+              {CLIENT_TEMPLATES.filter((tpl) => tpl.category === category).map(
+                (tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ),
+              )}
             </optgroup>
           ))}
         </select>
@@ -185,194 +231,258 @@ export default function ClientCreatePage() {
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <div className="grid grid-cols-2 gap-4">
+      <form
+        id={feedback.formId}
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
+        <fieldset disabled={mutation.isPending} className="space-y-6">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="clientId"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('create.fields.clientId')}
+              </label>
+              <input
+                id="clientId"
+                {...feedback.field(
+                  'clientId',
+                  feedback.error?.kind === 'conflict',
+                )}
+                name="clientId"
+                type="text"
+                dir="ltr"
+                required
+                value={form.clientId}
+                onChange={(e) => setForm({ ...form, clientId: e.target.value })}
+                placeholder={t('create.fields.clientIdPlaceholder')}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="clientName"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                {t('create.fields.name')}
+              </label>
+              <input
+                id="clientName"
+                {...feedback.field('name')}
+                name="name"
+                type="text"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder={t('create.fields.namePlaceholder')}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
           <div>
-            <label htmlFor="clientId" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('create.fields.clientId')}
+            <label
+              htmlFor="description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('create.fields.description')}
+            </label>
+            <textarea
+              id="description"
+              {...feedback.field('description')}
+              name="description"
+              value={form.description}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
+              rows={2}
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="clientType"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('create.fields.clientType')}
+            </label>
+            <select
+              id="clientType"
+              {...feedback.field('clientType')}
+              name="clientType"
+              value={form.clientType}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  clientType: e.target.value as 'CONFIDENTIAL' | 'PUBLIC',
+                })
+              }
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            >
+              <option value="CONFIDENTIAL">
+                {t('create.fields.confidential')}
+              </option>
+              <option value="PUBLIC">{t('create.fields.public')}</option>
+            </select>
+            <p className="mt-1 text-xs text-subtle">
+              {t('create.fields.clientTypeHint')}
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="redirectUris"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('create.fields.redirectUris')}
+            </label>
+            <textarea
+              id="redirectUris"
+              name="redirectUris"
+              value={form.redirectUris}
+              onChange={(e) =>
+                setForm({ ...form, redirectUris: e.target.value })
+              }
+              rows={3}
+              dir="ltr"
+              placeholder={t('create.fields.redirectUrisPlaceholder')}
+              aria-invalid={redirectProblems.length > 0}
+              aria-describedby="redirectUris-help"
+              {...feedback.field('redirectUris')}
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <p id="redirectUris-help" className="mt-1 text-xs text-subtle">
+              {rich('create.fields.redirectUrisHint', {
+                wildcard: <code>/*</code>,
+                loopback: <code>http://127.0.0.1/callback</code>,
+              })}
+            </p>
+            {redirectProblems.length > 0 && (
+              <ul
+                role="alert"
+                data-testid="redirect-uri-problems"
+                className="mt-2 space-y-1 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
+              >
+                {redirectProblems.map((p) => (
+                  <li key={`${p.reason}:${p.uri}`}>
+                    {rich(`redirectUris.${p.reason}`, {
+                      uri: <Ltr>{p.uri}</Ltr>,
+                    })}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <ClientSessionFields
+            value={form}
+            onChange={(patch) => setForm({ ...form, ...patch })}
+            problems={logoutProblems}
+            field={feedback.field}
+          />
+          <div>
+            <label
+              htmlFor="webOrigins"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('create.fields.webOrigins')}
+            </label>
+            <textarea
+              id="webOrigins"
+              {...feedback.field('webOrigins')}
+              name="webOrigins"
+              value={form.webOrigins}
+              onChange={(e) => setForm({ ...form, webOrigins: e.target.value })}
+              rows={2}
+              dir="ltr"
+              placeholder={t('create.fields.webOriginsPlaceholder')}
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="grantTypes"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              {t('create.fields.grantTypes')}
             </label>
             <input
-              id="clientId"
-              name="clientId"
+              id="grantTypes"
+              {...feedback.field('grantTypes')}
+              name="grantTypes"
               type="text"
               dir="ltr"
-              required
-              value={form.clientId}
-              onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-              placeholder={t('create.fields.clientIdPlaceholder')}
+              value={form.grantTypes}
+              onChange={(e) => setForm({ ...form, grantTypes: e.target.value })}
+              placeholder={t('create.fields.grantTypesPlaceholder')}
+
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
-          <div>
-            <label htmlFor="clientName" className="mb-1.5 block text-sm font-medium text-muted">
-              {t('create.fields.name')}
-            </label>
-            <input
-              id="clientName"
-              name="name"
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder={t('create.fields.namePlaceholder')}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
+
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="requireConsent"
+                {...feedback.field('requireConsent')}
+                checked={form.requireConsent}
+                onChange={(e) =>
+                  setForm({ ...form, requireConsent: e.target.checked })
+                }
+                className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+              />
+              <label
+                htmlFor="requireConsent"
+                className="text-sm font-medium text-muted"
+              >
+                {t('create.fields.requireConsent')}
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="enabled"
+                {...feedback.field('enabled')}
+                checked={form.enabled}
+                onChange={(e) =>
+                  setForm({ ...form, enabled: e.target.checked })
+                }
+                className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+              />
+              <label
+                htmlFor="enabled"
+                className="text-sm font-medium text-muted"
+              >
+                {t('create.fields.enabled')}
+              </label>
+            </div>
           </div>
-        </div>
-
-        <div>
-          <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-muted">
-            {t('create.fields.description')}
-          </label>
-          <textarea
-            id="description"
-            name="description"
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            rows={2}
-            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="clientType" className="mb-1.5 block text-sm font-medium text-muted">
-            {t('create.fields.clientType')}
-          </label>
-          <select
-            id="clientType"
-            name="clientType"
-            value={form.clientType}
-            onChange={(e) =>
-              setForm({ ...form, clientType: e.target.value as 'CONFIDENTIAL' | 'PUBLIC' })
-            }
-            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-          >
-            <option value="CONFIDENTIAL">{t('create.fields.confidential')}</option>
-            <option value="PUBLIC">{t('create.fields.public')}</option>
-          </select>
-          <p className="mt-1 text-xs text-subtle">
-            {t('create.fields.clientTypeHint')}
-          </p>
-        </div>
-
-        <div>
-          <label htmlFor="redirectUris" className="mb-1.5 block text-sm font-medium text-muted">
-            {t('create.fields.redirectUris')}
-          </label>
-          <textarea
-            id="redirectUris"
-            name="redirectUris"
-            value={form.redirectUris}
-            onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
-            rows={3}
-            dir="ltr"
-            placeholder={t('create.fields.redirectUrisPlaceholder')}
-            aria-invalid={redirectProblems.length > 0}
-            aria-describedby="redirectUris-help"
-            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-          />
-          <p id="redirectUris-help" className="mt-1 text-xs text-subtle">
-            {rich('create.fields.redirectUrisHint', {
-              wildcard: <code>/*</code>,
-              loopback: <code>http://127.0.0.1/callback</code>,
-            })}
-          </p>
-          {redirectProblems.length > 0 && (
-            <ul
-              role="alert"
-              data-testid="redirect-uri-problems"
-              className="mt-2 space-y-1 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
-            >
-              {redirectProblems.map((p) => (
-                <li key={`${p.reason}:${p.uri}`}>
-                  {rich(`redirectUris.${p.reason}`, { uri: <Ltr>{p.uri}</Ltr> })}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="webOrigins" className="mb-1.5 block text-sm font-medium text-muted">
-            {t('create.fields.webOrigins')}
-          </label>
-          <textarea
-            id="webOrigins"
-            name="webOrigins"
-            value={form.webOrigins}
-            onChange={(e) => setForm({ ...form, webOrigins: e.target.value })}
-            rows={2}
-            dir="ltr"
-            placeholder={t('create.fields.webOriginsPlaceholder')}
-            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="grantTypes" className="mb-1.5 block text-sm font-medium text-muted">
-            {t('create.fields.grantTypes')}
-          </label>
-          <input
-            id="grantTypes"
-            name="grantTypes"
-            type="text"
-            dir="ltr"
-            value={form.grantTypes}
-            onChange={(e) => setForm({ ...form, grantTypes: e.target.value })}
-            placeholder={t('create.fields.grantTypesPlaceholder')}
-
-            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="requireConsent"
-              checked={form.requireConsent}
-              onChange={(e) => setForm({ ...form, requireConsent: e.target.checked })}
-              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-            />
-            <label htmlFor="requireConsent" className="text-sm font-medium text-muted">
-              {t('create.fields.requireConsent')}
-            </label>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              id="enabled"
-              checked={form.enabled}
-              onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-            />
-            <label htmlFor="enabled" className="text-sm font-medium text-muted">
-              {t('create.fields.enabled')}
-            </label>
-          </div>
-        </div>
-
-        {mutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(mutation.error, t('create.failed'))}
-          </div>
+        </fieldset>
+        {feedback.error && (
+          <Alert id={feedback.id}>{feedback.error.message}</Alert>
         )}
 
         <div className="flex justify-end gap-3 border-t border-line pt-4">
           <button
             type="button"
+            disabled={mutation.isPending}
             onClick={() => navigate(`/console/realms/${name}/clients`)}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
             {t('common:actions.cancel')}
           </button>
-          <button
+          <Button
             type="submit"
-            disabled={mutation.isPending || redirectProblems.length > 0}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            loading={mutation.isPending}
+            loadingLabel={t('create.creating')}
+            disabled={redirectProblems.length > 0 || logoutProblems.length > 0}
           >
-            {mutation.isPending ? t('create.creating') : t('create.submit')}
-
-          </button>
+            {t('create.submit')}
+          </Button>
         </div>
       </form>
     </div>

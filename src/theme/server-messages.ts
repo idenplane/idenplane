@@ -91,6 +91,8 @@ export const SERVER_MESSAGES = {
   msgUsernameTooShort: 'Username must be at least 2 characters.',
   msgNoHtmlInFields: 'Fields must not contain HTML tags or angle brackets.',
   msgFormExpired: 'This page has expired. Please try again.',
+  msgFormExpiredHttp:
+    'This page has expired. Please try again. Some browsers, including Safari and other WebKit browsers, may not save secure cookies over HTTP. Use HTTPS or try another browser for local testing.',
   msgConsentExpired: 'This consent request is invalid or has expired.',
   msgAccountCreatedAwaitingVerification:
     'Your account was created. Ask an administrator to verify your email address.',
@@ -109,8 +111,6 @@ export const SERVER_MESSAGES = {
   msgPasswordsMismatch: 'Passwords do not match.',
   msgFieldRequired: "'{0}' is required.",
   msgAccountExists: 'An account with that username or email already exists.',
-  msgSaveAttributesFailed:
-    'Failed to save custom attribute values. Please try again.',
   msgAccountCreatedPendingApproval:
     'Account created successfully! Your account is pending approval by an administrator.',
   msgAccountCreatedVerifyEmail:

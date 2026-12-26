@@ -53,6 +53,20 @@ Then assign them to each application that may use them, on the application's **C
 
 Discovery (`/.well-known/openid-configuration`) lists the realm's client scopes in `scopes_supported`.
 
+### Require a scope for this API
+
+Since 1.7, you can require a token for the orders API to carry at least one of its own permissions. On the **orders-api** client, open **API (resource server)**, select the permissions under **API scopes**, turn on **Require an API scope** and save. You can also update the client through the Admin API.
+
+```bash
+curl -s -X PUT "http://localhost:3000/admin/realms/my-realm/clients/orders-api" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"apiScopes": ["orders:read"], "requireApiScope": true}'
+```
+
+Use names of existing client scopes in this realm. Add `orders:write` to the list after creating it if the API accepts either permission. Choose permissions specific to this API. A built-in scope such as `profile` is widely available and would qualify if you listed it. Listing a permission here does not assign it to any application.
+
+The switch is **off by default in 1.7**. You can save the list first, give each caller the scopes it needs and then turn the switch on. Plan to configure the list before 2.0, when the requirement becomes the default.
+
 ### Which scopes a token gets
 
 | Requested scope | Result |
@@ -92,9 +106,11 @@ You can repeat `resource` to get an array of audiences in `aud`. The authorizati
 
 **An access token for a resource server requires at least one granted scope.** If none remains, the token endpoint returns HTTP 400 `invalid_scope`. This also applies when the authorization code or refresh token already names the resource, when an exchange targets a client registered as a resource server, or when the token's usual audience matches a registered resource URI.
 
+With **Require an API scope** on, at least one granted scope must match the API's list. A request for several resources must meet each one's requirement. Idenplane checks at authorization and again at token issuance, including on refresh. A missing match returns `invalid_scope`, even for a code or refresh token issued before the switch was turned on. Existing access tokens remain valid until expiry or revocation.
+
 Request an assigned API scope during authorization or device setup. A refresh cannot add a missing permission. If an older refresh token already names a resource and has an empty grant, sign in again with the required scope. For client credentials, assign a default API scope or request an assigned optional scope. With `client_credentials`, `openid` never counts.
 
-Always check the specific scopes your endpoint needs. A granted scope can belong to a different API. Treat both an empty and a missing `scope` as no permissions, including on older tokens and in introspection responses.
+Always check the specific scopes your endpoint needs. The token still carries all granted scopes, which may include permissions for another API. Treat both an empty and a missing `scope` as no permissions, including on older tokens and in introspection responses.
 
 The `reporting` service receives an access token like this. Its API should check for `orders:read`. Client credentials never grant `openid`, and the token omits empty role claims.
 
@@ -121,6 +137,8 @@ Either verify it locally, which costs no call to Idenplane:
 2. check `iss`, `exp`, and that `aud` is (or contains) `https://api.example.com`. **Reject any other audience**: that is what keeps a token issued for another API, or for the application itself, out;
 3. check that `scope` contains what the endpoint needs, such as `orders:read`.
 
+**Check both `aud` and `scope` on every request.** With the switch off, a client granted only `profile` can still receive a token for your API. With it on, a token with `orders:read` can pass the API's scope requirement while lacking `orders:write`. A write endpoint must still check for `orders:write`. Use scope names unique to your API.
+
 Or introspect it with the API's own credentials:
 
 ```bash
@@ -144,7 +162,7 @@ curl -s -X POST "http://localhost:3000/admin/realms/my-realm/client-scopes/$SCOP
   }'
 ```
 
-`included.client.audience` adds a client's `client_id`, `included.custom.audience` any string; both are Keycloak's keys. The mapper adds to the access token's `aud`: the application stays first, then each mapper's audience, so `aud` becomes `["web-app", "https://api.example.com"]`. Only an audience mapper can change `aud`: a hardcoded claim named `aud`, another mapper or a plugin cannot. When a request sends `resource`, the token is for those resources only, and the audience mappers are not used.
+`included.client.audience` adds a client's `client_id`, `included.custom.audience` any string; both are Keycloak's keys. The mapper adds to the access token's `aud`: the application stays first, then each mapper's audience, so `aud` becomes `["web-app", "https://api.example.com"]`. Only an audience mapper can change `aud`: a hardcoded claim named `aud`, another mapper or a plugin cannot. When a request sends `resource`, the token is for those resources only, and the audience mappers are not used. If an audience mapper adds a registered resource URI, that API's scope requirement also applies.
 
 ## Notes
 

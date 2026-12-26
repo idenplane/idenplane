@@ -196,7 +196,7 @@ Set the bucket's lifecycle rule to your retention, for example 30 daily copies a
 
 - [ ] `NODE_ENV=production`. The image sets it, and the server then refuses placeholder or short admin credentials.
 - [ ] The `admin` account uses MFA, and day-to-day administrators sign in with their own accounts.
-- [ ] `/console` and `/admin` are reachable only from your network or VPN, if your users don't need them.
+- [ ] `/console` and `/admin` are reachable only from your network or VPN, if your users don't need them. Give administrators the direct `/console/` URL. Setting `ROOT_REDIRECT_ENABLED=false` removes the root redirect and the console link on 404 pages. It does not restrict access.
 - [ ] `WEB_CONCURRENCY=auto`, or several replicas, if one CPU is not enough; see [environment variables](../configuration/environment-variables.md).
 - [ ] Metrics are collected (`/metrics` with a `METRICS_TOKEN`, or the chart's `serviceMonitor`; see [Observability](observability.md)), and the readiness endpoint (`/health/ready`) is monitored. With Redis configured, alert when `details.redis` reports `degraded: true`: readiness stays green while Redis is down, because the server falls back to PostgreSQL. `redis.enabled: false` means the server is not using Redis.
 - [ ] You know where the CHANGELOG's _Before you upgrade_ notes are, and you take a backup before every upgrade ([Upgrading](upgrading.mdx)).

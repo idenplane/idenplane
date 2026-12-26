@@ -278,9 +278,17 @@ For deployments using continuous verification, the SDK exposes a client for repo
 import { ContinuousVerification } from 'idenplane-sdk';
 ```
 
-Reporting posture is optional. A session that never reports one (any plain browser session without the SDK) has its device posture treated as unknown: it adds no risk to the session's score and does not fire a continuous risk policy on `device_posture`. Only a posture that is reported and fails a check (jailbroken, disk not encrypted, screen lock, antivirus or firewall off, non-compliant) raises the score.
+The server exposes the reporting endpoints under `/api/v1/admin/realms/{realmName}/continuous-verification`. They require admin authorization. The JavaScript helper uses `/realms/{realm}/continuous-verification` by default. Use a trusted backend integration for the admin endpoints. Keep admin credentials out of browser code.
 
-See the [Authentication Guide](/guides/authentication) for how these signals are evaluated.
+Reporting posture is optional. A session that never reports one has unknown posture. That adds no risk and does not trigger `device_posture`. A report that fails a check such as disk encryption, screen lock or jailbreak detection triggers this signal. An untrusted fingerprint alone adds points without triggering it.
+
+For scroll samples, `scrollVelocity` is in pixels per second. It takes precedence over `velocity` for scroll only. The server stores it in the sample's velocity field and reports average scroll speed in pixels per millisecond. It derives pointer variance from pointer velocities.
+
+The admin `POST network-context` endpoint requires a session in the realm and a valid IPv4 or IPv6 address in `ipAddress`. Missing or invalid addresses return HTTP 400. Send latitude and longitude together. Reports can supply missing details such as the ISP, ASN, country, city or coordinates. They cannot clear flags or overwrite data from the IP lookup.
+
+ip-api uses one `proxy` flag for VPNs, proxies and Tor exits. Only application reports can set `vpnDetected` and `torExitNode` separately. Reports can also set `proxyDetected` and `datacenter`.
+
+See [Continuous verification](/guides/authentication#continuous-verification) for the policy editor, signal names and read-only policy tests.
 
 ---
 

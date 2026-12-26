@@ -27,6 +27,7 @@ import type { Request } from 'express';
 import type { Realm } from '@prisma/client';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { RegistrationService } from './registration.service.js';
+import { policyLink, publicField } from './registration-fields.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -71,7 +72,7 @@ export class RegistrationController {
   @ApiResponse({
     status: 400,
     description:
-      'Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification',
+      'Invalid input, or the realm requires CAPTCHA and `captchaToken` is missing or fails verification. For registration field errors, `message` is an array with one entry per missing or invalid `attributes.<name>`.',
   })
   @ApiResponse({ status: 403, description: 'Registration is disabled' })
   @ApiResponse({ status: 409, description: 'Username or email already exists' })
@@ -86,7 +87,7 @@ export class RegistrationController {
     @Req() req: Request,
   ) {
     // Validate terms acceptance if required
-    if (realm.termsOfServiceUrl && !dto.acceptTerms) {
+    if (policyLink(realm, 'termsOfServiceUrl') && !dto.acceptTerms) {
       throw new BadRequestException('You must accept the terms of service');
     }
 
@@ -167,7 +168,7 @@ export class RegistrationController {
   async getPublicRegistrationFields(@CurrentRealm() realm: Realm) {
     const fields =
       await this.registrationService.getEnabledRegistrationFields(realm);
-    return fields.map((f) => ({
+    return fields.map(publicField).map((f) => ({
       name: f.name,
       displayName: f.displayName,
       type: f.type,
@@ -175,6 +176,8 @@ export class RegistrationController {
       placeholder: f.placeholder,
       helpText: f.helpText,
       options: f.options,
+      validationPattern: f.validationPattern ?? null,
+      defaultValue: f.type === 'password' ? null : (f.defaultValue ?? null),
     }));
   }
 

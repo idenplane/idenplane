@@ -17,12 +17,19 @@ import {
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomBytes } from 'crypto';
-import type { Realm, User, Client } from '@prisma/client';
+import type { Realm, User, Client, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
-import { InvalidScopeError, splitScopes } from '../scopes/scope-names.js';
 import {
+  InvalidScopeError,
+  isBuiltInScope,
+  splitScopes,
+} from '../scopes/scope-names.js';
+import { accessTokenAudiences } from '../scopes/protocol-mapper.executor.js';
+import {
+  API_SCOPE_REQUIRED,
   INVALID_TARGET,
+  missingResourceScope,
   InvalidTargetError,
   resolveResources,
   resourceValues,
@@ -53,7 +60,14 @@ const DPOP_JKT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
  * Persisted on the code so the code→token exchange can mint tokens whose
  * `acr`/`amr` claims reflect the real authentication (RFC 8176 / RFC 9068).
  */
-export type SatisfiedAuthContext = AuthContext;
+export type SatisfiedAuthContext = AuthContext & {
+  approvedScopes?: string[];
+  recordRefusal?: () => Promise<void>;
+  recordConsent?: (
+    db: Prisma.TransactionClient,
+    oauthClientId: string,
+  ) => Promise<void | (() => void)>;
+};
 
 /**
  * An authorization request the authorization endpoint refuses, with the
@@ -262,27 +276,97 @@ export class OAuthService {
    * redirect_uri are known good: `scope` may name only the client's own
    * client scopes besides the built-in ones (`invalid_scope`), and each
    * `resource` must be a resource server of the realm (`invalid_target`,
-   * RFC 8707 §2). Returns the error to redirect with, or the resources.
+   * RFC 8707 §2). Check API permissions against the grant that will be
+   * stored on the code, including defaults and any consent ceiling.
    */
   async checkTargets(
     realm: Realm,
-    client: Pick<Client, 'id' | 'realmId'>,
+    client: Client,
     params: Pick<AuthorizeParams, 'scope' | 'resource'>,
+    approvedScopes?: string[],
   ): Promise<
-    | { resources: string[]; error?: undefined }
+    | { resources: string[]; scope?: string; error?: undefined }
     | { error: string; description: string; resources?: undefined }
   > {
     try {
-      await this.scopesService.resolveClientScopes(client, params.scope, {
-        strict: true,
-      });
-      return {
-        resources: await resolveResources(
-          this.prisma,
-          realm.id,
-          params.resource,
-        ),
-      };
+      const resolved = await this.scopesService.resolveClientScopes(
+        client,
+        params.scope,
+        { strict: true },
+      );
+      const resources = await resolveResources(
+        this.prisma,
+        realm.id,
+        params.resource,
+      );
+      const requested = splitScopes(params.scope);
+      const effective = await this.scopesService.getClientEffectiveScopes(
+        client.id,
+        realm.id,
+        requested,
+      );
+      // A later default-scope assignment must never widen MCP consent.
+      const connector = mcpKind(client) === 'connector';
+      const grant = effective.filter(
+        (s) =>
+          (!connector || requested.includes(s)) &&
+          (!approvedScopes || approvedScopes.includes(s)),
+      );
+      // An omitted, unchanged scope stays null on the code so legacy clients
+      // retain the default role claims on their first access token.
+      const scope =
+        connector || grant.length || params.scope !== undefined
+          ? this.scopesService.toString(grant)
+          : approvedScopes && effective.length
+            ? approvedScopes.includes('openid')
+              ? 'openid'
+              : ''
+            : undefined;
+
+      // Match redemption: non-token assignments (e.g. web-origins) don't
+      // count. Only an explicitly empty grant suppresses implicit openid.
+      let scopes = grant.filter(
+        (s) => isBuiltInScope(s) || resolved.includes(s),
+      );
+      // Legacy clients without built-in assignments may request any OIDC
+      // scope, but redemption still requires assignment for offline access.
+      if (scopes.includes('offline_access')) {
+        const { defaults, optional } =
+          await this.scopesService.clientScopeNames(client.id);
+        if (![...defaults, ...optional].includes('offline_access')) {
+          scopes = scopes.filter((s) => s !== 'offline_access');
+        }
+      }
+      if (!connector && scope !== '' && !scopes.some(isBuiltInScope)) {
+        scopes.push('openid');
+      }
+      const mappedAudiences = resources.length
+        ? []
+        : accessTokenAudiences(
+            // Issuance also omits unavailable mappers. If they become
+            // available again, their audiences are checked at redemption.
+            await this.scopesService
+              .getScopeMappers(scopes, realm.id)
+              .catch(() => []),
+          );
+      if (
+        await missingResourceScope(this.prisma, realm.id, scopes, {
+          clientId: client.clientId,
+          resources,
+          mappedAudiences,
+          authorization: true,
+        })
+      ) {
+        return {
+          error: approvedScopes
+            ? resources.length
+              ? INVALID_TARGET
+              : 'access_denied'
+            : 'invalid_scope',
+          description: API_SCOPE_REQUIRED,
+        };
+      }
+      return { resources, scope };
     } catch (err) {
       if (err instanceof InvalidScopeError) {
         return { error: 'invalid_scope', description: err.message };
@@ -307,27 +391,25 @@ export class OAuthService {
     const client = await this.validateAuthRequest(realm, params);
     // Checked by the authorization endpoint already; checked again here, as
     // the parameters came back through the browser.
-    const targets = await this.checkTargets(realm, client, params);
+    const targets = await this.checkTargets(
+      realm,
+      client,
+      params,
+      authContext.approvedScopes,
+    );
     if (targets.error !== undefined) {
-      throw new BadRequestException(targets.description);
-    }
-    const { resources } = targets;
-    if (mcpKind(client) === 'connector') {
-      const consent = await this.prisma.userConsent.findUnique({
-        where: { userId_clientId: { userId: user.id, clientId: client.id } },
-      });
-      if (
-        !consent ||
-        !splitScopes(params.scope).every((s) => consent.scopes.includes(s)) ||
-        (await this.mcpAccess(user.id, authContext.acr)) !== 'allowed'
-      ) {
-        throw new AuthorizationRequestError(
-          'access_denied',
-          'An administrator must sign in and approve this connection',
+      if (authContext.approvedScopes) {
+        await authContext.recordRefusal?.();
+        return authorizationResponse(
+          params.redirect_uri,
+          params.response_mode,
+          { error: targets.error, error_description: targets.description },
+          params.state,
         );
       }
+      throw new AuthorizationRequestError(targets.error, targets.description);
     }
-
+    const { resources, scope } = targets;
     // RFC 9126 §5/§6: a client that must use PAR gets a code only for the
     // exact parameters of a request_uri the authorization endpoint used.
     // A client requiring JAR needs a grant from a verified signed request.
@@ -366,49 +448,61 @@ export class OAuthService {
       );
     }
 
-    // Resolve effective scopes: merge client default scopes with requested
-    // scopes. Names that are neither the client's nor built-in are dropped
-    // when the tokens are issued (ScopesService.resolveClientScopes).
-    const requestedScopes = splitScopes(params.scope);
-    const effectiveScopes = await this.scopesService.getClientEffectiveScopes(
-      client.id,
-      realm.id,
-      requestedScopes,
-    );
-    // A later default-scope assignment must never widen MCP consent.
-    const effectiveScope =
-      mcpKind(client) === 'connector'
-        ? this.scopesService.toString(
-            effectiveScopes.filter((s) => requestedScopes.includes(s)),
-          )
-        : effectiveScopes.length > 0 || params.scope !== undefined
-          ? this.scopesService.toString(effectiveScopes)
-          : undefined;
-
+    const connector = mcpKind(client) === 'connector';
+    const connectorAccess = connector
+      ? await this.mcpAccess(user.id, authContext.acr)
+      : undefined;
     const code = randomBytes(32).toString('hex');
 
-    await this.prisma.authorizationCode.create({
-      data: {
-        code,
-        clientId: client.id,
-        userId: user.id,
-        redirectUri: params.redirect_uri,
-        scope: effectiveScope,
-        codeChallenge: params.code_challenge,
-        codeChallengeMethod: params.code_challenge_method,
-        nonce: params.nonce,
-        // `acrValues` is what the client *requested*; `satisfiedAcr`/`amr`
-        // record what the authentication flow actually *delivered*.
-        acrValues: params.acr_values ?? null,
-        satisfiedAcr: authContext.acr ?? null,
-        amr: authContext.amr ?? [],
-        ...(resources.length > 0 ? { resource: resources } : {}),
-        authTime: authContext.authTime ?? new Date(),
-        // RFC 9449 §10: redeemed only with a proof of this key.
-        ...(params.dpop_jkt ? { dpopJkt: params.dpop_jkt } : {}),
-        expiresAt: new Date(Date.now() + 60 * 1000),
-      },
-    });
+    const issue = async (db: Prisma.TransactionClient) => {
+      const afterCommit = await authContext.recordConsent?.(
+        db,
+        client.clientId,
+      );
+      if (connector) {
+        const consent = await db.userConsent.findUnique({
+          where: { userId_clientId: { userId: user.id, clientId: client.id } },
+        });
+        if (
+          !consent ||
+          !splitScopes(params.scope).every((s) => consent.scopes.includes(s)) ||
+          connectorAccess !== 'allowed'
+        ) {
+          throw new AuthorizationRequestError(
+            'access_denied',
+            'An administrator must sign in and approve this connection',
+          );
+        }
+      }
+
+      await db.authorizationCode.create({
+        data: {
+          code,
+          clientId: client.id,
+          userId: user.id,
+          redirectUri: params.redirect_uri,
+          scope,
+          codeChallenge: params.code_challenge,
+          codeChallengeMethod: params.code_challenge_method,
+          nonce: params.nonce,
+          // `acrValues` is what the client *requested*; `satisfiedAcr`/`amr`
+          // record what the authentication flow actually *delivered*.
+          acrValues: params.acr_values ?? null,
+          satisfiedAcr: authContext.acr ?? null,
+          amr: authContext.amr ?? [],
+          ...(resources.length > 0 ? { resource: resources } : {}),
+          authTime: authContext.authTime ?? new Date(),
+          // RFC 9449 §10: redeemed only with a proof of this key.
+          ...(params.dpop_jkt ? { dpopJkt: params.dpop_jkt } : {}),
+          expiresAt: new Date(Date.now() + 60 * 1000),
+        },
+      });
+      return afterCommit;
+    };
+    if (authContext.recordConsent) {
+      const afterCommit = await this.prisma.$transaction(issue);
+      afterCommit?.();
+    } else await issue(this.prisma);
 
     return authorizationResponse(
       params.redirect_uri,

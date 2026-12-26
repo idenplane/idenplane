@@ -1,8 +1,23 @@
 import apiClient from './client';
-import type { Role } from '../types';
+import type { Role, User } from '../types';
+
+export async function getDirectRoleUsers(
+  realmName: string,
+  roleName: string,
+  first: number,
+  max: number,
+): Promise<{ users: User[]; total: number }> {
+  const { data } = await apiClient.get<{ users: User[]; total: number }>(
+    `/realms/${encodeURIComponent(realmName)}/roles/${encodeURIComponent(roleName)}/users`,
+    { params: { first, max, effective: 'false' } },
+  );
+  return data;
+}
 
 export async function getRealmRoles(realmName: string): Promise<Role[]> {
-  const { data } = await apiClient.get<Role[]>(`/realms/${encodeURIComponent(realmName)}/roles`);
+  const { data } = await apiClient.get<Role[]>(
+    `/realms/${encodeURIComponent(realmName)}/roles`,
+  );
   return data;
 }
 
@@ -33,7 +48,9 @@ export async function deleteRealmRole(
   realmName: string,
   roleName: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/roles/${encodeURIComponent(roleName)}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/roles/${encodeURIComponent(roleName)}`,
+  );
 }
 
 export async function getUserRealmRoles(

@@ -40,7 +40,7 @@ The chart in `helm/idenplane` has its own SemVer `version`. Its `appVersion` is 
 
 | Version | Security fixes |
 |---|---|
-| The latest release (today 1.6.1) | Yes |
+| The latest release (today 1.7.0) | Yes |
 | Every earlier release, including earlier patches of the same minor | No. Upgrade to the latest release. |
 
 Fixes are released as a new version cut from `main`. There are no maintenance branches and no backports to older minors. With one maintainer and minor releases that have come days or weeks apart, a support window for older lines is not something the project can honestly offer yet. If that changes, this page will say so before it applies.
@@ -108,7 +108,8 @@ Each value below comes from the release's tag in the repository or from its CI r
 
 | Server | Helm chart | `idenplane-sdk` tested in CI | Node.js | PostgreSQL | Redis | Kubernetes (CI) |
 |---|---|---|---|---|---|---|
-| 1.6.1 | 0.35.1 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
+| 1.7.0 | 0.36.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, request throttle tested | 1.37.0 (kind) |
+| 1.6.1 | 0.35.1 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, request throttle tested | 1.37.0 (kind) |
 | 1.6.0 | 0.35.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 1.5.0 | 0.34.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 1.4.0 | 0.33.0 | 2.2.0 (Next.js and vanilla JS examples) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
@@ -156,7 +157,7 @@ Where each column comes from:
 - **`idenplane-sdk`:** the version in `packages/idenplane-js/package.json` at the tag. CI's *SDK Integration Tests* job runs that SDK, built from the same commit, against the server built from the same commit. Other SDKs (Go, the MCP server) are tested the same way. The rest have unit tests only.
 - **Node.js:** the Docker image is built `FROM node:24-alpine3.24`, and every CI job uses Node 24. The server's `package.json` has no `engines` field. Node 22 is not tested, though the admin console declares `node >= 22.22.0` for its build. Use 24.
 - **PostgreSQL:** CI and the compose files use `postgres:16-alpine`. The *Helm install (kind)* job installs the chart with its bundled database, which is `postgres:17-bookworm`, so 17 is exercised there. PostgreSQL 16 or later is required. 15 and earlier are not supported, and neither is any other database.
-- **Redis:** the compose files and the chart use `redis:7-alpine`. Redis is optional. CI only renders the chart with Redis on and does not run the server against Redis.
+- **Redis** is optional. The Compose files and the chart use `redis:7-alpine`. CI tests the request throttle against Redis 7 and renders the chart with Redis enabled. It does not run the full server with Redis in end-to-end tests.
 - **Kubernetes:** the *Helm install (kind)* job uses whatever node image the `helm/kind-action` default provides. The version is not pinned. In the runs for 0.8.0, 0.8.1, 0.9.0 and 0.9.1 it was kind v0.31.0 with `kindest/node:v1.35.0`; for 0.10.0, kind v0.33.0 with `kindest/node:v1.37.0`. The chart sets no `kubeVersion`. No other Kubernetes version is tested.
 
 :::note PostgreSQL client in the image

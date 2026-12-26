@@ -55,6 +55,7 @@ export function createMockPrismaService(): MockPrismaService {
     },
     refreshToken: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -88,7 +89,7 @@ export function createMockPrismaService(): MockPrismaService {
     },
     userConsentHistory: {
       findUnique: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),
@@ -258,6 +259,9 @@ export function createMockPrismaService(): MockPrismaService {
       createMany: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
+    },
+    clientApiScope: {
+      createMany: jest.fn(),
     },
     clientOptionalScope: {
       count: jest.fn().mockResolvedValue(0),

@@ -79,7 +79,18 @@ describe('AdminAuthService', () => {
   let crypto: { hashPassword: jest.Mock; verifyPassword: jest.Mock };
   // The shared verifier, delegating to the mocked Argon2 check; the real
   // one is exercised in 'login with a migrated password hash' below.
-  let passwords: { verifyUserPassword: jest.Mock; equalizeTiming: jest.Mock };
+  let passwords: {
+    check: jest.Mock;
+    verifyUserPassword: jest.Mock;
+    equalizeTiming: jest.Mock;
+  };
+  let policy: {
+    validate: jest.Mock;
+    checkHistory: jest.Mock;
+    recordHistory: jest.Mock;
+  };
+  let sessions: { changeCredentialsAndRevokeSessions: jest.Mock };
+  let events: { recordAdminEvent: jest.Mock };
   let jwkService: { signJwt: jest.Mock; verifyJwt: jest.Mock };
   let rateLimitService: {
     checkAdminIpLimit: jest.Mock;
@@ -101,6 +112,7 @@ describe('AdminAuthService', () => {
       verifyPassword: jest.fn(),
     };
     passwords = {
+      check: jest.fn().mockResolvedValue({ valid: true }),
       verifyUserPassword: jest.fn(
         (user: { passwordHash: string }, password: string) =>
           crypto.verifyPassword(user.passwordHash, password),
@@ -141,6 +153,13 @@ describe('AdminAuthService', () => {
       challengeBinding: jest.fn((t: string) => `admin-login:${t}`),
     };
 
+    policy = {
+      validate: jest.fn().mockResolvedValue({ valid: true }),
+      checkHistory: jest.fn().mockResolvedValue(false),
+      recordHistory: jest.fn(),
+    };
+    sessions = { changeCredentialsAndRevokeSessions: jest.fn() };
+    events = { recordAdminEvent: jest.fn() };
     service = new AdminAuthService(
       lookupsBackedBy(prisma as any) as any,
       prisma as any,
@@ -150,6 +169,9 @@ describe('AdminAuthService', () => {
       bruteForceService as any,
       adminMfa as any,
       sessionCrypto,
+      policy as any,
+      sessions as any,
+      events as any,
     );
   });
 
@@ -160,6 +182,27 @@ describe('AdminAuthService', () => {
   // ─── login ─────────────────────────────────────────────
 
   describe('login', () => {
+    it('dates a password proof before verification even if the hash changes while it runs', async () => {
+      const started = Date.now();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(started);
+      try {
+        prisma.realm.findUnique.mockResolvedValue(masterRealm);
+        prisma.user.findUnique.mockResolvedValue(adminUser);
+        prisma.userRole.findMany.mockResolvedValue([
+          { role: { name: 'super-admin' } },
+        ]);
+        prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
+        passwords.verifyUserPassword.mockImplementation(async () => {
+          clock.mockReturnValue(started + 1000);
+          return true;
+        });
+        await service.login('admin', 'password');
+        expect(jwkService.signJwt.mock.calls[0][0].iat_ms).toBe(started);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
     it('should return access token on valid credentials', async () => {
       prisma.realm.findUnique.mockResolvedValue(masterRealm);
       prisma.user.findUnique.mockResolvedValue(adminUser);
@@ -420,6 +463,225 @@ describe('AdminAuthService', () => {
     });
   });
 
+  describe('changePassword', () => {
+    const realm = {
+      ...masterRealm,
+      passwordMinLength: 12,
+      passwordHistoryCount: 3,
+    };
+    const admin = {
+      userId: adminUser.id,
+      roles: ['view-only'],
+      sessionStartedAt: Date.now() - 3_600_000,
+      authTime: Math.floor(Date.now() / 1000) - 120,
+      amr: ['pwd', 'otp', 'mfa'],
+      acr: 'urn:idenplane:acr:mfa',
+    };
+    const ip = '192.0.2.11';
+    const change = () =>
+      service.renewSignIn(admin, 'old-sample', 'next-sample-value', ip);
+    const cutoff = new Date();
+    const tx = createMockPrismaService();
+
+    beforeEach(() => {
+      prisma.realm.findUnique.mockResolvedValue(realm);
+      prisma.user.findUnique.mockResolvedValue(adminUser);
+      prisma.userRole.findMany.mockResolvedValue([
+        { role: { name: 'view-only' } },
+      ]);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
+      jwkService.signJwt.mockResolvedValue('replacement');
+      jest.spyOn(sessionCrypto, 'hashPassword').mockResolvedValue('new-hash');
+      tx.user.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      sessions.changeCredentialsAndRevokeSessions.mockImplementation(
+        async (_realm, _userId, write) => {
+          await write(tx);
+          return cutoff;
+        },
+      );
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['rate', 'ip', 'account'])(
+      'checks the %s limit before checking a password',
+      async (limit) => {
+        if (limit === 'rate')
+          rateLimitService.checkAdminIpLimit.mockResolvedValue(rlDenied);
+        if (limit === 'ip')
+          bruteForceService.checkIpLocked.mockResolvedValue({ locked: true });
+        if (limit === 'account')
+          bruteForceService.checkLocked.mockReturnValue({ locked: true });
+        await expect(change()).rejects.toMatchObject({ status: 429 });
+        expect(rateLimitService.checkAdminIpLimit).toHaveBeenCalledWith(ip);
+        expect(passwords.check).not.toHaveBeenCalled();
+        expect(tx.user.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('counts a wrong current password without checking the proposed password or ending the session', async () => {
+      passwords.check.mockResolvedValue({ valid: false });
+      await expect(change()).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'incorrect_current_password' },
+      });
+      expect(bruteForceService.recordFailure).toHaveBeenCalledWith(
+        realm,
+        admin.userId,
+        ip,
+      );
+      expect(policy.validate).not.toHaveBeenCalled();
+      expect(
+        sessions.changeCredentialsAndRevokeSessions,
+      ).not.toHaveBeenCalled();
+      expect(events.recordAdminEvent).not.toHaveBeenCalled();
+    });
+
+    it('returns policy violations for the master realm before hashing', async () => {
+      policy.validate.mockResolvedValue({
+        valid: false,
+        violations: ['breached'],
+        errors: ['breached'],
+      });
+      await expect(change()).rejects.toMatchObject({
+        status: 400,
+        response: {
+          code: 'password_policy',
+          violations: ['breached'],
+          minLength: 12,
+        },
+      });
+      expect(policy.validate).toHaveBeenCalledWith(realm, 'next-sample-value');
+      expect(sessionCrypto.hashPassword).not.toHaveBeenCalled();
+    });
+
+    it('refuses reuse without writing anything', async () => {
+      policy.checkHistory.mockResolvedValue(true);
+      await expect(change()).rejects.toMatchObject({
+        response: { code: 'password_reused' },
+      });
+      expect(policy.checkHistory).toHaveBeenCalledWith(
+        admin.userId,
+        realm.id,
+        'next-sample-value',
+        3,
+      );
+      expect(
+        sessions.changeCredentialsAndRevokeSessions,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('rejects the same password even when history is off, before any breach lookup', async () => {
+      prisma.realm.findUnique.mockResolvedValue({
+        ...realm,
+        passwordHistoryCount: 0,
+      });
+      await expect(
+        service.renewSignIn(admin, 'same', 'same', ip),
+      ).rejects.toMatchObject({ response: { code: 'password_reused' } });
+      expect(policy.validate).not.toHaveBeenCalled();
+      expect(tx.user.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('cannot overwrite a concurrent reset', async () => {
+      tx.user.updateMany.mockResolvedValue({ count: 0 });
+      await expect(change()).rejects.toMatchObject({ status: 409 });
+      expect(policy.recordHistory).not.toHaveBeenCalled();
+      expect(events.recordAdminEvent).not.toHaveBeenCalled();
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('revokes other sessions, preserves MFA and session age, and audits only the action', async () => {
+      await expect(change()).resolves.toMatchObject({
+        access_token: 'replacement',
+      });
+      expect(passwords.check).toHaveBeenCalledWith(adminUser, 'old-sample');
+      expect(sessions.changeCredentialsAndRevokeSessions).toHaveBeenCalledWith(
+        realm,
+        admin.userId,
+        expect.any(Function),
+      );
+      expect(tx.user.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: admin.userId,
+          realmId: realm.id,
+          passwordHash: adminUser.passwordHash,
+        }),
+        data: {
+          passwordHash: 'new-hash',
+          passwordAlgorithm: 'argon2',
+          passwordChangedAt: expect.any(Date),
+          passwordChangeRequired: null,
+        },
+      });
+      expect(policy.recordHistory).toHaveBeenCalledWith(
+        admin.userId,
+        realm.id,
+        'new-hash',
+        3,
+        adminUser,
+        tx,
+      );
+      expect(tx.pendingAction.deleteMany).toHaveBeenCalledWith({
+        where: {
+          type: 'admin_mfa_challenge',
+          data: { path: ['userId'], equals: admin.userId },
+        },
+      });
+      expect(bruteForceService.resetFailures).toHaveBeenCalledWith(
+        realm.id,
+        admin.userId,
+        tx,
+      );
+      expect(events.recordAdminEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        adminUserId: admin.userId,
+        ipAddress: ip,
+        always: true,
+        operationType: 'UPDATE',
+        resourceType: 'USER',
+        resourcePath: 'admin-accounts/user-1/password',
+        representation: { action: 'change-password' },
+      });
+      const claims = jwkService.signJwt.mock.calls[0][0];
+      expect(claims).toMatchObject({
+        iat_ms: admin.sessionStartedAt,
+        pwd_iat_ms: cutoff.getTime() + 1,
+        auth_time: admin.authTime,
+        acr: admin.acr,
+        amr: admin.amr,
+      });
+      jwkService.verifyJwt.mockResolvedValue(claims);
+      prisma.adminRevokedToken.findMany.mockResolvedValue([
+        {
+          jti: 'user:user-1',
+          revokedAt: cutoff,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      ]);
+      const rotated = await service.validateAdminToken('replacement');
+      await service.stepUp(rotated, undefined, async () => ({
+        method: 'totp',
+        acr: admin.acr,
+        amr: admin.amr,
+      }));
+      expect(jwkService.signJwt.mock.calls[1][0]).toMatchObject({
+        iat_ms: admin.sessionStartedAt,
+        pwd_iat_ms: claims.pwd_iat_ms,
+      });
+      prisma.adminRevokedToken.findMany.mockResolvedValue([
+        {
+          jti: 'user:user-1',
+          revokedAt: new Date(claims.pwd_iat_ms),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      ]);
+      await expect(service.validateAdminToken('replacement')).rejects.toThrow(
+        'revoked',
+      );
+    });
+  });
+
   // ─── migrated password hashes ──────────────────────────
 
   describe('login with a migrated password hash (real verifier)', () => {
@@ -438,6 +700,9 @@ describe('AdminAuthService', () => {
         bruteForceService as any,
         adminMfa as any,
         sessionCrypto,
+        policy as any,
+        sessions as any,
+        events as any,
       );
       prisma.realm.findUnique.mockResolvedValue(masterRealm);
       prisma.userRole.findMany.mockResolvedValue([
@@ -540,6 +805,10 @@ describe('AdminAuthService', () => {
         methods: ['totp', 'recovery'],
       });
       expect(result.access_token).toBeUndefined();
+      expect(adminMfa.createChallenge).toHaveBeenCalledWith(
+        'user-1',
+        expect.any(Number),
+      );
       expect(jwkService.signJwt).not.toHaveBeenCalled();
       // The password alone does not clear the failure counter.
       expect(bruteForceService.resetFailures).not.toHaveBeenCalled();
@@ -573,7 +842,11 @@ describe('AdminAuthService', () => {
 
     it('completes the second step with a code and signs MFA claims', async () => {
       signedIn();
-      adminMfa.spendChallengeAttempt.mockResolvedValue({ userId: 'user-1' });
+      const sessionStartedAt = Date.now() - 60_000;
+      adminMfa.spendChallengeAttempt.mockResolvedValue({
+        userId: 'user-1',
+        sessionStartedAt,
+      });
       adminMfa.verifyCode.mockResolvedValue({
         method: 'totp',
         amr: ['pwd', 'otp', 'mfa'],
@@ -600,6 +873,7 @@ describe('AdminAuthService', () => {
         'user-1',
       );
       expect(jwkService.signJwt.mock.calls[0][0]).toMatchObject({
+        iat_ms: sessionStartedAt,
         amr: ['pwd', 'otp', 'mfa'],
         acr: 'urn:idenplane:acr:mfa',
       });
@@ -740,6 +1014,34 @@ describe('AdminAuthService', () => {
         iat_ms: original.iat * 1000,
       });
       expect(options).toEqual({ jwtId: original.jti, expiresAt: now + 3_600 });
+    });
+
+    it('renews a changed password without moving the revocation or expiry times', async () => {
+      const started = (now - 12 * 3600 + 2_000) * 1000;
+      const changed = (now - 1_900) * 1000;
+      jwkService.verifyJwt.mockResolvedValue({
+        ...original,
+        iat_ms: started,
+        pwd_iat_ms: changed + 1,
+      });
+      prisma.adminRevokedToken.findMany.mockResolvedValue([
+        {
+          jti: 'user:user-1',
+          revokedAt: new Date(changed),
+          expiresAt: new Date((now + 60) * 1000),
+        },
+      ]);
+      await expect(
+        service.refreshAdminSession('rotated'),
+      ).resolves.toMatchObject({
+        access_token: 'new-token',
+        expires_in: 2_000,
+      });
+      expect(jwkService.signJwt.mock.calls[0][0]).toMatchObject({
+        iat_ms: started,
+        pwd_iat_ms: changed + 1,
+        auth_time: original.auth_time,
+      });
     });
 
     it('renews an API-key session only while its original key is configured', async () => {
@@ -921,6 +1223,9 @@ describe('AdminAuthService', () => {
         bruteForceService as any,
         adminMfa as any,
         sessionCrypto,
+        policy as any,
+        sessions as any,
+        events as any,
         { fromRequest } as any,
       );
     let other: AdminAuthService | undefined;

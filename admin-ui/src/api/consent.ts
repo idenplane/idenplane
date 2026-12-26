@@ -1,5 +1,9 @@
 import apiClient from './client';
-import type { ConsentCategory } from '../types';
+import type { ConsentCategory as Category } from '../types';
+export type ConsentCategory = Category & {
+  policyVersion?: string | null;
+  enabled?: boolean;
+};
 
 // ---------------------------------------------------------------------------
 // Consent Categories
@@ -53,7 +57,9 @@ export async function deleteConsentCategory(
   realmName: string,
   categoryId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -90,6 +96,18 @@ export async function getUserConsents(
 ): Promise<UserConsent[]> {
   const { data } = await apiClient.get<UserConsent[]>(
     `/realms/${encodeURIComponent(realmName)}/users/${userId}/consents`,
+  );
+  return data;
+}
+
+export async function revokeUserConsents(
+  realmName: string,
+  userId: string,
+  clientId: string | null,
+): Promise<{ revoked: number }> {
+  const path = `/realms/${encodeURIComponent(realmName)}/users/${encodeURIComponent(userId)}/consents`;
+  const { data } = await apiClient.delete<{ revoked: number }>(
+    clientId === null ? path : `${path}/${encodeURIComponent(clientId)}`,
   );
   return data;
 }

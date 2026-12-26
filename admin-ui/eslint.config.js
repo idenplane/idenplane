@@ -6,6 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import i18n from './eslint-rules/no-literal-ui-text.js'
+import feedback from './eslint-rules/require-action-mutation.js'
 
 // Areas whose text is not translated yet: one directory per line, sorted;
 // lines starting with # are comments. Empty since 0.30.0, so the check
@@ -18,6 +19,12 @@ const untranslatedAreas = fs
 
 export default defineConfig([
   globalIgnores(['dist']),
+  {
+    files: ['src/{components,pages}/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
+    plugins: { 'idenplane': feedback },
+    rules: { 'idenplane/require-action-mutation': 'error' },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

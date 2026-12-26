@@ -32,7 +32,12 @@ export class CreateGroupDto {
   @IsBoolean()
   requireMfa?: boolean;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    deprecated: true,
+    readOnly: true,
+    description:
+      'Derived from parentId and name. Legacy path input is ignored.',
+  })
   @IsOptional()
   @IsString()
   path?: string;

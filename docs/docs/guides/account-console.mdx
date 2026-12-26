@@ -52,10 +52,38 @@ Access tokens already issued stay valid until they expire (`accessTokenLifespan`
 
 ## Applications
 
-`/account/applications` lists the clients the user granted consent to (the clients with **Consent required**), with the scopes granted and when. **Revoke access**:
+### Consent categories and versions
 
-- deletes the consent (recorded in the user's consent history as `revoked`, with the IP address and user agent), so the application asks again next time;
-- revokes every refresh token the application holds for the user, offline tokens included, and ends the user's sessions of that application, with a back-channel logout token for each.
+When an application requires consent or sends `prompt=consent`, the hosted page lists the scopes it requested, or `openid` if it omitted `scope`. Enabled consent categories also apply to client defaults. A category with an empty scope list uses its key. The server stores the approved scopes including applicable defaults so that category choices also govern those permissions.
+
+**Upgrading from 1.6.1.** Previously defined categories now appear on the consent screen. Optional, user-configurable categories start unticked. If only optional categories share a scope, the user must approve all of them to grant it. A required or non-configurable category makes the scope required. Every category matching that scope appears checked and locked, and **Allow** grants the scope even if the form omits those checkboxes. Categories covering `openid` and connector permissions also stay locked.
+
+Leaving an optional category unticked on first consent or repeating the same refusal leaves existing sessions and refresh tokens alone. Changing an earlier choice to withdraw a previously granted scope ends the user's other sessions for that application and revokes its refresh tokens, including offline tokens. Already issued access tokens keep their expiry. The browser sign-in and other applications stay active.
+
+A refusal applies to the category's current optional scopes at sign-in, code exchange, refresh, device approval and device redemption. If an administrator adds an optional permission to a refused category, the application won't receive it until the user approves that category. The refusal stops filtering a scope when the administrator removes that mapping or makes the scope required. Approving a category on the form clears older refusals for the scopes it grants. A category that names one organization covers all organization permissions.
+
+Disabling a category pauses its refusal. Other consent changes and device approvals preserve it, so it applies again when the category is re-enabled. Deleting a category stops filtering immediately and the next consent write drops its refusal. Device approval preserves the policy versions and date of the user's earlier decision.
+
+In **Consent Categories**, publish a different **Policy version** to ask again at the next authorization involving that category for applications that require consent. `POST /admin/realms/{realm}/consent-categories` and `PUT /admin/realms/{realm}/consent-categories/{id}` accept `policyVersion` (a nonblank label of up to 128 characters). Omit it or keep the same label to leave the active policy unchanged. Changing descriptive text alone leaves grants valid. Users whose consent predates an applicable published version are asked once. Until they respond, `prompt=none` returns `consent_required`. Other 1.6.1 grants remain valid.
+
+For applications that require consent, the server compares the scopes the application requested with the saved grant. A newly enabled category covering a scope already granted on the updated screen asks once. Assigning a new default scope alone does not trigger a prompt or interrupt `prompt=none`. New defaults can appear at authorization and on refresh unless the user declined them.
+
+For applications that do not require consent, an earlier refusal removes only the declined scopes. The application can request other scopes without prompting. For either type of application, the screen reopens if a refusal blocks a permission the API requires. Silent requests then receive `consent_required`.
+
+If the user leaves a necessary API permission unticked and selects **Allow**, the application receives `invalid_target` for an explicit resource or `access_denied` for an implicit API audience. Declining every requested scope returns `access_denied`. In all three cases the server issues no code and grants no new permissions. If the user withdrew a previously granted scope, the server records the refusal, removes the withdrawn scopes from the existing grant, ends the application's sessions and revokes its refresh tokens. Other granted scopes remain available.
+
+An application can request a new decision with `prompt=consent`. With an older [custom consent template](./custom-themes.mdx#consent) that posts neither new field, Allow accepts the whole request.
+
+Revoking an application's access entirely, either from the account console or through an administrator, clears the user's remembered choices for that application. The next authorization starts fresh.
+
+### Withdrawing access
+
+**Show in account portal** controls which granted categories the user sees here. Withdrawing a configurable, optional category records a refusal, removes its scopes and ends the application's sessions and refresh tokens. It cannot remove a required scope. The other categories keep their original consent date, including on 1.6.1 grants. To change just one refusal, grant the category when the application requests fresh consent.
+
+`/account/applications` lists the clients the user granted consent to, including applications that explicitly requested it with `prompt=consent`. It shows the granted scopes and the date of the grant. **Revoke access** takes both actions below.
+
+- It deletes the consent and records `revoked` in the user's consent history with the IP address and user agent. Applications that require consent ask again next time.
+- It revokes every refresh token the application holds for the user, offline tokens included, and ends the user's sessions of that application, with a back-channel logout token for each.
 
 The user's browser sign-in and their other applications are not affected.
 

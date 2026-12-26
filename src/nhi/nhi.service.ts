@@ -34,6 +34,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { CreateNhiIdentityDto } from './dto/create-nhi.dto.js';
 import { UpdateNhiIdentityDto } from './dto/update-nhi.dto.js';
+import type { NhiLifecycleAction } from './nhi-audit.service.js';
 import { CreateNhiCredentialDto } from './dto/create-nhi-credential.dto.js';
 import {
   SetCertificateDto,
@@ -140,6 +141,21 @@ const NHI_CREDENTIAL_POLICY_SELECT = {
   updatedAt: true,
 } as const;
 
+const LIFECYCLE_TRANSITIONS: {
+  action: NhiLifecycleAction;
+  from: NhiLifecycleStatus[];
+  to: NhiLifecycleStatus;
+}[] = [
+  { action: 'ACTIVATED', from: ['PROVISIONING'], to: 'ACTIVE' },
+  { action: 'SUSPENDED', from: ['ACTIVE'], to: 'SUSPENDED' },
+  { action: 'REACTIVATED', from: ['SUSPENDED'], to: 'ACTIVE' },
+  {
+    action: 'DECOMMISSIONED',
+    from: ['PROVISIONING', 'ACTIVE', 'SUSPENDED'],
+    to: 'DECOMMISSIONED',
+  },
+];
+
 // ── Service ─────────────────────────────────────────────────────────────────
 
 @Injectable()
@@ -197,40 +213,13 @@ export class NhiService {
     return identity;
   }
 
-  async update(realm: Realm, id: string, dto: UpdateNhiIdentityDto) {
-    await this.findById(realm, id);
-
-    if (dto.name) {
-      const conflict = await this.prisma.nhiIdentity.findUnique({
-        where: { realmId_name: { realmId: realm.id, name: dto.name } },
-      });
-      if (conflict && conflict.id !== id) {
-        throw new ConflictException(
-          `NHI identity name '${dto.name}' already taken in realm '${realm.name}'`,
-        );
-      }
-    }
-
-    return this.prisma.nhiIdentity.update({
-      where: { id, realmId: realm.id },
-      data: {
-        identityType: dto.identityType,
-        name: dto.name,
-        description: dto.description,
-        enabled: dto.enabled,
-        lifecycleStatus: dto.lifecycleStatus,
-        agentPurpose: dto.agentPurpose,
-        permissionScopes: dto.permissionScopes,
-        metadata: dto.metadata as Prisma.InputJsonValue | undefined,
-        tags: dto.tags,
-        // Lifecycle management
-        suspendedAt:
-          dto.lifecycleStatus === 'SUSPENDED' ? new Date() : undefined,
-        decommissionedAt:
-          dto.lifecycleStatus === 'DECOMMISSIONED' ? new Date() : undefined,
-      },
-      select: NHI_IDENTITY_SELECT,
-    });
+  update(
+    realm: Realm,
+    id: string,
+    dto: UpdateNhiIdentityDto,
+    adminUserId: string,
+  ) {
+    return this.writeIdentity(realm, id, adminUserId, { dto });
   }
 
   /**
@@ -245,45 +234,121 @@ export class NhiService {
 
   // ── Lifecycle operations ───────────────────────────────────────────────────
 
-  async suspend(realm: Realm, id: string) {
-    await this.findById(realm, id);
-    return this.prisma.nhiIdentity.update({
-      where: { id, realmId: realm.id },
-      data: { lifecycleStatus: 'SUSPENDED', suspendedAt: new Date() },
-      select: NHI_IDENTITY_SELECT,
+  activate(realm: Realm, id: string, adminUserId: string) {
+    return this.writeIdentity(realm, id, adminUserId, { action: 'ACTIVATED' });
+  }
+
+  suspend(realm: Realm, id: string, adminUserId: string) {
+    return this.writeIdentity(realm, id, adminUserId, { action: 'SUSPENDED' });
+  }
+
+  reactivate(realm: Realm, id: string, adminUserId: string) {
+    return this.writeIdentity(realm, id, adminUserId, {
+      action: 'REACTIVATED',
     });
   }
 
-  async reactivate(realm: Realm, id: string) {
-    const identity = await this.findById(realm, id);
-    if (identity.lifecycleStatus !== 'SUSPENDED') {
+  decommission(realm: Realm, id: string, adminUserId: string) {
+    return this.writeIdentity(realm, id, adminUserId, {
+      action: 'DECOMMISSIONED',
+    });
+  }
+
+  /** PUT names a destination. The dedicated actions also require a specific origin. */
+  private async writeIdentity(
+    realm: Realm,
+    id: string,
+    adminUserId: string,
+    {
+      dto = {},
+      action,
+    }: { dto?: UpdateNhiIdentityDto; action?: NhiLifecycleAction },
+  ) {
+    const { lifecycleStatus: from } = await this.findById(realm, id);
+    if (from === 'DECOMMISSIONED' && dto.enabled) {
       throw new ConflictException(
-        'Only suspended identities can be reactivated',
+        'A decommissioned identity cannot be enabled',
       );
     }
-    return this.prisma.nhiIdentity.update({
-      where: { id, realmId: realm.id },
-      data: { lifecycleStatus: 'ACTIVE', suspendedAt: null },
-      select: NHI_IDENTITY_SELECT,
-    });
-  }
 
-  async decommission(realm: Realm, id: string) {
-    await this.findById(realm, id);
-    // Revoke all credentials first
-    await this.prisma.nhiCredential.updateMany({
-      where: { nhiIdentityId: id, realmId: realm.id },
-      data: { revoked: true, revokedAt: new Date() },
-    });
-    return this.prisma.nhiIdentity.update({
-      where: { id, realmId: realm.id },
-      data: {
-        lifecycleStatus: 'DECOMMISSIONED',
-        decommissionedAt: new Date(),
-        enabled: false,
-      },
-      select: NHI_IDENTITY_SELECT,
-    });
+    const changesStatus =
+      dto.lifecycleStatus !== undefined && dto.lifecycleStatus !== from;
+    const transition = LIFECYCLE_TRANSITIONS.find(
+      (rule) =>
+        rule.from.includes(from) &&
+        (action ? rule.action === action : rule.to === dto.lifecycleStatus),
+    );
+    if ((action || changesStatus) && !transition) {
+      throw new ConflictException(`Invalid NHI lifecycle change from ${from}`);
+    }
+
+    if (dto.name) {
+      const conflict = await this.prisma.nhiIdentity.findUnique({
+        where: { realmId_name: { realmId: realm.id, name: dto.name } },
+      });
+      if (conflict && conflict.id !== id) {
+        throw new ConflictException(
+          `NHI identity name '${dto.name}' already taken in realm '${realm.name}'`,
+        );
+      }
+    }
+
+    const data: Prisma.NhiIdentityUpdateInput = {
+      identityType: dto.identityType,
+      name: dto.name,
+      description: dto.description,
+      enabled: dto.enabled,
+      agentPurpose: dto.agentPurpose,
+      permissionScopes: dto.permissionScopes,
+      metadata: dto.metadata as Prisma.InputJsonValue | undefined,
+      tags: dto.tags,
+    };
+    const now = new Date();
+    if (transition) {
+      data.lifecycleStatus = transition.to;
+      data.suspendedAt = transition.to === 'SUSPENDED' ? now : null;
+      if (transition.to === 'DECOMMISSIONED') {
+        data.enabled = false;
+        data.decommissionedAt = now;
+      }
+    }
+
+    // Match the state we checked so a concurrent change cannot be overwritten.
+    const write = (tx: Prisma.TransactionClient) =>
+      tx.nhiIdentity.update({
+        where: { id, realmId: realm.id, lifecycleStatus: from },
+        data,
+        select: NHI_IDENTITY_SELECT,
+      });
+    try {
+      if (!transition) return await write(this.prisma);
+      return await this.prisma.$transaction(async (tx) => {
+        const identity = await write(tx);
+        if (transition.to === 'DECOMMISSIONED') {
+          await tx.nhiCredential.updateMany({
+            where: { nhiIdentityId: id, realmId: realm.id },
+            data: { revoked: true, revokedAt: now },
+          });
+        }
+        // Unlike best-effort access logs, the audit must commit with the transition.
+        await tx.nhiAuditLog.create({
+          data: {
+            realmId: realm.id,
+            nhiIdentityId: id,
+            action: transition.action,
+            details: { adminUserId, from, to: transition.to },
+          },
+        });
+        return identity;
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2025') {
+        throw new ConflictException(
+          'NHI lifecycle changed, reload the identity',
+        );
+      }
+      throw err;
+    }
   }
 
   // ── Credential CRUD ─────────────────────────────────────────────────────────

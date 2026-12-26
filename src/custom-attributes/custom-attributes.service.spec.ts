@@ -355,87 +355,75 @@ describe('CustomAttributesService', () => {
 
   // ─── Registration Helpers ──────────────────────────────────────────
 
-  describe('validateAndSaveRegistrationAttributes', () => {
-    it.each([
-      ['blue', 'blue'],
-      [['blue', 'green'], 'blue,green'],
-    ])('stores a multi-select submitted as %j', async (input, value) => {
-      mockPrisma.customAttribute.findMany.mockResolvedValue([
-        {
-          id: 'colors',
-          name: 'colors',
-          displayName: 'Colors',
-          type: 'multi-select',
-          options: ['blue', 'green'],
-          required: true,
-        },
-      ]);
-      await service.validateAndSaveRegistrationAttributes(mockRealm, 'user-1', {
-        attr_colors: input,
+  it.each([{ options: null }, { options: [] }])(
+    'allows a full console edit of a legacy select with options $options',
+    async ({ options }) => {
+      mockPrisma.customAttribute.findFirst.mockResolvedValue({
+        id: 'x',
+        name: 'team',
+        type: 'select',
+        options,
       });
-      expect(mockPrisma.userAttribute.create).toHaveBeenCalledWith({
-        data: { userId: 'user-1', attributeId: 'colors', value },
+      await service.updateAttribute(mockRealm, 'x', {
+        name: 'team',
+        displayName: 'Team name',
+        type: 'select',
+        options: [],
+        sortOrder: 4,
       });
-    });
-
-    it('should throw BadRequestException for missing required field', async () => {
-      mockPrisma.customAttribute.findMany.mockResolvedValue([
-        {
-          id: 'attr-1',
-          name: 'company',
-          displayName: 'Company',
-          type: 'text',
-          required: true,
-          options: null,
-        },
-      ]);
-
+      expect(mockPrisma.customAttribute.update).toHaveBeenCalledWith({
+        where: { id: 'x' },
+        data: expect.objectContaining({
+          displayName: 'Team name',
+          options: undefined,
+          sortOrder: 4,
+        }),
+      });
       await expect(
-        service.validateAndSaveRegistrationAttributes(mockRealm, 'user-1', {}),
-      ).rejects.toThrow(BadRequestException);
+        service.updateAttribute(mockRealm, 'x', {
+          type: 'multi-select',
+          options: [],
+        }),
+      ).rejects.toThrow('requires at least one option');
+    },
+  );
+
+  it('validates changed options even if the type stays the same', async () => {
+    mockPrisma.customAttribute.findFirst.mockResolvedValue({
+      id: 'x',
+      type: 'select',
+      options: ['Sales'],
     });
-
-    it('should save attribute values for non-empty fields', async () => {
-      mockPrisma.customAttribute.findMany.mockResolvedValue([
-        {
-          id: 'attr-1',
-          name: 'company',
-          displayName: 'Company',
-          type: 'text',
-          required: true,
-          options: null,
-        },
-      ]);
-      mockPrisma.$transaction.mockResolvedValue([]);
-
-      await service.validateAndSaveRegistrationAttributes(mockRealm, 'user-1', {
-        attr_company: 'Acme Corp',
-      });
-
-      expect(mockPrisma.$transaction).toHaveBeenCalled();
-    });
-
-    it('should skip optional attributes with empty values', async () => {
-      mockPrisma.customAttribute.findMany.mockResolvedValue([
-        {
-          id: 'attr-1',
-          name: 'company',
-          displayName: 'Company',
-          type: 'text',
-          required: false,
-          options: null,
-        },
-      ]);
-
-      await service.validateAndSaveRegistrationAttributes(mockRealm, 'user-1', {
-        attr_company: '',
-      });
-
-      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-    });
+    await expect(
+      service.updateAttribute(mockRealm, 'x', {
+        type: 'select',
+        options: [],
+      }),
+    ).rejects.toThrow('requires at least one option');
+    expect(mockPrisma.customAttribute.update).not.toHaveBeenCalled();
   });
 
-  // ─── OIDC Claims ──────────────────────────────────────────────────
+  it('prevents an implicit rename and reserved claim mappings', async () => {
+    mockPrisma.customAttribute.findFirst.mockResolvedValue({
+      id: 'x',
+      name: 'company',
+    });
+    await expect(
+      service.updateAttribute(mockRealm, 'x', { name: 'role' }),
+    ).rejects.toThrow('immutable');
+    await expect(
+      service.updateAttribute(mockRealm, 'x', { mapToOidcClaim: 'sub' }),
+    ).rejects.toThrow('reserved');
+    await service.updateAttribute(mockRealm, 'x', {
+      name: 'company',
+      mapToOidcClaim: '',
+    });
+    expect(mockPrisma.customAttribute.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ mapToOidcClaim: null }),
+      }),
+    );
+  });
 
   describe('getOidcClaimsForUser', () => {
     it('should return claims for attributes with mapToOidcClaim', async () => {

@@ -39,7 +39,8 @@
   "members.hint": "To add users to this group, go to a user's detail page.",
   "roles.title": "Role Mappings",
   "roles.description": "Roles assigned to this group are inherited by all members.",
-  "roles.assigned": "Assigned Roles",
+  "roles.assigned": "Role assigned.",
+  "roles.noneAvailable": "No more roles to assign.",
   "roles.empty": "No roles assigned.",
   "roles.add": "Add Role",
   "roles.selectRole": "Select a role...",
@@ -51,5 +52,13 @@
   "clientRoles.selectClient": "Select a client...",
   "clientRoles.assignedFor": "Assigned Roles for {{client}}",
   "clientRoles.empty": "No client roles assigned.",
-  "clientRoles.add": "Add Client Role"
+  "clientRoles.add": "Add Client Role",
+  "create.success": "Group created.",
+  "detail.deleted": "Group deleted.",
+  "members.removed": "Member removed.",
+  "roles.removed": "Role removed.",
+  "detail.path": "Group path",
+  "members.confirm": "Remove {{name}} from this group?",
+  "roles.confirm": "Remove the role {{name}} from this group?",
+  "roles.assignedTitle": "Assigned Roles"
 }

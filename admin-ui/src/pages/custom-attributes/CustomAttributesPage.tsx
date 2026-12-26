@@ -1,19 +1,31 @@
+import { useActionMutation } from '../../hooks/useActionMutation';
+import { useNotify } from '../../hooks/useNotify';
+import { useFormFeedback } from '../registration/useFormFeedback';
+import { QueryState, Button, EmptyState } from '../../components/ui';
 import { useState, type FormEvent } from 'react';
 import { useParams } from 'react-router';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getCustomAttributes,
   createCustomAttribute,
   updateCustomAttribute,
   deleteCustomAttribute,
 } from '../../api/customAttributes';
-import type { CustomAttribute, AttributeType } from '../../api/customAttributes';
+import type {
+  CustomAttribute,
+  AttributeType,
+} from '../../api/customAttributes';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useT } from '../../i18n';
 
-const ATTRIBUTE_TYPES: AttributeType[] = ['text', 'number', 'boolean', 'select', 'multi-select'];
+const ATTRIBUTE_TYPES: AttributeType[] = [
+  'text',
+  'number',
+  'boolean',
+  'select',
+  'multi-select',
+];
 
 const TYPE_LABELS = {
   text: 'types.text',
@@ -33,6 +45,8 @@ interface FormState {
   showOnRegistration: boolean;
   showOnProfile: boolean;
   options: string;
+  mapToOidcClaim: string;
+  sortOrder: number;
 }
 
 const emptyForm: FormState = {
@@ -43,6 +57,8 @@ const emptyForm: FormState = {
   showOnRegistration: false,
   showOnProfile: false,
   options: '',
+  mapToOidcClaim: '',
+  sortOrder: 0,
 };
 
 function attributeToForm(attr: CustomAttribute): FormState {
@@ -53,7 +69,9 @@ function attributeToForm(attr: CustomAttribute): FormState {
     required: attr.required,
     showOnRegistration: attr.showOnRegistration,
     showOnProfile: attr.showOnProfile,
-    options: (attr.options ?? []).join(', '),
+    options: Array.isArray(attr.options) ? attr.options.join(', ') : '',
+    mapToOidcClaim: attr.mapToOidcClaim ?? '',
+    sortOrder: attr.sortOrder ?? 0,
   };
 }
 
@@ -65,8 +83,13 @@ function formToPayload(form: FormState): Partial<CustomAttribute> {
     required: form.required,
     showOnRegistration: form.showOnRegistration,
     showOnProfile: form.showOnProfile,
+    mapToOidcClaim: form.mapToOidcClaim.trim() || null,
+    sortOrder: form.sortOrder,
     options: NEEDS_OPTIONS.includes(form.type)
-      ? form.options.split(',').map((s) => s.trim()).filter(Boolean)
+      ? form.options
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
       : [],
   };
 }
@@ -89,10 +112,12 @@ function AttributeForm({
   error: unknown;
 }) {
   const { t } = useT('custom-attributes');
+  const feedback = useFormFeedback(error);
   const set = (patch: Partial<FormState>) => onChange({ ...form, ...patch });
 
   return (
     <form
+      id={feedback.id}
       onSubmit={onSubmit}
       className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
@@ -102,7 +127,10 @@ function AttributeForm({
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label htmlFor="attr-name" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="attr-name"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('form.name')}
           </label>
           <input
@@ -110,22 +138,30 @@ function AttributeForm({
             type="text"
             required
             readOnly={editingName}
+            {...feedback.field('name')}
             value={form.name}
             onChange={(e) => set({ name: e.target.value })}
             placeholder={t('form.namePlaceholder')}
             dir="ltr"
             className={`w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none ${editingName ? 'bg-sunken text-subtle' : ''}`}
           />
+          {editingName && (
+            <p className="text-xs text-subtle">{t('form.nameHint')}</p>
+          )}
         </div>
 
         <div>
-          <label htmlFor="attr-display-name" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="attr-display-name"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('form.displayName')}
           </label>
           <input
             id="attr-display-name"
             type="text"
             required
+            {...feedback.field('displayName')}
             value={form.displayName}
             onChange={(e) => set({ displayName: e.target.value })}
             placeholder={t('form.displayNamePlaceholder')}
@@ -135,11 +171,15 @@ function AttributeForm({
       </div>
 
       <div>
-        <label htmlFor="attr-type" className="mb-1.5 block text-sm font-medium text-muted">
+        <label
+          htmlFor="attr-type"
+          className="mb-1.5 block text-sm font-medium text-muted"
+        >
           {t('form.type')}
         </label>
         <select
           id="attr-type"
+          {...feedback.field('type')}
           value={form.type}
           onChange={(e) => set({ type: e.target.value as AttributeType })}
           className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -154,12 +194,16 @@ function AttributeForm({
 
       {NEEDS_OPTIONS.includes(form.type) && (
         <div>
-          <label htmlFor="attr-options" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="attr-options"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             {t('form.options')}
           </label>
           <textarea
             id="attr-options"
             rows={2}
+            {...feedback.field('options')}
             value={form.options}
             onChange={(e) => set({ options: e.target.value })}
             placeholder={t('form.optionsPlaceholder')}
@@ -172,6 +216,7 @@ function AttributeForm({
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
+            {...feedback.field('required')}
             checked={form.required}
             onChange={(e) => set({ required: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
@@ -181,6 +226,7 @@ function AttributeForm({
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
+            {...feedback.field('showOnRegistration')}
             checked={form.showOnRegistration}
             onChange={(e) => set({ showOnRegistration: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
@@ -190,6 +236,7 @@ function AttributeForm({
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
+            {...feedback.field('showOnProfile')}
             checked={form.showOnProfile}
             onChange={(e) => set({ showOnProfile: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
@@ -198,27 +245,42 @@ function AttributeForm({
         </label>
       </div>
 
-      {error != null && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(error, t('form.saveFailed'))}
-        </div>
-      )}
+      <label className="block text-sm text-muted">
+        {t('form.claim')}
+        <input
+          className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2"
+          dir="ltr"
+          {...feedback.field('mapToOidcClaim')}
+          value={form.mapToOidcClaim}
+          onChange={(e) => set({ mapToOidcClaim: e.target.value })}
+        />
+      </label>
+      <p className="text-xs text-subtle">{t('form.claimHint')}</p>
+      <label className="block text-sm text-muted">
+        {t('form.sortOrder')}
+        <input
+          className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2"
+          type="number"
+          min={0}
+          {...feedback.field('sortOrder')}
+          value={form.sortOrder}
+          onChange={(e) => set({ sortOrder: Number(e.target.value) })}
+        />
+      </label>
+      {feedback.message}
 
       <div className="flex justify-end gap-3">
         <button
           type="button"
+          disabled={isPending}
           onClick={onCancel}
           className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
         >
           {t('common:actions.cancel')}
         </button>
-        <button
-          type="submit"
-          disabled={isPending}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-        >
-          {isPending ? t('common:status.saving') : t('common:actions.save')}
-        </button>
+        <Button type="submit" loading={isPending}>
+          {t('common:actions.save')}
+        </Button>
       </div>
     </form>
   );
@@ -229,6 +291,7 @@ export default function CustomAttributesPage() {
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
+  const notify = useNotify();
 
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState<FormState>(emptyForm);
@@ -236,15 +299,20 @@ export default function CustomAttributesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<FormState>(emptyForm);
 
-  const [deleteTarget, setDeleteTarget] = useState<CustomAttribute | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CustomAttribute | null>(
+    null,
+  );
 
-  const { data: attributes, isLoading, error } = useQuery({
+  const attributesQuery = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['custom-attributes', name],
     queryFn: () => getCustomAttributes(name!),
     enabled: !!name,
   });
+  const { data: attributes } = attributesQuery;
 
-  const createMutation = useMutation({
+  const createMutation = useActionMutation({
+    success: ['custom-attributes', 'form.created'],
     mutationFn: () => createCustomAttribute(name!, formToPayload(createForm)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custom-attributes', name] });
@@ -253,23 +321,30 @@ export default function CustomAttributesPage() {
     },
   });
 
-  const updateMutation = useMutation({
-    mutationFn: () => updateCustomAttribute(name!, editingId!, formToPayload(editForm)),
+  const updateMutation = useActionMutation({
+    success: ['custom-attributes', 'form.updated'],
+    mutationFn: () =>
+      updateCustomAttribute(name!, editingId!, formToPayload(editForm)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['custom-attributes', name] });
       setEditingId(null);
     },
   });
 
-  const deleteMutation = useMutation({
+  const deleteMutation = useActionMutation({
+    feedback: 'local',
     mutationFn: (id: string) => deleteCustomAttribute(name!, id),
     onSuccess: () => {
+      notify('success', ['custom-attributes', 'delete.success']);
       queryClient.invalidateQueries({ queryKey: ['custom-attributes', name] });
       setDeleteTarget(null);
+      setEditingId(null);
     },
   });
 
+  const busy = createMutation.isPending || updateMutation.isPending;
   function startEdit(attr: CustomAttribute) {
+    updateMutation.reset();
     setShowCreate(false);
     setEditingId(attr.id);
     setEditForm(attributeToForm(attr));
@@ -279,27 +354,17 @@ export default function CustomAttributesPage() {
     setEditingId(null);
   }
 
-  if (isLoading) {
-    return <div className="text-subtle">{t('loading')}</div>;
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, t('loadFailed'))}
-      </div>
-    );
-  }
-
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
         {canWrite && (
           <button
+            disabled={busy}
             onClick={() => {
               setEditingId(null);
               setCreateForm(emptyForm);
+              createMutation.reset();
               setShowCreate(true);
             }}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
@@ -309,120 +374,159 @@ export default function CustomAttributesPage() {
         )}
       </div>
 
-      {showCreate && (
-        <AttributeForm
-          form={createForm}
-          onChange={setCreateForm}
-          editingName={false}
-          onSubmit={(e) => { e.preventDefault(); createMutation.mutate(); }}
-          onCancel={() => { setShowCreate(false); setCreateForm(emptyForm); }}
-          isPending={createMutation.isPending}
-          error={createMutation.isError ? createMutation.error : null}
-        />
-      )}
+      <QueryState
+        query={attributesQuery}
+        loading={t('loading')}
+        failed={t('loadFailed')}
+        empty={
+          attributes?.length === 0 &&
+          !showCreate &&
+          !editingId && <EmptyState title={t('empty')} />
+        }
+      >
+        {showCreate && (
+          <AttributeForm
+            form={createForm}
+            onChange={setCreateForm}
+            editingName={false}
+            onSubmit={(e) => {
+              e.preventDefault();
+              createMutation.mutate();
+            }}
+            onCancel={() => {
+              setShowCreate(false);
+              setCreateForm(emptyForm);
+            }}
+            isPending={createMutation.isPending}
+            error={createMutation.isError ? createMutation.error : null}
+          />
+        )}
 
-      {editingId && (
-        <AttributeForm
-          form={editForm}
-          onChange={setEditForm}
-          editingName={true}
-          onSubmit={(e) => { e.preventDefault(); updateMutation.mutate(); }}
-          onCancel={cancelEdit}
-          isPending={updateMutation.isPending}
-          error={updateMutation.isError ? updateMutation.error : null}
-        />
-      )}
+        {editingId && (
+          <AttributeForm
+            form={editForm}
+            onChange={setEditForm}
+            editingName={true}
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateMutation.mutate();
+            }}
+            onCancel={cancelEdit}
+            isPending={updateMutation.isPending}
+            error={updateMutation.isError ? updateMutation.error : null}
+          />
+        )}
 
-      {!attributes || attributes.length === 0 ? (
-        <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          {t('empty')}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-          <table className="min-w-full divide-y divide-line">
-            <thead className="bg-sunken">
-              <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.name')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.displayName')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.type')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.required')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.registration')}</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.profile')}</th>
-                <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {attributes.map((attr) => (
-                <tr key={attr.id} className="hover:bg-hover">
-                  <td className="whitespace-nowrap px-6 py-4">
-                    <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
-                      {attr.name}
-                    </code>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-muted">{attr.displayName}</td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm">
-                    <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
-                      {t(TYPE_LABELS[attr.type])}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm">
-                    {attr.required ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm">
-                    {attr.showOnRegistration ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-sm">
-                    {attr.showOnProfile ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
-                    ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-end">
-                    {canWrite && (
-                      <button
-                        onClick={() => startEdit(attr)}
-                        className="me-4 text-sm font-medium text-accent hover:text-accent"
-                      >
-                        {t('common:actions.edit')}
-                      </button>
-                    )}
-                    {canWrite && (
-                      <button
-                        onClick={() => setDeleteTarget(attr)}
-                        className="text-sm font-medium text-danger hover:text-danger-fg"
-                      >
-                        {t('common:actions.delete')}
-                      </button>
-                    )}
-                  </td>
+        {!!attributes?.length && (
+          <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
+            <table className="min-w-full divide-y divide-line">
+              <thead className="bg-sunken">
+                <tr>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.name')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.displayName')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.type')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.required')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.registration')}
+                  </th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.profile')}
+                  </th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('table.actions')}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {deleteMutation.isError && (
-        <div className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(deleteMutation.error, t('deleteFailed'))}
-        </div>
-      )}
-
+              </thead>
+              <tbody className="divide-y divide-line">
+                {attributes.map((attr) => (
+                  <tr key={attr.id} className="hover:bg-hover">
+                    <td className="whitespace-nowrap px-6 py-4">
+                      <code className="rounded bg-sunken px-1.5 py-0.5 font-mono text-xs text-fg">
+                        {attr.name}
+                      </code>
+                    </td>
+                    <td className="px-6 py-4 text-sm text-muted">
+                      {attr.displayName}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm">
+                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
+                        {t(TYPE_LABELS[attr.type])}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm">
+                      {attr.required ? (
+                        <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
+                          {t('common:status.yes')}
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">
+                          {t('common:status.no')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm">
+                      {attr.showOnRegistration ? (
+                        <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
+                          {t('common:status.yes')}
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">
+                          {t('common:status.no')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm">
+                      {attr.showOnProfile ? (
+                        <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
+                          {t('common:status.yes')}
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">
+                          {t('common:status.no')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-end">
+                      {canWrite && (
+                        <button
+                          disabled={busy}
+                          onClick={() => startEdit(attr)}
+                          className="me-4 text-sm font-medium text-accent hover:text-accent"
+                        >
+                          {t('common:actions.edit')}
+                        </button>
+                      )}
+                      {canWrite && (
+                        <button
+                          disabled={busy}
+                          onClick={() => setDeleteTarget(attr)}
+                          className="text-sm font-medium text-danger hover:text-danger-fg"
+                        >
+                          {t('common:actions.delete')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </QueryState>
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title={t('delete.title')}
         message={t('delete.message', { name: deleteTarget?.displayName ?? '' })}
-        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteMutation.mutateAsync(deleteTarget!.id)}
+        onClose={() => setDeleteTarget(null)}
       />
     </div>
   );

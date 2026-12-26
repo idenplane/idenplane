@@ -39,7 +39,8 @@
   "members.hint": "لإضافة مستخدمين إلى هذه المجموعة، انتقل إلى صفحة تفاصيل المستخدم.",
   "roles.title": "تعيينات الأدوار",
   "roles.description": "يرث جميع الأعضاء الأدوار المُسندة إلى هذه المجموعة.",
-  "roles.assigned": "الأدوار المُسندة",
+  "roles.assigned": "تم إسناد الدور.",
+  "roles.noneAvailable": "لا توجد أدوار أخرى لتعيينها.",
   "roles.empty": "لا توجد أدوار مُسندة.",
   "roles.add": "إضافة دور",
   "roles.selectRole": "اختر دورًا...",
@@ -51,5 +52,13 @@
   "clientRoles.selectClient": "اختر عميلًا...",
   "clientRoles.assignedFor": "الأدوار المُسندة لـ {{client}}",
   "clientRoles.empty": "لا توجد أدوار عملاء مُسندة.",
-  "clientRoles.add": "إضافة دور عميل"
+  "clientRoles.add": "إضافة دور عميل",
+  "create.success": "تم إنشاء المجموعة.",
+  "detail.deleted": "تم حذف المجموعة.",
+  "members.removed": "تمت إزالة العضو.",
+  "roles.removed": "تمت إزالة الدور.",
+  "detail.path": "مسار المجموعة",
+  "members.confirm": "هل تريد إزالة {{name}} من المجموعة؟",
+  "roles.confirm": "هل تريد إزالة الدور {{name}} من المجموعة؟",
+  "roles.assignedTitle": "الأدوار المسندة"
 }

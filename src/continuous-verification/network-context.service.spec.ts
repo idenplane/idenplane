@@ -4,7 +4,7 @@ import {
 } from './network-context.service.js';
 
 const FIELDS =
-  'status,message,country,countryCode,city,lat,lon,asn,isp,org,hosting,proxy,vpn,tor';
+  'status,message,country,countryCode,city,lat,lon,as,isp,org,hosting,proxy';
 
 /** A row as Prisma returns it (note `ipReputationScore`, not `ipReputation`). */
 const dbRow = (overrides: Record<string, unknown> = {}) => ({
@@ -201,7 +201,7 @@ describe('NetworkContextService', () => {
           city: 'Berlin',
           lat: 52.52,
           lon: 13.405,
-          asn: 'AS3320',
+          as: 'AS3320 Deutsche Telekom AG',
           isp: 'Deutsche Telekom AG',
         }),
       );
@@ -256,10 +256,30 @@ describe('NetworkContextService', () => {
       );
     });
 
+    it('treats a Tor exit reported by ip-api as a proxy on a hosting network', async () => {
+      process.env['GEOIP_PROVIDER'] = 'ip-api';
+      fetchMock.mockResolvedValue(
+        okResponse({ status: 'success', proxy: true, hosting: true }),
+      );
+
+      const result = await service.lookupIp('203.0.113.8');
+
+      expect(result).toMatchObject({
+        networkType: 'PROXY',
+        ipReputation: 'SUSPICIOUS',
+        isProxy: true,
+        isDatacenter: true,
+        isVpn: false,
+        isTor: false,
+      });
+      expect(service.evaluateNetworkRisk(ctx(result))).toMatchObject({
+        score: 40,
+        reason: 'Datacenter IP; Proxy detected; Suspicious ASN reputation',
+      });
+    });
+
     it.each([
-      [{ vpn: true, tor: true }, 'VPN', 'SUSPICIOUS'],
-      [{ tor: true, proxy: true }, 'TOR', 'SUSPICIOUS'],
-      [{ proxy: true, hosting: true }, 'PROXY', 'SUSPICIOUS'],
+      [{ proxy: true }, 'PROXY', 'SUSPICIOUS'],
       [{ hosting: true }, 'DATACENTER', 'NEUTRAL'],
       [{}, null, 'GOOD'],
     ])(
@@ -275,8 +295,8 @@ describe('NetworkContextService', () => {
 
         expect(result.networkType).toBe(networkType);
         expect(result.ipReputation).toBe(reputation);
-        expect(result.isVpn).toBe(flags.vpn === true);
-        expect(result.isTor).toBe(flags.tor === true);
+        expect(result.isVpn).toBe(false);
+        expect(result.isTor).toBe(false);
         expect(result.isProxy).toBe(flags.proxy === true);
         expect(result.isDatacenter).toBe(flags.hosting === true);
       },
@@ -359,6 +379,46 @@ describe('NetworkContextService', () => {
   // ── Capture ────────────────────────────────────────────────────────────────
 
   describe('captureNetworkContext', () => {
+    it('fills missing metadata and combines risk flags without overriding the lookup', async () => {
+      process.env['GEOIP_PROVIDER'] = 'ip-api';
+      fetchMock.mockResolvedValue(
+        okResponse({
+          status: 'success',
+          country: 'Germany',
+          as: '',
+          proxy: true,
+        }),
+      );
+      prisma.networkContextRecord.create.mockResolvedValue(dbRow());
+      prisma.networkContextRecord.findFirst.mockResolvedValue(null);
+      await service.captureNetworkContext('s-1', 'r-1', 'u-1', '8.8.8.8', {
+        isp: 'Example',
+        asn: 'AS1',
+        vpnDetected: true,
+        proxyDetected: false,
+        torExitNode: true,
+        datacenter: true,
+        country: 'US',
+        city: 'Berlin',
+        latitude: 0,
+        longitude: 13,
+      });
+      expect(
+        prisma.networkContextRecord.create.mock.calls[0][0].data,
+      ).toMatchObject({
+        isp: 'Example',
+        asn: 'AS1',
+        isVpn: true,
+        isProxy: true,
+        isTor: true,
+        isDatacenter: true,
+        geoCountry: 'Germany',
+        geoCity: 'Berlin',
+        geoLatitude: 0,
+        geoLongitude: 13,
+      });
+    });
+
     it('persists the lookup result and returns the mapped record', async () => {
       const created = dbRow({
         ipAddress: '10.0.0.5',
@@ -475,16 +535,18 @@ describe('NetworkContextService', () => {
 
     it('detects a country change against the previous record (DB-like ordering)', async () => {
       const rows: any[] = [dbRow({ id: 'nc-1', geoCountry: 'Germany' })];
-      prisma.networkContextRecord.create.mockImplementation(({ data }) => {
-        const row = dbRow({
-          ...data,
-          id: 'nc-2',
-          geoCountry: 'France',
-          capturedAt: new Date('2026-06-01T11:00:00Z'),
-        });
-        rows.push(row);
-        return Promise.resolve(row);
-      });
+      prisma.networkContextRecord.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) => {
+          const row = dbRow({
+            ...data,
+            id: 'nc-2',
+            geoCountry: 'France',
+            capturedAt: new Date('2026-06-01T11:00:00Z'),
+          });
+          rows.push(row);
+          return Promise.resolve(row);
+        },
+      );
       prisma.networkContextRecord.findFirst.mockImplementation(() =>
         Promise.resolve(
           [...rows].sort(

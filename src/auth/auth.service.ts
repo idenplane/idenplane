@@ -18,6 +18,7 @@ import {
 } from '../client-auth/client-certificate-resolver.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { withoutDeclinedScopes } from '../consent/consent-preferences.js';
 import {
   clientCredentialsScopes,
   InvalidScopeError,
@@ -35,6 +36,7 @@ import {
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
 import {
+  API_SCOPE_REQUIRED,
   INVALID_TARGET,
   InvalidTargetError,
   missingResourceScope,
@@ -199,6 +201,7 @@ function recentRotationWhere(
 
 interface IssueTokensOptions {
   refreshRetry?: RefreshRetry;
+  mappers?: ProtocolMapper[];
   binding?: CertificateBinding | null;
   /** RFC 9449: the DPoP key the tokens are bound to. */
   dpop?: DpopBinding | null;
@@ -580,15 +583,23 @@ export class AuthService {
         ip,
       );
     }
-    const { scopes, resources } = await this.checkClientCredentialsRequest(
-      realm,
-      client,
-      body,
-    );
+    const { scopes: granted, resources } =
+      await this.checkClientCredentialsRequest(realm, client, body);
+    const user = client.serviceAccountUserId
+      ? await this.lookups.userProfile(client.serviceAccountUserId)
+      : null;
+    const scopes = user
+      ? this.applyConnectorConsent(client, granted, scope, resources)
+      : granted;
+    const mappers =
+      user && !resources.length
+        ? await this.tokenMappers(realm, client_id, scopes)
+        : undefined;
     if (
       await missingResourceScope(this.prisma, realm.id, scopes, {
         clientId: client_id,
         resources,
+        mappedAudiences: mappers && accessTokenAudiences(mappers),
       })
     ) {
       throw this.refuseMachineScope(
@@ -596,35 +607,34 @@ export class AuthService {
         client.clientId,
         'client_credentials',
         ip,
-        'The client holds no scope for this request. Assign a client scope to the client or request one it holds.',
+        scopes.length
+          ? API_SCOPE_REQUIRED
+          : 'The client holds no scope for this request. Assign a client scope to the client or request one it holds.',
       );
     }
 
     // If client has a service account user, issue tokens through that user
-    if (client.serviceAccountUserId) {
-      const user = await this.lookups.userProfile(client.serviceAccountUserId);
-      if (user) {
-        // A machine-to-machine token carries the service account's claims but
-        // no session: nobody logs in, so there is nothing to refresh or log
-        // out of, and the client simply asks for a new token. Writing nothing
-        // keeps this grant cheap under load, and no token can be pushed out by
-        // newer ones. Disabling the service account, or revoking a token by
-        // its jti, still ends it at introspection.
-        return this.issueTokens(
-          realm,
-          user,
-          client_id,
-          null,
-          scopes,
-          scope,
-          undefined,
-          new Date(),
-          undefined,
-          undefined,
-          undefined,
-          { binding, dpop, resources },
-        );
-      }
+    if (user) {
+      // A machine-to-machine token carries the service account's claims but
+      // no session: nobody logs in, so there is nothing to refresh or log
+      // out of, and the client simply asks for a new token. Writing nothing
+      // keeps this grant cheap under load, and no token can be pushed out by
+      // newer ones. Disabling the service account, or revoking a token by
+      // its jti, still ends it at introspection.
+      return this.issueTokens(
+        realm,
+        user,
+        client,
+        null,
+        scopes,
+        scope,
+        undefined,
+        new Date(),
+        undefined,
+        undefined,
+        undefined,
+        { binding, dpop, resources, mappers },
+      );
     }
 
     // Fallback: basic client_credentials token without user context. The
@@ -890,7 +900,9 @@ export class AuthService {
         subject,
         API_KEY_GRANT_TYPE,
         ip,
-        'The API key holds no scope for this request. Assign scopes to the key or request one it holds.',
+        scopes.length
+          ? API_SCOPE_REQUIRED
+          : 'The API key holds no scope for this request. Assign scopes to the key or request one it holds.',
       );
     }
 
@@ -1151,11 +1163,13 @@ export class AuthService {
     // the defaults for an omitted scope.
     const refreshScope =
       storedToken.scope === '' ? '' : scope || (storedToken.scope ?? undefined);
-    const scopes = await this.checkUserGrantScopes(
+    const { scopes, mappers } = await this.checkUserGrantScopes(
+      realm,
       client,
       refreshScope,
       resources,
       storedToken.isOffline,
+      user.id,
     );
 
     // Claim the rotation once. A retry can use the old token only within the
@@ -1208,7 +1222,7 @@ export class AuthService {
     const result = await this.issueTokens(
       realm,
       user,
-      client_id,
+      client,
       storedToken.sessionId,
       scopes,
       refreshScope,
@@ -1226,6 +1240,7 @@ export class AuthService {
         dpop,
         sessionExpiresAt: session.expiresAt,
         resources,
+        mappers,
         refreshRetry,
       },
     );
@@ -1399,11 +1414,13 @@ export class AuthService {
       );
     }
 
-    const scopes = await this.checkUserGrantScopes(
+    const { scopes, mappers } = await this.checkUserGrantScopes(
+      realm,
       client,
       authCode.scope ?? undefined,
       resources,
       await this.clientAllowsOfflineAccess(client.id),
+      user.id,
     );
 
     // Reflect the auth context actually *satisfied* during login (persisted on
@@ -1444,7 +1461,7 @@ export class AuthService {
     return this.issueTokens(
       realm,
       user,
-      client_id,
+      client,
       session,
       scopes,
       authCode.scope ?? undefined,
@@ -1453,7 +1470,7 @@ export class AuthService {
       acr,
       amr,
       authCode.code,
-      { binding, dpop, resources },
+      { binding, dpop, resources, mappers },
     );
   }
 
@@ -1599,11 +1616,13 @@ export class AuthService {
       );
     }
 
-    const scopes = await this.checkUserGrantScopes(
+    const { scopes, mappers } = await this.checkUserGrantScopes(
+      realm,
       client,
       deviceCode.scope ?? undefined,
       resources,
       await this.clientAllowsOfflineAccess(client.id),
+      user.id,
     );
 
     // Single use: of concurrent polls, only the one that removes the code
@@ -1647,7 +1666,7 @@ export class AuthService {
     return this.issueTokens(
       realm,
       user,
-      client_id,
+      client,
       session,
       scopes,
       deviceCode.scope ?? undefined,
@@ -1656,7 +1675,7 @@ export class AuthService {
       acr,
       deviceCode.amr,
       undefined,
-      { binding, dpop, resources },
+      { binding, dpop, resources, mappers },
     );
   }
 
@@ -1808,32 +1827,99 @@ export class AuthService {
     }
   }
 
+  /** Reuse the same mappers for the audience check and for issuance. */
+  private async tokenMappers(
+    realm: Realm,
+    clientId: string,
+    scopes: string[],
+  ): Promise<ProtocolMapper[]> {
+    try {
+      return structuredClone(
+        await this.lookups.scopeMappers(realm.id, scopes, () =>
+          this.scopesService.getScopeMappers(scopes, realm.id),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the protocol mappers for client '${clientId}' in ` +
+          `realm '${realm.name}'; tokens are issued without them ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+      return [];
+    }
+  }
+
+  /** Generic grants add defaults outside MCP consent. Remove them before
+   * checking the API's scopes or spending a refresh token or device code. */
+  private applyConnectorConsent(
+    client: Client,
+    granted: string[],
+    scope: string | undefined,
+    resources: string[],
+  ): string[] {
+    if (mcpKind(client) !== 'connector') return granted;
+    const approved = splitScopes(scope);
+    const narrowed = granted.filter(
+      (s) => approved.includes(s) && MCP_SCOPES.includes(s),
+    );
+    if (
+      !narrowed.length ||
+      resources.length !== 1 ||
+      resources[0] !== process.env['MCP_PUBLIC_URL']
+    ) {
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'The MCP grant is no longer valid',
+      );
+    }
+    return narrowed;
+  }
+
   /** Check the grant before rotating a refresh token or redeeming a device. */
   private async checkUserGrantScopes(
+    realm: Realm,
     client: Client,
     scope: string | undefined,
     resources: string[],
     offlineAccess: boolean,
-  ): Promise<string[]> {
-    // An empty stored scope means none were granted, distinct from an
-    // omitted scope. MCP already rejects an empty grant in issueTokens.
-    const scopes =
+    userId: string,
+  ) {
+    // An empty stored scope means none were granted, distinct from an omitted scope.
+    const granted =
       scope === ''
         ? []
         : await this.grantedUserScopes(client, scope, offlineAccess);
+    // Keep newly assigned defaults unless the user declined them.
+    const scopes = this.applyConnectorConsent(
+      client,
+      await withoutDeclinedScopes(
+        this.prisma,
+        realm.id,
+        userId,
+        client.id,
+        granted,
+      ),
+      scope,
+      resources,
+    );
+    const mappers = resources.length
+      ? undefined
+      : await this.tokenMappers(realm, client.clientId, scopes);
     if (
-      mcpKind(client) !== 'connector' &&
-      (await missingResourceScope(this.prisma, client.realmId, scopes, {
+      await missingResourceScope(this.prisma, realm.id, scopes, {
         clientId: client.clientId,
         resources,
-      }))
+        mappedAudiences: mappers && accessTokenAudiences(mappers),
+      })
     ) {
       throw new OAuthTokenError(
         'invalid_scope',
-        'A token for a resource requires at least one granted scope. Request an assigned scope when authorizing.',
+        scopes.length
+          ? API_SCOPE_REQUIRED
+          : 'A token for a resource requires at least one granted scope. Request an assigned scope when authorizing.',
       );
     }
-    return scopes;
+    return { scopes, mappers };
   }
 
   /**
@@ -1882,7 +1968,7 @@ export class AuthService {
   private async issueTokens(
     realm: Realm,
     user: UserClaimSource,
-    clientId: string,
+    client: Client,
     /**
      * The session the tokens belong to: the id of an existing one (refresh,
      * a browser login's code), a new one from `newSession`, which is created
@@ -1904,14 +1990,15 @@ export class AuthService {
     // issues tokens for a user (refresh included, so a policy change takes
     // effect at the next refresh). A service account's session-less token
     // is not for a user and is not checked.
-    // The client's row (cached): its authorization policy and the
-    // algorithms it chose for its tokens.
-    const client = await this.lookups.client(realm.id, clientId);
+    const { clientId } = client;
     if (session !== null && this.clientAccess) {
-      const access = client
-        ? await this.clientAccess.check(realm, client, user.id, 'token')
-        : null;
-      if (access && !access.allowed) {
+      const access = await this.clientAccess.check(
+        realm,
+        client,
+        user.id,
+        'token',
+      );
+      if (!access.allowed) {
         throw new OAuthTokenError(
           'access_denied',
           'The authorization policy does not allow this user to use this application',
@@ -1927,38 +2014,19 @@ export class AuthService {
       typeof session === 'string' ? session : (session?.id ?? null);
     const signingKey = await this.getSigningKey(
       realm,
-      client?.accessTokenSignedResponseAlg,
+      client.accessTokenSignedResponseAlg,
       clientId,
     );
 
-    const connector = client && mcpKind(client) === 'connector';
+    const connector = mcpKind(client) === 'connector';
     const lifetime = connector ? mcpLifetime() : realm.accessTokenLifespan;
-    if (connector) {
-      // General grants add openid and client defaults. Neither is part of
-      // the admin's approval. The same ceiling applies after rotation.
-      const approved = splitScopes(scope);
-      const narrowed = effectiveScopes.filter(
-        (s) => approved.includes(s) && MCP_SCOPES.includes(s),
-      );
-      if (
-        !narrowed.length ||
-        resources.length !== 1 ||
-        resources[0] !== process.env['MCP_PUBLIC_URL']
-      ) {
-        throw new OAuthTokenError(
-          'invalid_grant',
-          'The MCP grant is no longer valid',
-        );
-      }
-      effectiveScopes = narrowed;
-    }
     const validatedScope = this.scopesService.toString(effectiveScopes);
     // The ID token's key, resolved before anything is written: a missing key
     // fails the request (server_error) rather than leave a session behind.
     const idTokenSigningKey = this.scopesService.hasOpenidScope(effectiveScopes)
       ? await this.getSigningKey(
           realm,
-          client?.idTokenSignedResponseAlg,
+          client.idTokenSignedResponseAlg,
           clientId,
         )
       : null;
@@ -1980,23 +2048,9 @@ export class AuthService {
       ? {}
       : resolveUserClaims(user, allowedClaims, attributeClaims);
 
-    // The protocol mappers of the granted scopes. If they cannot be loaded
-    // the tokens are issued with the standard claims alone; a mapper that
-    // fails is left out by the executor, which logs it.
-    let mappers: ProtocolMapper[] = [];
-    try {
-      mappers = structuredClone(
-        await this.lookups.scopeMappers(realm.id, effectiveScopes, () =>
-          this.scopesService.getScopeMappers(effectiveScopes, realm.id),
-        ),
-      );
-    } catch (err) {
-      this.logger.warn(
-        `Could not load the protocol mappers for client '${clientId}' in ` +
-          `realm '${realm.name}'; tokens are issued without them ` +
-          `(${err instanceof Error ? err.name : typeof err})`,
-      );
-    }
+    const mappers =
+      options.mappers ??
+      (await this.tokenMappers(realm, clientId, effectiveScopes));
     const mapperContext: MapperContext = {
       userId: user.id,
       username: user.username ?? '',
@@ -2065,8 +2119,7 @@ export class AuthService {
     const includeRoles =
       allowedClaims.has('realm_access') ||
       (session === null
-        ? client &&
-          Object.keys(roles).length > 0 &&
+        ? Object.keys(roles).length > 0 &&
           (await this.hasDefaultServiceAccountRoles(client.id, effectiveScopes))
         : scope === undefined);
     const accessTokenPayload: JWTPayload = {

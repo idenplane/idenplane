@@ -6,6 +6,7 @@
  */
 import type adminAccounts from './locales/en/admin-accounts.json';
 import type adminApiKeys from './locales/en/admin-api-keys.json';
+import type auditStreams from './locales/en/audit-streams.json';
 import type authFlows from './locales/en/auth-flows.json';
 import type authorization from './locales/en/authorization.json';
 import type clientScopes from './locales/en/client-scopes.json';
@@ -22,9 +23,11 @@ import type groups from './locales/en/groups.json';
 import type identityProviders from './locales/en/identity-providers.json';
 import type layout from './locales/en/layout.json';
 import type login from './locales/en/login.json';
+import type loginRisk from './locales/en/login-risk.json';
 import type magicLink from './locales/en/magic-link.json';
 import type mfa from './locales/en/mfa.json';
 import type migration from './locales/en/migration.json';
+import type mtls from './locales/en/mtls.json';
 import type nhi from './locales/en/nhi.json';
 import type organizations from './locales/en/organizations.json';
 import type plugins from './locales/en/plugins.json';
@@ -49,6 +52,7 @@ import type webhooks from './locales/en/webhooks.json';
 export interface Resources {
   'admin-accounts': typeof adminAccounts;
   'admin-api-keys': typeof adminApiKeys;
+  'audit-streams': typeof auditStreams;
   'auth-flows': typeof authFlows;
   authorization: typeof authorization;
   'client-scopes': typeof clientScopes;
@@ -65,9 +69,11 @@ export interface Resources {
   'identity-providers': typeof identityProviders;
   layout: typeof layout;
   login: typeof login;
+  'login-risk': typeof loginRisk;
   'magic-link': typeof magicLink;
   mfa: typeof mfa;
   migration: typeof migration;
+  mtls: typeof mtls;
   nhi: typeof nhi;
   organizations: typeof organizations;
   plugins: typeof plugins;

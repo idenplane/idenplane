@@ -1,8 +1,10 @@
 import React from 'react';
 import { render, type RenderOptions } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { claimForbidden } from '../api/client';
 import { AuthProvider } from '../context/AuthContext';
+import { NotificationProvider } from '../context/NotificationProvider';
 
 interface WrapperOptions {
   /** Initial URL for the in-memory router, e.g. "/console/realms/test-realm/users" */
@@ -17,6 +19,7 @@ interface WrapperOptions {
 
 function createTestQueryClient() {
   return new QueryClient({
+    mutationCache: new MutationCache({ onError: claimForbidden }),
     defaultOptions: {
       queries: {
         // Disable retries so tests fail fast on errors
@@ -55,7 +58,9 @@ export function renderWithProviders(
     return (
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <MemoryRouter initialEntries={[initialUrl]}>{content}</MemoryRouter>
+          <MemoryRouter initialEntries={[initialUrl]}>
+            <NotificationProvider>{content}</NotificationProvider>
+          </MemoryRouter>
         </AuthProvider>
       </QueryClientProvider>
     );

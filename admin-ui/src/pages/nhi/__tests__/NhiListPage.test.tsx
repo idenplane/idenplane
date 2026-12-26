@@ -15,7 +15,9 @@ function renderNhiList(realm = 'test-realm') {
 describe('NhiListPage', () => {
   it('shows a loading state initially', () => {
     renderNhiList();
-    expect(screen.getByText(/loading non-human identities/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/loading non-human identities/i),
+    ).toBeInTheDocument();
   });
 
   it('renders identity rows after data loads', async () => {
@@ -24,16 +26,19 @@ describe('NhiListPage', () => {
     expect(screen.getByText('ai-assistant-01')).toBeInTheDocument();
   });
 
-  it('renders identity names', async () => {
+  it('explains how to activate a new identity', async () => {
     renderNhiList();
-    await screen.findByText('sensor-gateway-01');
-    expect(screen.getByText('ai-assistant-01')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/select Activate before it can authenticate/),
+    ).toBeInTheDocument();
   });
 
   it('shows the page heading', async () => {
     renderNhiList();
     await screen.findByText('sensor-gateway-01');
-    expect(screen.getByRole('heading', { name: /non-human identities/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /non-human identities/i }),
+    ).toBeInTheDocument();
   });
 
   it('shows the realm name in the subtitle', async () => {
@@ -45,7 +50,9 @@ describe('NhiListPage', () => {
   it('renders the Create Identity button', async () => {
     renderNhiList();
     await screen.findByText('sensor-gateway-01');
-    expect(screen.getByRole('button', { name: /create identity/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /create identity/i }),
+    ).toBeInTheDocument();
   });
 
   it('shows identity type badges', async () => {
@@ -69,12 +76,14 @@ describe('NhiListPage', () => {
     expect(yesBadges.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('shows certificate status when present', async () => {
+  it('distinguishes recorded metadata from authentication credentials', async () => {
     renderNhiList();
     await screen.findByText('sensor-gateway-01');
-    // Both test identities have certificate fingerprints, so "Active" appears twice
-    const activeBadges = screen.getAllByText('Active');
-    expect(activeBadges.length).toBe(2);
+    expect(screen.getAllByText('Recorded')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'NHI Analytics' })).toHaveAttribute(
+      'href',
+      '/console/realms/test-realm/nhi-analytics',
+    );
   });
 
   it('shows empty-state when there are no identities', async () => {
@@ -82,7 +91,9 @@ describe('NhiListPage', () => {
       http.get('/admin/realms/:name/nhi', () => HttpResponse.json([])),
     );
     renderNhiList();
-    expect(await screen.findByText(/no non-human identities found/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/no non-human identities found/i),
+    ).toBeInTheDocument();
   });
 
   it('shows an error state when the API fails', async () => {
@@ -92,6 +103,8 @@ describe('NhiListPage', () => {
       ),
     );
     renderNhiList();
-    expect(await screen.findByText(/failed to load non-human identities/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/failed to load non-human identities/i),
+    ).toBeInTheDocument();
   });
 });

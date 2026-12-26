@@ -34,11 +34,18 @@ export async function runMigration(
   data: Record<string, unknown>,
   targetRealm: string,
   dryRun: boolean,
+  addMembershipsToExistingUsers = false,
 ): Promise<MigrationReport> {
-  const { data: report } = await apiClient.post<MigrationReport>(`/migration/${encodeURIComponent(source)}`, {
-    data,
-    targetRealm,
-    dryRun,
-  });
+  const { data: report } = await apiClient.post<MigrationReport>(
+    `/migration/${encodeURIComponent(source)}`,
+    {
+      data,
+      targetRealm,
+      dryRun,
+      ...(source === 'authentik' && addMembershipsToExistingUsers
+        ? { addMembershipsToExistingUsers }
+        : {}),
+    },
+  );
   return report;
 }

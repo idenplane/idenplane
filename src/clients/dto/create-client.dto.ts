@@ -7,6 +7,7 @@ import {
   IsArray,
   IsIn,
   ArrayMaxSize,
+  Matches,
   MaxLength,
   MinLength,
   registerDecorator,
@@ -30,6 +31,10 @@ import {
   clientJwksUriProblem,
 } from '../../client-auth/client-jwks.js';
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
+import {
+  CLIENT_SCOPE_NAME_PATTERN,
+  CLIENT_SCOPE_NAME_RULE,
+} from '../../scopes/scope-names.js';
 import { isClientBaseUrl } from '../client-base-url.js';
 import { normalizeWebOrigin } from '../web-origin.js';
 import {
@@ -258,6 +263,31 @@ export class CreateClientDto {
     'must be an absolute URI without a fragment',
   )
   resourceIdentifier?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    default: [],
+    example: ['orders:read', 'orders:write'],
+    description:
+      'Names of client scopes in this realm that belong to this resource server. Requires a resourceIdentifier. Listing a scope does not grant it to callers.',
+  })
+  @NotNullIfPresent()
+  @IsArray()
+  @IsString({ each: true })
+  @Matches(CLIENT_SCOPE_NAME_PATTERN, {
+    each: true,
+    message: `Each name in apiScopes ${CLIENT_SCOPE_NAME_RULE}`,
+  })
+  apiScopes?: string[];
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Require at least one granted scope from apiScopes for every access token targeting this resource server. Requires a non-empty apiScopes list.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requireApiScope?: boolean;
 
   @ApiPropertyOptional({
     description:

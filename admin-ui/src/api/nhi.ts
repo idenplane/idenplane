@@ -2,7 +2,7 @@ import apiClient from './client';
 import type {
   NhiIdentity,
   NhiCredential,
-  NhiCredentialPolicy,
+  NhiCredentialPolicy as Policy,
   NhiUsageStats,
   NhiAuditLog,
   NhiTlsAuthMode,
@@ -11,10 +11,13 @@ import type {
 // ── Types ────────────────────────────────────────────────────────────────────
 
 /** The server's NhiIdentityType (prisma/schema.prisma). */
-export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'SERVICE' | 'MACHINE_TO_MACHINE';
-export type NhiLifecycleStatus = 'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
+export type NhiIdentityType =
+  'IOT_DEVICE' | 'AI_AGENT' | 'SERVICE' | 'MACHINE_TO_MACHINE';
+export type NhiLifecycleStatus =
+  'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
 /** The server's NhiCredentialType. MTLS is a legacy alias of CERTIFICATE. */
-export type NhiCredentialType = 'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
+export type NhiCredentialType =
+  'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
 
 export interface CreateNhiIdentityDto {
   name: string;
@@ -44,8 +47,9 @@ export type NhiPkiRuleField =
   | 'tlsClientAuthSanIp'
   | 'tlsClientAuthSanEmail';
 
-export interface CreateNhiCredentialDto
-  extends Partial<Record<NhiPkiRuleField, string>> {
+export interface CreateNhiCredentialDto extends Partial<
+  Record<NhiPkiRuleField, string>
+> {
   credentialType?: NhiCredentialType;
   name: string;
   expiresAt?: string;
@@ -73,8 +77,9 @@ export interface CreateNhiCredentialDto
   jwtMaxAssertionLifetime?: number;
 }
 
-export interface RotateNhiCredentialDto
-  extends Partial<Record<NhiPkiRuleField, string>> {
+export interface RotateNhiCredentialDto extends Partial<
+  Record<NhiPkiRuleField, string>
+> {
   name?: string;
   /** SELF_SIGNED: the new certificate. */
   certificatePem?: string;
@@ -111,19 +116,51 @@ export interface SetCertificateDto {
   privateKeyPem?: string;
 }
 
+export const certificateAlgorithms = [
+  'ECDSA_P256',
+  'ECDSA_P384',
+  'RSA_2048',
+  'RSA_4096',
+] as const;
+export type CertificateAlgorithm = (typeof certificateAlgorithms)[number];
+
 export interface GenerateCertificateDto {
-  identityId?: string;
-  commonName: string;
-  organization?: string;
-  organizationalUnit?: string;
-  locality?: string;
-  state?: string;
-  country?: string;
+  name: string;
+  subjectCommonName?: string;
+  subjectOrganization?: string;
+  subjectOrganizationalUnit?: string;
+  subjectLocality?: string;
+  subjectState?: string;
+  subjectCountry?: string;
+  subjectAlternativeNames?: string;
   validityDays?: number;
-  keyAlgorithm?: 'RSA' | 'ECDSA';
+  keyAlgorithm?: CertificateAlgorithm;
 }
 
-export interface CreateNhiCredentialPolicyDto {
+export interface CertificateInfo {
+  subject: string;
+  issuer: string;
+  notBefore: string;
+  notAfter: string;
+  fingerprint: string;
+}
+
+export interface DeviceCertificate {
+  certificatePem: string;
+  privateKeyPem: string;
+  info: CertificateInfo;
+}
+
+interface RequestLimits {
+  maxRequestsPerDay: number | null;
+  maxRequestsPerMonth: number | null;
+  rateLimitPerMinute: number | null;
+}
+
+export type NhiCredentialPolicy = Omit<Policy, keyof RequestLimits> &
+  RequestLimits;
+
+export interface CreateNhiCredentialPolicyDto extends Partial<RequestLimits> {
   name: string;
   description?: string;
   enabled?: boolean;
@@ -133,36 +170,23 @@ export interface CreateNhiCredentialPolicyDto {
   rotationBeforeDays?: number;
   autoRotate?: boolean;
   maxCredentialAgeDays?: number;
-  maxRequestsPerDay?: number;
-  maxRequestsPerMonth?: number;
-  rateLimitPerMinute?: number;
+  rotationOverlapSeconds?: number;
   requireCertificate?: boolean;
   requireIpRestriction?: boolean;
   requireAuditLogging?: boolean;
 }
 
-export interface UpdateNhiCredentialPolicyDto {
-  name?: string;
-  description?: string;
-  enabled?: boolean;
-  priority?: number;
-  rotationIntervalDays?: number;
-  rotationBeforeDays?: number;
-  autoRotate?: boolean;
-  maxCredentialAgeDays?: number;
-  maxRequestsPerDay?: number;
-  maxRequestsPerMonth?: number;
-  rateLimitPerMinute?: number;
-  requireCertificate?: boolean;
-  requireIpRestriction?: boolean;
-  requireAuditLogging?: boolean;
-}
+export type UpdateNhiCredentialPolicyDto =
+  Partial<CreateNhiCredentialPolicyDto>;
 
 export interface BulkDeviceItemDto {
   name: string;
   description?: string;
   generateCertificate?: boolean;
-  certificateKeyAlgorithm?: 'RSA' | 'ECDSA';
+  certificateKeyAlgorithm?: CertificateAlgorithm;
+  permissionScopes?: string[];
+  enabled?: boolean;
+  environment?: string;
   certificateValidityDays?: number;
   metadata?: Record<string, unknown>;
   tags?: string[];
@@ -179,7 +203,8 @@ export interface BulkRegistrationResponseDto {
   results: Array<{
     name: string;
     success: boolean;
-    identity?: NhiIdentity;
+    id: string;
+    certificateInfo?: CertificateInfo;
     certificatePem?: string;
     privateKeyPem?: string;
     error?: string;
@@ -198,7 +223,9 @@ export interface AuditLogQuery {
 
 // ── NHI Identity API functions ────────────────────────────────────────────────
 
-export async function getNhiIdentities(realmName: string): Promise<NhiIdentity[]> {
+export async function getNhiIdentities(
+  realmName: string,
+): Promise<NhiIdentity[]> {
   const { data } = await apiClient.get<NhiIdentity[]>(
     `/realms/${encodeURIComponent(realmName)}/nhi`,
   );
@@ -246,6 +273,16 @@ export async function deleteNhiIdentity(
 }
 
 // ── Lifecycle API functions ───────────────────────────────────────────────────
+
+export async function activateNhiIdentity(
+  realmName: string,
+  id: string,
+): Promise<NhiIdentity> {
+  const { data } = await apiClient.post<NhiIdentity>(
+    `/realms/${encodeURIComponent(realmName)}/nhi/${encodeURIComponent(id)}/activate`,
+  );
+  return data;
+}
 
 export async function suspendNhiIdentity(
   realmName: string,
@@ -306,7 +343,9 @@ export async function revokeNhiCredential(
   identityId: string,
   credentialId: string,
 ): Promise<void> {
-  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials/${credentialId}/revoke`);
+  await apiClient.post(
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials/${credentialId}/revoke`,
+  );
 }
 
 export async function rotateNhiCredential(
@@ -315,7 +354,10 @@ export async function rotateNhiCredential(
   credentialId: string,
   dto: RotateNhiCredentialDto = {},
 ): Promise<{ newCredential: NhiCredential; oldCredential?: NhiCredential }> {
-  const { data } = await apiClient.post<{ newCredential: NhiCredential; oldCredential?: NhiCredential }>(
+  const { data } = await apiClient.post<{
+    newCredential: NhiCredential;
+    oldCredential?: NhiCredential;
+  }>(
     `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials/${credentialId}/rotate`,
     dto,
   );
@@ -358,7 +400,9 @@ export async function deleteNhiOAuthClient(
   realmName: string,
   identityId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/oauth-client`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/oauth-client`,
+  );
 }
 
 // ── Certificate API functions ──────────────────────────────────────────────────
@@ -378,18 +422,7 @@ export async function setNhiCertificate(
 export async function generateDeviceCertificate(
   realmName: string,
   dto: GenerateCertificateDto,
-): Promise<{
-  certificatePem: string;
-  privateKeyPem: string;
-  certificateInfo: {
-    commonName: string;
-    issuer: string;
-    validFrom: string;
-    validTo: string;
-    fingerprint: string;
-    keyAlgorithm: string;
-  };
-}> {
+): Promise<DeviceCertificate> {
   const { data } = await apiClient.post(
     `/realms/${encodeURIComponent(realmName)}/nhi/device-certificates`,
     dto,
@@ -470,7 +503,9 @@ export async function deleteNhiCredentialPolicy(
   realmName: string,
   policyId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}`,
+  );
 }
 
 // ── Rotation Status API functions ─────────────────────────────────────────────
@@ -478,20 +513,34 @@ export async function deleteNhiCredentialPolicy(
 export async function getPolicyRotationStatus(
   realmName: string,
   policyId: string,
-): Promise<Array<{ identityId: string; name: string; credentialId: string; status: string }>> {
+): Promise<
+  Array<{
+    identityId: string;
+    name: string;
+    credentialId: string;
+    status: string;
+  }>
+> {
   const { data } = await apiClient.get(
     `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}/rotation-status`,
   );
   return data;
 }
 
-export async function getRotationStatusSummary(
-  realmName: string,
-): Promise<{
-  totalCredentials: number;
-  requiringRotation: number;
-  recentlyRotated: number;
-  credentialsAtRisk: number;
+export async function getRotationStatusSummary(realmName: string): Promise<{
+  totalRequiringRotation: number;
+  dueForRotation: number;
+  mustRotate: number;
+  autoRotateEnabled: number;
+  policies: Array<{
+    policyId: string;
+    policyName: string;
+    credentialType: NhiCredentialType;
+    totalCredentials: number;
+    credentialsRequiringRotation: number;
+    dueForRotation: number;
+    mustRotate: number;
+  }>;
 }> {
   const { data } = await apiClient.get(
     `/realms/${encodeURIComponent(realmName)}/nhi/rotation-status`,
@@ -508,7 +557,8 @@ export async function queryNhiAuditLogs(
   const params = new URLSearchParams();
   if (query?.nhiIdentityId) params.append('nhiIdentityId', query.nhiIdentityId);
   if (query?.action) params.append('action', query.action);
-  if (query?.success !== undefined) params.append('success', String(query.success));
+  if (query?.success !== undefined)
+    params.append('success', String(query.success));
   if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
   if (query?.dateTo) params.append('dateTo', query.dateTo);
   if (query?.first !== undefined) params.append('first', String(query.first));
@@ -525,5 +575,7 @@ export async function clearNhiAuditLogs(
   nhiIdentityId?: string,
 ): Promise<void> {
   const params = nhiIdentityId ? `?nhiIdentityId=${nhiIdentityId}` : '';
-  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/audit-logs${params}`);
+  await apiClient.delete(
+    `/realms/${encodeURIComponent(realmName)}/nhi/audit-logs${params}`,
+  );
 }

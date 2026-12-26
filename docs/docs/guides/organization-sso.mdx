@@ -15,7 +15,13 @@ Both are settings of the organization, off until an admin turns them on.
 
 ## 1. Verify the organization's domains
 
-Only a domain the organization has verified routes sign-ins or adds members. Verification proves control of the domain's DNS:
+Only a verified domain can route sign-ins or add members by email domain. In the admin console, open **Organizations**, choose the organization and go to **Single sign-on**.
+
+1. Enter the email domain, for example `corp.example`, and select **Start verification**.
+2. Copy the **TXT record name** and **TXT record value** into the DNS settings for the domain.
+3. Select **Verify domain**. If the DNS change has yet to reach Idenplane, the record stays on screen so you can try again. A successful check adds the domain to **Verified domains**.
+
+If you leave the page before the check succeeds, start verification again for the same domain to see the same record. You can also use the admin API.
 
 ```bash
 # The TXT record to publish
@@ -44,7 +50,9 @@ curl -X POST https://idp.example.com/admin/realms/acme/organizations/corp/sso-co
 
 `identityProviderAlias` must name an identity provider of the same realm (`400` otherwise); `PUT …/sso-connections/{id}` with `"identityProviderAlias": null` unlinks it. The sign-in itself goes through the identity broker, with everything it checks for any federated sign-in: PKCE and a nonce towards an OIDC provider, the ID token's signature, issuer, audience and nonce when the provider is set up for them, the SAML response's signature and audience, and the realm's MFA policy afterwards.
 
-In the admin console: **Organizations → (organization) → Single sign-on → Link an identity provider**.
+In the admin console, use **Link an identity provider** under **Single sign-on**. To change an existing connection, select **Edit**, change the name, linked provider or enabled state, then select **Save connection**. Choose **Not linked** to keep the connection without routing sign-ins through it.
+
+Changing or unlinking the provider of a connection created in the organization portal ends management of that connection through the portal. Removing a connection while the portal still manages it also deletes the provider the portal created.
 
 ## 3. Turn on home-realm discovery and automatic membership
 
@@ -74,7 +82,7 @@ The authorization request can skip the page too:
 - **`login_hint`** with an address in a routed domain goes straight to the organization's provider.
 - **`kc_idp_hint=<alias>`** naming an enabled identity provider of the realm goes straight to that provider, as in Keycloak. An unknown or disabled alias is ignored and the page is shown.
 
-Routing needs an authorization request (`client_id` and `redirect_uri`), as the "Sign in with …" buttons do. A login bound to a [custom authentication flow](/guides/auth-flows) follows its flow; use a `social` step there.
+Automatic routing needs an authorization request (`client_id` and `redirect_uri`). The "Sign in with …" buttons also work when the login page opens without an application. A login bound to a [custom authentication flow](/guides/auth-flows) follows its flow. Use a `social` step there.
 
 ### Why a single page
 

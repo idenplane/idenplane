@@ -44,10 +44,10 @@ describe('Admin settings request bodies', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(screen.getByLabelText('Display Name')).toHaveValue('Department');
-    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('spinbutton')).toEqual([screen.getByLabelText('Sort order')]);
     await user.click(screen.getByRole('checkbox', { name: 'Show on Registration' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(sent.body).toEqual({ ...fields, showOnRegistration: true, options: [] }));
+    await waitFor(() => expect(sent.body).toEqual({ ...fields, showOnRegistration: true, mapToOidcClaim: null, sortOrder: 0, options: [] }));
   });
 
   it('leaves the registration field name out of the update', async () => {
@@ -104,7 +104,7 @@ describe('Admin settings request bodies', () => {
       initialUrl: `/console/realms/${REALM}/groups/create`,
       routePattern: '/console/realms/:name/groups/create',
     });
-    await user.type(screen.getByLabelText(/Group Name/), 'managers');
+    await user.type(await screen.findByLabelText(/Group Name/), 'managers');
     const checkbox = screen.getByRole('checkbox', { name: /Require MFA/ });
     expect(checkbox).not.toBeChecked();
     await user.click(checkbox);
@@ -159,6 +159,7 @@ describe('Admin settings request bodies', () => {
     const existing = await screen.findByRole('checkbox', { name: 'Require MFA for reviewer' });
     expect(existing).toBeChecked();
     await user.click(existing);
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(updated).toEqual({ requireMfa: false }));
     await user.click(screen.getByRole('button', { name: 'Create Role' }));
     await user.type(screen.getByLabelText('Role Name'), 'manager');

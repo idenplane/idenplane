@@ -56,7 +56,7 @@ export class RegisterDto {
   captchaToken?: string;
 
   @ApiPropertyOptional({
-    description: 'Consent to terms of service',
+    description: 'Required when the realm has a usable terms of service link.',
     default: false,
   })
   @IsOptional()
@@ -64,7 +64,8 @@ export class RegisterDto {
   acceptTerms?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Custom registration field values as key-value pairs',
+    description:
+      'Values by name from GET /realms/{realmName}/registration/fields. Supply required fields unless a valid default applies. Invalid stored defaults and attributes outside the registration fields are ignored.',
   })
   @IsOptional()
   @IsObject()

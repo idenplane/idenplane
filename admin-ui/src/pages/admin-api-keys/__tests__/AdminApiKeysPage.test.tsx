@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import userEvent from '@testing-library/user-event';
-import { render, screen, within } from '../../../test/utils';
+import { fireEvent, render, screen, within } from '../../../test/utils';
 import { server } from '../../../test/mocks/server';
 import AdminApiKeysPage from '../AdminApiKeysPage';
 
@@ -9,6 +9,23 @@ import AdminApiKeysPage from '../AdminApiKeysPage';
 const fakeKey = () => `iak_${'0'.repeat(12)}_${'f'.repeat(64)}`;
 
 describe('AdminApiKeysPage', () => {
+  it('does not confuse a failed list of realm choices with an empty list', async () => {
+    server.use(
+      http.get('/admin/realms', () => HttpResponse.json({}, { status: 503 }), {
+        once: true,
+      }),
+    );
+    render(<AdminApiKeysPage />);
+    const form = screen.getByTestId('create-admin-api-key');
+    expect(
+      await within(form).findByText('Could not load available realms.'),
+    ).toBeVisible();
+    await userEvent.click(
+      within(form).getByRole('button', { name: 'Try again' }),
+    );
+    expect(await within(form).findByLabelText('test-realm')).toBeVisible();
+  });
+
   it('lists keys with their scope, never the key, and offers revoke only on live ones', async () => {
     render(<AdminApiKeysPage />);
     const live = await screen.findByTestId('admin-api-key-mcp-reader');
@@ -104,6 +121,18 @@ describe('AdminApiKeysPage', () => {
     expect(
       screen.getByText('Copy it now: it is not shown again.'),
     ).toBeInTheDocument();
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error());
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Could not copy the key/,
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent(fakeKey());
+    write.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText(fakeKey())).toBeNull();
   });
 
   it('asks for all realms explicitly, and sends a write permission', async () => {
@@ -165,6 +194,32 @@ describe('AdminApiKeysPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps a rejected revocation open and retries it', async () => {
+    server.use(
+      http.post(
+        '/admin/api-keys/:id/revoke',
+        () => HttpResponse.json({}, { status: 503 }),
+        { once: true },
+      ),
+      http.post('/admin/api-keys/:id/revoke', () =>
+        HttpResponse.json({ status: 'revoked' }),
+      ),
+    );
+    render(<AdminApiKeysPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Revoke' }),
+    );
+    const dialog = screen.getByRole('alertdialog');
+    const revoke = within(dialog).getByRole('button', { name: 'Revoke' });
+    await userEvent.click(revoke);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /server returned an error/,
+    );
+    await userEvent.click(revoke);
+    expect(await screen.findByText('API key revoked.')).toBeVisible();
+    expect(dialog).not.toBeInTheDocument();
+  });
+
   it('revokes a key after confirming', async () => {
     let revoked: string | null = null;
     server.use(
@@ -213,6 +268,30 @@ describe('AdminApiKeysPage', () => {
     );
   });
 
+  it('asks before setting an expiry that cannot be removed', async () => {
+    let calls = 0;
+    server.use(
+      http.patch('/admin/api-keys/:id', () => {
+        calls++;
+        return HttpResponse.json({});
+      }),
+    );
+    render(<AdminApiKeysPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Expires'), {
+      target: { value: '2035-01-02' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('2035-01-02');
+    expect(calls).toBe(0);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' }),
+    );
+    expect(await screen.findByText('API key updated.')).toBeVisible();
+    expect(calls).toBe(1);
+  });
+
   it('rotates a key with a grace period and shows the new key once', async () => {
     let body: unknown = null;
     server.use(
@@ -236,11 +315,23 @@ describe('AdminApiKeysPage', () => {
     await userEvent.click(
       within(panel).getByRole('button', { name: 'Rotate secret' }),
     );
+    expect(body).toBeNull();
+    const dialog = screen.getByRole('alertdialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Rotate secret' }),
+    );
     await vi.waitFor(() => expect(body).toEqual({ gracePeriodSeconds: 3600 }));
     expect(
       await screen.findByTestId('created-admin-api-key'),
     ).toHaveTextContent(fakeKey());
     expect(screen.getByText('Key "mcp-reader" rotated')).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId('created-admin-api-key')
+        .closest('[role="alert"],[role="status"],[aria-live]'),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByTestId('created-admin-api-key')).toBeNull();
     // A revoked key offers neither.
     const revoked = screen.getByTestId('admin-api-key-old-ci');
     expect(within(revoked).queryByRole('button', { name: 'Edit' })).toBeNull();

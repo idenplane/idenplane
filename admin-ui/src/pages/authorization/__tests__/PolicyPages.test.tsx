@@ -1,14 +1,19 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
+import { mockMe, SignedIn } from '../../../test/signedIn';
 import { render } from '../../../test/utils';
 import type { AuthPolicy } from '../../../api/authorization';
 import PolicyListPage from '../PolicyListPage';
 import PolicyCreatePage from '../PolicyCreatePage';
 import PolicyDetailPage from '../PolicyDetailPage';
-import { parseConditions, policyInputFrom, emptyPolicyForm } from '../policyForm';
+import {
+  parseConditions,
+  policyInputFrom,
+  emptyPolicyForm,
+} from '../policyForm';
 
 function makePolicy(overrides: Partial<AuthPolicy> = {}): AuthPolicy {
   return {
@@ -21,8 +26,12 @@ function makePolicy(overrides: Partial<AuthPolicy> = {}): AuthPolicy {
     priority: 10,
     logic: 'AND',
     clientId: 'reports-api',
-    subjectConditions: [{ field: 'subject.roles', operator: 'contains', value: 'contractor' }],
-    resourceConditions: [{ field: 'resource.type', operator: 'equals', value: 'report' }],
+    subjectConditions: [
+      { field: 'subject.roles', operator: 'contains', value: 'contractor' },
+    ],
+    resourceConditions: [
+      { field: 'resource.type', operator: 'equals', value: 'report' },
+    ],
     actionConditions: null,
     environmentConditions: null,
     createdAt: '2026-12-01T10:00:00.000Z',
@@ -37,10 +46,63 @@ function setValue(element: HTMLElement, value: string) {
 }
 
 describe('PolicyListPage', () => {
+  it('keeps both decision POST actions off the page for a view-only admin', async () => {
+    mockMe({ roles: ['view-only'] });
+    server.use(
+      http.get('/admin/realms/:name/policies', () =>
+        HttpResponse.json([makePolicy()]),
+      ),
+    );
+    render(
+      <SignedIn>
+        <PolicyListPage />
+      </SignedIn>,
+      {
+        initialUrl: '/console/realms/acme/authorization-policies',
+        routePattern: '/console/realms/:name/authorization-policies',
+      },
+    );
+    await screen.findByText('deny-contractors');
+    await waitFor(() =>
+      expect(screen.queryByText('Test a decision')).toBeNull(),
+    );
+    expect(screen.queryByText('Create Policy')).toBeNull();
+  });
+
+  it('distinguishes a failed list from an empty realm and retries', async () => {
+    server.use(
+      http.get(
+        '/admin/realms/:name/policies',
+        () => HttpResponse.json({}, { status: 503 }),
+        { once: true },
+      ),
+      http.get('/admin/realms/:name/policies', () => HttpResponse.json([])),
+    );
+    render(<PolicyListPage />, {
+      initialUrl: '/console/realms/acme/authorization-policies',
+      routePattern: '/console/realms/:name/authorization-policies',
+    });
+    expect(await screen.findByText('Failed to load policies.')).toBeVisible();
+    expect(screen.queryByText(/No authorization policies/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/No authorization policies/)).toBeVisible();
+  });
+
   it('lists the policies as the API returns them', async () => {
     server.use(
       http.get('/admin/realms/:name/policies', () =>
-        HttpResponse.json([makePolicy(), makePolicy({ id: 'policy-2', name: 'allow-all', effect: 'ALLOW', clientId: null, priority: 0, subjectConditions: null, resourceConditions: null })]),
+        HttpResponse.json([
+          makePolicy(),
+          makePolicy({
+            id: 'policy-2',
+            name: 'allow-all',
+            effect: 'ALLOW',
+            clientId: null,
+            priority: 0,
+            subjectConditions: null,
+            resourceConditions: null,
+          }),
+        ]),
       ),
       http.get('/admin/realms/:name/users', () => HttpResponse.json([])),
     );
@@ -55,7 +117,9 @@ describe('PolicyListPage', () => {
     expect(screen.getByText('reports-api')).toBeInTheDocument();
     expect(screen.getByText('All clients')).toBeInTheDocument();
     expect(
-      screen.getByText('subject.roles contains "contractor"; resource.type equals "report"'),
+      screen.getByText(
+        'subject.roles contains "contractor"; resource.type equals "report"',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText('No conditions')).toBeInTheDocument();
   });
@@ -69,7 +133,9 @@ describe('PolicyCreatePage', () => {
     server.use(
       http.post('/admin/realms/:name/policies', async ({ request }) => {
         sent = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(makePolicy({ id: 'new-policy' }), { status: 201 });
+        return HttpResponse.json(makePolicy({ id: 'new-policy' }), {
+          status: 201,
+        });
       }),
     );
   });
@@ -88,8 +154,14 @@ describe('PolicyCreatePage', () => {
     await user.type(screen.getByLabelText(/^name$/i), 'deny-contractors');
     await user.click(screen.getByRole('radio', { name: /deny/i }));
     setValue(screen.getByLabelText(/^priority$/i), '10');
-    await user.selectOptions(screen.getByLabelText(/combine conditions/i), 'OR');
-    await user.type(screen.getByLabelText(/client \(optional\)/i), 'reports-api');
+    await user.selectOptions(
+      screen.getByLabelText(/combine conditions/i),
+      'OR',
+    );
+    await user.type(
+      screen.getByLabelText(/client \(optional\)/i),
+      'reports-api',
+    );
     setValue(
       screen.getByLabelText(/subject conditions/i),
       '[{ "field": "subject.roles", "operator": "contains", "value": "contractor" }]',
@@ -101,6 +173,7 @@ describe('PolicyCreatePage', () => {
     await user.click(screen.getByRole('button', { name: /create policy/i }));
 
     await waitFor(() => expect(sent).not.toBeNull());
+    expect(await screen.findByText('Policy created.')).toBeVisible();
     expect(sent).toEqual({
       name: 'deny-contractors',
       enabled: true,
@@ -108,9 +181,13 @@ describe('PolicyCreatePage', () => {
       priority: 10,
       logic: 'OR',
       clientId: 'reports-api',
-      subjectConditions: [{ field: 'subject.roles', operator: 'contains', value: 'contractor' }],
+      subjectConditions: [
+        { field: 'subject.roles', operator: 'contains', value: 'contractor' },
+      ],
       resourceConditions: [],
-      actionConditions: [{ field: 'action', operator: 'in', value: ['read', 'list'] }],
+      actionConditions: [
+        { field: 'action', operator: 'in', value: ['read', 'list'] },
+      ],
       environmentConditions: [],
     });
   });
@@ -126,8 +203,11 @@ describe('PolicyCreatePage', () => {
     );
     await user.click(screen.getByRole('button', { name: /create policy/i }));
 
-    expect(await screen.findByText(/condition 1: unknown operator "includes"/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/condition 1: unknown operator "includes"/i),
+    ).toBeInTheDocument();
     expect(sent).toBeNull();
+    expect(screen.getByLabelText(/subject conditions/i)).toHaveFocus();
   });
 });
 
@@ -139,18 +219,23 @@ describe('PolicyDetailPage', () => {
     saved = null;
     tested = null;
     server.use(
-      http.get('/admin/realms/:name/policies/:id', () => HttpResponse.json(makePolicy())),
+      http.get('/admin/realms/:name/policies/:id', () =>
+        HttpResponse.json(makePolicy()),
+      ),
       http.put('/admin/realms/:name/policies/:id', async ({ request }) => {
         saved = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json(makePolicy());
       }),
-      http.post('/admin/realms/:name/policies/:id/test', async ({ request }) => {
-        tested = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(
-          { matched: true, effect: 'DENY', detail: { policyId: 'policy-1' } },
-          { status: 201 },
-        );
-      }),
+      http.post(
+        '/admin/realms/:name/policies/:id/test',
+        async ({ request }) => {
+          tested = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(
+            { matched: true, effect: 'DENY', detail: { policyId: 'policy-1' } },
+            { status: 201 },
+          );
+        },
+      ),
     );
   });
 
@@ -161,22 +246,94 @@ describe('PolicyDetailPage', () => {
     });
   }
 
+  it('allows retry after a failed detail request and reserves not found for 404', async () => {
+    server.use(
+      http.get(
+        '/admin/realms/:name/policies/:id',
+        () => HttpResponse.json({}, { status: 500 }),
+        { once: true },
+      ),
+      http.get('/admin/realms/:name/policies/:id', () =>
+        HttpResponse.json({}, { status: 404 }),
+      ),
+    );
+    renderDetail();
+    expect(await screen.findByText('Failed to load the policy.')).toBeVisible();
+    expect(screen.queryByText('Policy not found.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Policy not found.')).toBeVisible();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+  });
+
+  it('shows refused deletion in the dialog and announces success on retry', async () => {
+    let attempts = 0;
+    server.use(
+      http.delete('/admin/realms/:name/policies/:id', () => {
+        attempts++;
+        return attempts === 1
+          ? HttpResponse.json({ message: 'Policy is in use' }, { status: 409 })
+          : new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Policy' }),
+    );
+    const dialog = within(screen.getByRole('alertdialog'));
+    const confirm = dialog.getByRole('button', { name: 'Confirm' });
+    await user.click(confirm);
+    expect(await dialog.findByText('Policy is in use')).toBeVisible();
+    await user.click(confirm);
+    expect(await screen.findByText('Policy deleted.')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('keeps a rejected edit and associates the validation error with its field', async () => {
+    server.use(
+      http.put('/admin/realms/:name/policies/:id', () =>
+        HttpResponse.json(
+          { message: ['name must be at least 2 characters'] },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderDetail();
+    const name = await screen.findByLabelText('Name');
+    setValue(name, 'edited');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(
+      await screen.findByText('name must be at least 2 characters'),
+    ).toBeVisible();
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('edited');
+    expect(name).toHaveAccessibleDescription(/2/);
+  });
+
   it('shows the stored policy and saves it in the API shape', async () => {
     const user = userEvent.setup();
     renderDetail();
 
-    expect(await screen.findByDisplayValue('deny-contractors')).toBeInTheDocument();
+    expect(
+      await screen.findByDisplayValue('deny-contractors'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /deny/i })).toBeChecked();
     expect(screen.getByLabelText(/^priority$/i)).toHaveValue(10);
-    expect(screen.getByLabelText(/client \(optional\)/i)).toHaveValue('reports-api');
-    expect((screen.getByLabelText(/subject conditions/i) as HTMLTextAreaElement).value).toContain(
-      '"operator": "contains"',
+    expect(screen.getByLabelText(/client \(optional\)/i)).toHaveValue(
+      'reports-api',
     );
+    expect(
+      (screen.getByLabelText(/subject conditions/i) as HTMLTextAreaElement)
+        .value,
+    ).toContain('"operator": "contains"');
 
     await user.clear(screen.getByLabelText(/client \(optional\)/i));
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => expect(saved).not.toBeNull());
+    expect(
+      await screen.findByText('Policy updated successfully.'),
+    ).toBeVisible();
     expect(saved).toEqual({
       name: 'deny-contractors',
       description: 'No reports for contractors',
@@ -186,8 +343,12 @@ describe('PolicyDetailPage', () => {
       logic: 'AND',
       // Emptied: null clears the client scope.
       clientId: null,
-      subjectConditions: [{ field: 'subject.roles', operator: 'contains', value: 'contractor' }],
-      resourceConditions: [{ field: 'resource.type', operator: 'equals', value: 'report' }],
+      subjectConditions: [
+        { field: 'subject.roles', operator: 'contains', value: 'contractor' },
+      ],
+      resourceConditions: [
+        { field: 'resource.type', operator: 'equals', value: 'report' },
+      ],
       actionConditions: [],
       environmentConditions: [],
     });
@@ -203,6 +364,8 @@ describe('PolicyDetailPage', () => {
     expect(await screen.findByTestId('policy-test-outcome')).toHaveTextContent(
       'Matched: this policy would deny the request.',
     );
+    setValue(screen.getByLabelText(/request \(json\)/i), '{}');
+    expect(screen.queryByTestId('policy-test-outcome')).toBeNull();
     expect(tested).toMatchObject({
       subject: { roles: ['admin'] },
       resource: { type: 'report' },
@@ -210,15 +373,40 @@ describe('PolicyDetailPage', () => {
     });
   });
 
+  it('shows a server refusal on the test request without retaining an earlier result', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const run = await screen.findByRole('button', { name: 'Run Test' });
+    await user.click(run);
+    await screen.findByTestId('policy-test-outcome');
+    server.use(
+      http.post('/admin/realms/:name/policies/:id/test', () =>
+        HttpResponse.json(
+          { message: 'Unknown subject property' },
+          { status: 400 },
+        ),
+      ),
+    );
+    await user.click(run);
+    expect(await screen.findByText('Unknown subject property')).toBeVisible();
+    expect(screen.queryByTestId('policy-test-outcome')).toBeNull();
+    expect(screen.getByLabelText('Request (JSON)')).toHaveFocus();
+  });
+
   it('refuses a test request without an action', async () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByDisplayValue('deny-contractors');
 
-    setValue(screen.getByLabelText(/request \(json\)/i), '{ "subject": {}, "resource": {} }');
+    setValue(
+      screen.getByLabelText(/request \(json\)/i),
+      '{ "subject": {}, "resource": {} }',
+    );
     await user.click(screen.getByRole('button', { name: /run test/i }));
 
-    expect(await screen.findByText('"action" must be a non-empty string.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('"action" must be a non-empty string.'),
+    ).toBeInTheDocument();
     expect(tested).toBeNull();
   });
 });
@@ -227,9 +415,21 @@ describe('policyForm', () => {
   it.each([
     ['not JSON', '[{', 'Invalid JSON.'],
     ['an object', '{}', 'Must be a JSON array'],
-    ['in without an array', '[{ "field": "action", "operator": "in", "value": "read" }]', 'needs an array value'],
-    ['greaterThan without a number', '[{ "field": "subject.attributes.level", "operator": "greaterThan", "value": "high" }]', 'needs a numeric value'],
-    ['no value', '[{ "field": "action", "operator": "equals" }]', '"value" is required'],
+    [
+      'in without an array',
+      '[{ "field": "action", "operator": "in", "value": "read" }]',
+      'needs an array value',
+    ],
+    [
+      'greaterThan without a number',
+      '[{ "field": "subject.attributes.level", "operator": "greaterThan", "value": "high" }]',
+      'needs a numeric value',
+    ],
+    [
+      'no value',
+      '[{ "field": "action", "operator": "equals" }]',
+      '"value" is required',
+    ],
   ])('refuses %s', (_name, text, message) => {
     expect(parseConditions(text).error).toContain(message);
   });
@@ -240,7 +440,10 @@ describe('policyForm', () => {
   });
 
   it('refuses a negative priority', () => {
-    const { input, errors } = policyInputFrom({ ...emptyPolicyForm(), name: 'x1', priority: '-1' }, false);
+    const { input, errors } = policyInputFrom(
+      { ...emptyPolicyForm(), name: 'x1', priority: '-1' },
+      false,
+    );
     expect(input).toBeUndefined();
     expect(errors.priority).toBeDefined();
   });

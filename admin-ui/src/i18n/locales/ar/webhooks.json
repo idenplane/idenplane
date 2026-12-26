@@ -1,7 +1,7 @@
 {
   "list.title": "Webhooks",
   "list.add": "إضافة Webhook",
-  "list.loadFailed": "تعذّر تحميل البيانات: {{message}}",
+  "list.loadFailed": "تعذّر تحميل Webhooks.",
   "list.loading": "جارٍ تحميل Webhooks...",
   "list.empty": "لم يُضبط أي Webhook.",
   "list.url": "URL",
@@ -30,8 +30,8 @@
   "detail.notFound": "لم يُعثر على Webhook.",
   "detail.test": "اختبار Webhook",
   "detail.testing": "جارٍ الاختبار...",
-  "detail.testSent": "أُرسل التسليم التجريبي بنجاح.",
-  "detail.testFailed": "فشل التسليم التجريبي. راجع التسليمات أدناه لمعرفة التفاصيل.",
+  "detail.testSent": "أُضيف التسليم التجريبي إلى قائمة الانتظار. حدّث الصفحة لمراجعة التسليمات الأخيرة.",
+  "detail.testFailed": "تعذّر إضافة التسليم التجريبي إلى قائمة الانتظار.",
   "detail.updated": "حُدّث Webhook بنجاح.",
   "detail.updateFailed": "تعذّر تحديث Webhook.",
   "detail.readOnly": "للقراءة فقط: دورك الإداري لا يسمح بتغيير هذا المجال.",
@@ -113,5 +113,14 @@
   "event.client.updated": "غيّر مسؤول عميلًا",
   "event.client.deleted": "حذف مسؤول عميلًا",
   "event.realm.updated": "غيّر مسؤول إعدادات المجال",
-  "event.nhi.credential.rotation_due": "بلغت بيانات اعتماد هوية غير بشرية حد التدوير"
+  "event.nhi.credential.rotation_due": "بلغت بيانات اعتماد هوية غير بشرية حد التدوير",
+  "create.success": "أُنشئ Webhook.",
+  "detail.loadFailed": "تعذّر تحميل Webhook.",
+  "detail.deleted": "حُذف Webhook.",
+  "deliveries.loadFailed": "تعذّر تحميل التسليمات الأخيرة.",
+  "deliveries.empty": "لا توجد تسليمات بعد.",
+  "picker.empty": "لا توجد أنواع أحداث متاحة.",
+  "detail.confirmUpdate": "هل تريد حفظ هذه التغييرات على Webhook؟",
+  "detail.replaceSecret": "سيحلّ سرّ التوقيع الجديد محلّ السرّ الحالي فورًا. حدّث السرّ لدى المستلم أيضًا.",
+  "detail.disable": "سيؤدي تعطيل Webhook إلى إيقاف التسليمات الجديدة."
 }

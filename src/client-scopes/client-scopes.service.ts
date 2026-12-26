@@ -56,6 +56,8 @@ export class ClientScopesService {
   }
 
   async create(realm: Realm, dto: CreateClientScopeDto) {
+    if (dto.protocol !== undefined && dto.protocol !== 'openid-connect')
+      throw new BadRequestException('Only openid-connect is supported');
     const existing = await this.prisma.clientScope.findUnique({
       where: { realmId_name: { realmId: realm.id, name: dto.name } },
     });
@@ -75,7 +77,13 @@ export class ClientScopesService {
   }
 
   async update(realm: Realm, scopeId: string, dto: UpdateClientScopeDto) {
-    await this.findById(realm, scopeId);
+    const previous = await this.findById(realm, scopeId);
+    if (
+      dto.protocol !== undefined &&
+      dto.protocol !== 'openid-connect' &&
+      dto.protocol !== previous.protocol
+    )
+      throw new BadRequestException('Only openid-connect is supported');
     return this.prisma.clientScope.update({
       where: { id: scopeId },
       data: {
@@ -109,6 +117,8 @@ export class ClientScopesService {
     scopeId: string,
     data: CreateProtocolMapperDto,
   ) {
+    if (data.protocol !== undefined && data.protocol !== 'openid-connect')
+      throw new BadRequestException('Only openid-connect is supported');
     const resolvedMapperType = data.mapperType ?? data.protocolMapper;
     if (!resolvedMapperType) {
       throw new BadRequestException(

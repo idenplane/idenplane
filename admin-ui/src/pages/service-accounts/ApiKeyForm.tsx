@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react';
 import type { ApiKeyFormValues } from './apiKeyFormValues';
 import { parseIpRanges } from './ipRanges';
 import { useT } from '../../i18n';
-import { Ltr } from '../../components/ui';
+import { Alert, Button, Input, Ltr } from '../../components/ui';
+import { useFormFailure } from './useFormFailure';
 
 /** Documentation ranges only (RFC 5737 / RFC 3849). */
 const IP_RANGES_EXAMPLE = '198.51.100.0/24\n203.0.113.7\n2001:db8::/32';
@@ -18,7 +19,7 @@ interface Props {
   pendingLabel: string;
   initial: ApiKeyFormValues;
   isPending: boolean;
-  error: string | null;
+  error: Error | null;
   canWrite: boolean;
   onSubmit: (values: ApiKeyFormValues) => void;
   onCancel: () => void;
@@ -37,6 +38,7 @@ export default function ApiKeyForm({
   onCancel,
 }: Props) {
   const { t, rich } = useT('service-accounts');
+  const { formRef, failure, fieldError } = useFormFailure(error);
   const [form, setForm] = useState(initial);
   const set = <K extends keyof ApiKeyFormValues>(
     field: K,
@@ -47,183 +49,158 @@ export default function ApiKeyForm({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (invalid.length > 0) return;
+    if (!canWrite || isPending || invalid.length > 0) return;
     onSubmit(form);
   }
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
       <h3 className="text-base font-semibold text-fg">{title}</h3>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="field-key-name" className={LABEL}>
-            {t('keyForm.name')}
-          </label>
-          <input
+      <fieldset disabled={!canWrite || isPending} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
             id="field-key-name"
-            type="text"
+            label={t('keyForm.name')}
             value={form.name}
             onChange={(e) => set('name', e.target.value)}
-            className={INPUT}
+            error={fieldError('name')}
           />
-        </div>
-        <div>
-          <label htmlFor="field-key-scopes" className={LABEL}>
-            {t('keyForm.scopes')}
-          </label>
-          <input
+          <Input
             id="field-key-scopes"
-            type="text"
+            label={t('keyForm.scopes')}
             value={form.scopes}
             onChange={(e) => set('scopes', e.target.value)}
             placeholder={t('keyForm.scopesPlaceholder')}
             dir="ltr"
-            className={INPUT}
+            error={fieldError('scopes')}
           />
         </div>
-      </div>
-
-      <div>
-        <label htmlFor="field-key-expiresAt" className={LABEL}>
-          {t('keyForm.expiresAt')}
-        </label>
-        <input
+        <Input
           id="field-key-expiresAt"
           type="date"
+          label={t('keyForm.expiresAt')}
           value={form.expiresAt}
           onChange={(e) => set('expiresAt', e.target.value)}
-          className={INPUT}
+          error={fieldError('expiresAt')}
         />
-      </div>
-
-      <div className="grid grid-cols-3 gap-4">
-        <div>
-          <label htmlFor="field-key-rpm" className={LABEL}>
-            {t('keyForm.rateLimitPerMinute')}
-          </label>
-          <input
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input
             id="field-key-rpm"
             type="number"
             min={1}
+            label={t('keyForm.rateLimitPerMinute')}
             value={form.rateLimitPerMinute}
             onChange={(e) => set('rateLimitPerMinute', e.target.value)}
-            className={INPUT}
+            error={fieldError('rateLimitPerMinute')}
           />
-        </div>
-        <div>
-          <label htmlFor="field-key-rpd" className={LABEL}>
-            {t('keyForm.maxPerDay')}
-          </label>
-          <input
+          <Input
             id="field-key-rpd"
             type="number"
             min={1}
+            label={t('keyForm.maxPerDay')}
             value={form.maxRequestsPerDay}
             onChange={(e) => set('maxRequestsPerDay', e.target.value)}
-            className={INPUT}
+            error={fieldError('maxRequestsPerDay')}
           />
-        </div>
-        <div>
-          <label htmlFor="field-key-rpm2" className={LABEL}>
-            {t('keyForm.maxPerMonth')}
-          </label>
-          <input
+          <Input
             id="field-key-rpm2"
             type="number"
             min={1}
+            label={t('keyForm.maxPerMonth')}
             value={form.maxRequestsPerMonth}
             onChange={(e) => set('maxRequestsPerMonth', e.target.value)}
-            className={INPUT}
+            error={fieldError('maxRequestsPerMonth')}
           />
         </div>
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            id="field-key-requireIp"
-            checked={form.requireIpRestriction}
-            onChange={(e) => set('requireIpRestriction', e.target.checked)}
-            className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-          />
-          <label
-            htmlFor="field-key-requireIp"
-            className="text-sm font-medium text-muted"
-          >
-            {t('keyForm.requireIp')}
-          </label>
-        </div>
-        <div>
-          <label htmlFor="field-key-allowedIpRanges" className={LABEL}>
-            {t('keyForm.allowedIpRanges')}
-          </label>
-          <textarea
-            id="field-key-allowedIpRanges"
-            rows={4}
-            value={form.allowedIpRanges}
-            onChange={(e) => set('allowedIpRanges', e.target.value)}
-            placeholder={IP_RANGES_EXAMPLE}
-            dir="ltr"
-            aria-describedby="field-key-allowedIpRanges-hint"
-            aria-invalid={invalid.length > 0}
-            className={`${INPUT} font-mono`}
-          />
-          <p
-            id="field-key-allowedIpRanges-hint"
-            className="mt-1 text-xs text-subtle"
-          >
-            {t('keyForm.allowedIpRangesHint')}
-          </p>
-          {invalid.length > 0 && (
-            <p role="alert" className="mt-1 text-xs text-danger-fg">
-              {rich('keyForm.invalidRanges', {
-                ranges: <Ltr>{invalid.join(', ')}</Ltr>,
-              })}
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="field-key-requireIp"
+              checked={form.requireIpRestriction}
+              aria-invalid={!!fieldError('requireIpRestriction')}
+              aria-describedby="key-ip-error"
+              onChange={(e) => set('requireIpRestriction', e.target.checked)}
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="field-key-requireIp"
+              className="text-sm font-medium text-muted"
+            >
+              {t('keyForm.requireIp')}
+              <span id="key-ip-error" className="text-xs text-danger">
+                {fieldError('requireIpRestriction')}
+              </span>
+            </label>
+          </div>
+          <div>
+            <label htmlFor="field-key-allowedIpRanges" className={LABEL}>
+              {t('keyForm.allowedIpRanges')}
+            </label>
+            <textarea
+              id="field-key-allowedIpRanges"
+              rows={4}
+              value={form.allowedIpRanges}
+              onChange={(e) => set('allowedIpRanges', e.target.value)}
+              placeholder={IP_RANGES_EXAMPLE}
+              dir="ltr"
+              aria-describedby="field-key-allowedIpRanges-hint key-ranges-error"
+              aria-invalid={
+                invalid.length > 0 || !!fieldError('allowedIpRanges')
+              }
+              className={`${INPUT} font-mono`}
+            />
+            <p
+              id="field-key-allowedIpRanges-hint"
+              className="mt-1 text-xs text-subtle"
+            >
+              {t('keyForm.allowedIpRangesHint')}
             </p>
-          )}
-          {invalid.length === 0 &&
-            form.requireIpRestriction &&
-            ranges.length === 0 && (
-              <p className="mt-1 text-xs text-warning-fg">
-                {t('keyForm.noRanges')}
+            <span id="key-ranges-error" className="text-xs text-danger">
+              {fieldError('allowedIpRanges')}
+            </span>
+            {invalid.length > 0 && (
+              <p role="alert" className="mt-1 text-xs text-danger-fg">
+                {rich('keyForm.invalidRanges', {
+                  ranges: <Ltr>{invalid.join(', ')}</Ltr>,
+                })}
               </p>
             )}
-          {invalid.length === 0 &&
-            !form.requireIpRestriction &&
-            ranges.length > 0 && (
-              <p className="mt-1 text-xs text-warning-fg">
-                {t('keyForm.notEnforced')}
-              </p>
-            )}
+            {invalid.length === 0 &&
+              form.requireIpRestriction &&
+              ranges.length === 0 && (
+                <p className="mt-1 text-xs text-warning-fg">
+                  {t('keyForm.noRanges')}
+                </p>
+              )}
+            {invalid.length === 0 &&
+              !form.requireIpRestriction &&
+              ranges.length > 0 && (
+                <p className="mt-1 text-xs text-warning-fg">
+                  {t('keyForm.notEnforced')}
+                </p>
+              )}
+          </div>
         </div>
-      </div>
-
-      {error && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {error}
-        </div>
-      )}
-
+      </fieldset>
+      {failure && <Alert>{failure.message}</Alert>}
       <div className="flex justify-end gap-3 border-t border-line pt-4">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
-        >
+        <Button variant="secondary" disabled={isPending} onClick={onCancel}>
           {t('common:actions.cancel')}
-        </button>
-        <button
+        </Button>
+        <Button
           type="submit"
-          disabled={!canWrite || isPending || invalid.length > 0}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+          loading={isPending}
+          loadingLabel={pendingLabel}
+          disabled={!canWrite || invalid.length > 0}
         >
-          {isPending ? pendingLabel : submitLabel}
-        </button>
+          {submitLabel}
+        </Button>
       </div>
     </form>
   );

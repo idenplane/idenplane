@@ -32,3 +32,25 @@ export function deleteSessionsReturning(
      WHERE s."id" = ANY(${[...sessionIds]}::text[])
     RETURNING ${ENDED_SESSION_COLUMNS}`;
 }
+
+/** Revoke even offline and shared-session tokens, but end only this client's
+ * own sessions. The caller sends back-channel logout after commit. */
+export async function endUserClientSessions(
+  db: Prisma.TransactionClient,
+  realmId: string,
+  userId: string,
+  clientId: string,
+) {
+  await db.refreshToken.updateMany({
+    where: { clientId, session: { userId, user: { realmId } } },
+    data: { revoked: true, rotatedAt: null },
+  });
+  return db.$queryRaw<EndedSession[]>`
+    DELETE FROM "sessions" AS s
+     USING "users" AS u
+     WHERE u."id" = s."user_id"
+       AND u."realm_id" = ${realmId}
+       AND s."user_id" = ${userId}
+       AND s."client_id" = ${clientId}
+    RETURNING ${ENDED_SESSION_COLUMNS}`;
+}

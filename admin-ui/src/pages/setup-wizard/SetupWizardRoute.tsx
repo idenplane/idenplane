@@ -12,9 +12,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { isAxiosError } from 'axios';
 import type { ReactNode } from 'react';
-import { getWizardStatus } from '../../api/wizard';
+import { getWizardState, getWizardStatus } from '../../api/wizard';
 import { WizardProvider } from '../../context/WizardContext';
-import PageFallback from '../../components/PageFallback';
+import { QueryState } from '../../components/ui';
 import SetupWizardPage from './SetupWizardPage';
 import { useT } from '../../i18n';
 
@@ -38,34 +38,61 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 
 export default function SetupWizardRoute() {
   const { t } = useT('setup-wizard');
-  const { data, error, isPending } = useQuery({
+  const query = useQuery({
+    meta: { feedback: 'local' },
     queryKey: ['setup-wizard', 'status'],
-    queryFn: getWizardStatus,
+    queryFn: async () => {
+      const status = await getWizardStatus();
+      if (status.wizardCompleted || status.wizardSkipped) {
+        return {
+          completed: status.wizardCompleted,
+          skipped: status.wizardSkipped,
+          draft: null,
+        };
+      }
+      const draft = await getWizardState();
+      return { completed: draft.completed, skipped: draft.skipped, draft };
+    },
+    gcTime: 0,
   });
 
-  if (isPending) return <PageFallback />;
+  const { data, error } = query;
 
-  if (error) {
+  if (error && !data) {
     const forbidden = isAxiosError(error) && error.response?.status === 403;
     return (
-      <Notice title={forbidden ? t('route.forbiddenTitle') : t('route.unavailableTitle')}>
-        {forbidden ? t('route.forbiddenBody') : t('route.unavailableBody')}
-      </Notice>
-    );
-  }
-
-  if (data.wizardCompleted || data.wizardSkipped) {
-    return (
-      <Notice title={t('route.completeTitle')}>
-        {data.wizardCompleted ? t('route.completedBody') : t('route.skippedBody')}{' '}
-        {t('route.manageHint')}
+      <Notice
+        title={
+          forbidden ? t('route.forbiddenTitle') : t('route.unavailableTitle')
+        }
+      >
+        <QueryState
+          query={query}
+          failed={
+            forbidden ? t('route.forbiddenBody') : t('route.unavailableBody')
+          }
+        />
       </Notice>
     );
   }
 
   return (
-    <WizardProvider initialState={{ currentStep: Math.min(data.currentStep, data.totalSteps - 1) }}>
-      <SetupWizardPage />
-    </WizardProvider>
+    <QueryState
+      query={query}
+      loading={t('common:status.loading')}
+      failed={t('route.unavailableTitle')}
+    >
+      {data &&
+        (!data.draft || data.completed || data.skipped ? (
+          <Notice title={t('route.completeTitle')}>
+            {data.completed ? t('route.completedBody') : t('route.skippedBody')}{' '}
+            {t('route.manageHint')}
+          </Notice>
+        ) : (
+          <WizardProvider initialState={data.draft}>
+            <SetupWizardPage />
+          </WizardProvider>
+        ))}
+    </QueryState>
   );
 }

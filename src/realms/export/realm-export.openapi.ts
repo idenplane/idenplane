@@ -99,6 +99,7 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
         authFlow: { type: 'string', nullable: true, description: 'Flow name' },
         defaultScopes: names,
         optionalScopes: names,
+        apiScopes: names,
         serviceAccount: {
           type: 'object',
           nullable: true,

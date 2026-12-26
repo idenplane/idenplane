@@ -26,6 +26,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 ) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
+  const descriptionId = error || hint ? `${inputId}-description` : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
@@ -51,11 +52,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             className,
           )}
           {...rest}
+          aria-invalid={error ? true : rest['aria-invalid']}
+          aria-describedby={[rest['aria-describedby'], descriptionId].filter(Boolean).join(' ') || undefined}
         />
         {suffix && <span className="flex pe-2 text-subtle">{suffix}</span>}
       </div>
-      {error && <span className="text-xs text-danger">{error}</span>}
-      {!error && hint && <span className="text-xs text-subtle">{hint}</span>}
+      {error && <span id={descriptionId} className="text-xs text-danger">{error}</span>}
+      {!error && hint && <span id={descriptionId} className="text-xs text-subtle">{hint}</span>}
     </div>
   );
 });

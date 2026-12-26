@@ -457,7 +457,11 @@ export class DeviceController {
       realm,
       req,
       res,
-      serverText(approve ? 'msgDeviceAuthorized' : 'msgDeviceDenied'),
+      serverText(
+        approve && decided !== 'denied'
+          ? 'msgDeviceAuthorized'
+          : 'msgDeviceDenied',
+      ),
     );
   }
 

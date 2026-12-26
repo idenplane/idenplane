@@ -104,6 +104,7 @@ services:
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: ${BASE_URL:-http://localhost:3000}
+      ROOT_REDIRECT_ENABLED: ${ROOT_REDIRECT_ENABLED:-true}
       # Where the upgrade flow writes pre-migration backups. Points at the
       # `backups` volume below so a dump survives the container being replaced —
       # a backup on the container filesystem is not a backup.
@@ -145,8 +146,11 @@ docker compose logs -f app
 |----------|-------------|
 | http://localhost:3000/health/live | Liveness check |
 | http://localhost:3000/health/ready | Readiness check |
-| http://localhost:3000/console | Admin Console |
-| http://localhost:3000/api | Swagger API Docs |
+| http://localhost:3000/console/ | Admin Console |
+
+The quick start runs in production mode, so Swagger UI is off by default. See the [API reference](../api/index.mdx).
+
+For Safari, use HTTPS even on localhost. A [local HTTP trial](../troubleshooting.mdx#local-http-sign-in) with WebKit, the engine Safari uses, ended with “This page has expired”.
 
 ---
 
@@ -296,6 +300,7 @@ services:
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: ${BASE_URL:-http://localhost:3000}
+      ROOT_REDIRECT_ENABLED: ${ROOT_REDIRECT_ENABLED:-true}
       # Uncomment to enable Redis cache (requires the redis service above):
       # REDIS_URL: redis://redis:6379
     depends_on:
