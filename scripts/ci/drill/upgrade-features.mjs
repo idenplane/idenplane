@@ -193,7 +193,7 @@ async function verify() {
     const r = await idp.clientCredentials(realm, 'web', state.secrets.web, { scope: 'orders:read', resource: api });
     assert(r.status === 200, `${r.status} ${r.text.slice(0, 200)}`);
     const { aud, scope } = decodeJwt(r.json.access_token).payload;
-    assert([aud].flat().includes(api) && scope.includes('orders:read'), `aud ${aud}, scope ${scope}`);
+    assert(aud === api && scope.includes('orders:read'), `aud ${aud}, scope ${scope}`);
   });
 
   await check('registration fields apply, and an unsafe stored pattern does not break sign-up', async () => {
