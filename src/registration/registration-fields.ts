@@ -213,7 +213,7 @@ function checkValue(field: Definition, raw: unknown) {
     (type === 'email' && !isEmail(value)) ||
     (type === 'number' &&
       (!Number.isFinite(Number(value)) ||
-        !/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value))) ||
+        !/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value))) ||
     (type !== 'password' &&
       attributeValueProblem(type, value, displayName, options)) ||
     (validationPattern &&
