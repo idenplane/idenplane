@@ -20,6 +20,7 @@
   "nav.overview": "Overview",
   "nav.users": "Users",
   "nav.clients": "Clients",
+  "nav.mtls": "mTLS certificates",
   "nav.initialAccessTokens": "Initial Access Tokens",
   "nav.proxyApplications": "Proxy Applications",
   "nav.roles": "Roles",

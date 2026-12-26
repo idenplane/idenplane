@@ -12871,6 +12871,8 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256
         '404':
           description: Not found
       security:
@@ -12984,6 +12986,8 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Certificate with certificatePem, subject, issuer, serialNumber, notBefore, notAfter and x5tS256
         '404':
           description: Not found
       security:

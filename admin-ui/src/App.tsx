@@ -27,6 +27,7 @@ const ClientListPage = lazy(() => import('./pages/clients/ClientListPage'));
 const ClientCreatePage = lazy(() => import('./pages/clients/ClientCreatePage'));
 const ClientDetailPage = lazy(() => import('./pages/clients/ClientDetailPage'));
 const ClientRolesPage = lazy(() => import('./pages/clients/ClientRolesPage'));
+const MtlsPage = lazy(() => import('./pages/mtls/MtlsPage'));
 const ProxyApplicationListPage = lazy(
   () => import('./pages/proxy-applications/ProxyApplicationListPage'),
 );
@@ -313,6 +314,7 @@ export default function App() {
                 path="/console/realms/:name/clients/:id/roles"
                 element={<ClientRolesPage />}
               />
+              <Route path="/console/realms/:name/mtls" element={<MtlsPage />} />
               <Route
                 path="/console/realms/:name/initial-access-tokens"
                 element={<InitialAccessTokensPage />}
