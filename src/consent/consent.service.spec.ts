@@ -1,5 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { ConsentService, type ConsentRequest } from './consent.service.js';
-import { portalChoices, withoutDeclinedScopes } from './consent-preferences.js';
+import {
+  categoryScopes,
+  checkRememberedConsent,
+  portalChoices,
+  withoutDeclinedScopes,
+} from './consent-preferences.js';
 import {
   createMockPrismaService,
   type MockPrismaService,
@@ -26,7 +32,10 @@ describe('ConsentService', () => {
     clientName: 'My App',
     realmName: 'test-realm',
     scopes: ['openid', 'profile'],
-    oauthParams: { redirect_uri: 'https://app.example.com/callback' },
+    oauthParams: {
+      client_id: 'my-app',
+      redirect_uri: 'https://app.example.com/callback',
+    },
   };
 
   beforeEach(() => {
@@ -261,6 +270,373 @@ describe('ConsentService', () => {
       expect(logout.notifySessionsEnded).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['organization:acme', 'organization:*'])(
+      'reads %s as a single organization permission, including the key fallback',
+      async (alias) => {
+        const scopes = [alias, 'profile', 'organization', alias];
+        expect(categoryScopes({ key: 'other', scopes })).toEqual([
+          'organization',
+          'profile',
+        ]);
+        expect(categoryScopes({ key: alias, scopes: [] })).toEqual([
+          'organization',
+        ]);
+        prisma.consentCategory.findMany.mockResolvedValue([
+          { ...category, scopes: [alias] },
+          { ...category, key: 'other', scopes: ['email'] },
+        ]);
+        expect(
+          await service.resolveCategoryKeys(realmId, ['organization:beta']),
+        ).toEqual(['marketing']);
+      },
+    );
+
+    describe.each([true, false])('requireConsent=%s', (requireConsent) => {
+      const plain = 'organization';
+      const alias = 'organization:acme';
+      const wildcard = 'organization:*';
+      const forms = [plain, alias, 'organization:beta', wildcard];
+
+      async function silent(scope: string) {
+        const effective = [...new Set(['openid', scope, plain])];
+        const declines = requireConsent
+          ? undefined
+          : await service.authorizationDeclines(realmId, userId, clientId);
+        if (!requireConsent && !declines) return effective;
+        const { approved } = await checkRememberedConsent(
+          service,
+          { checkTargets: async () => ({ scope: 'openid' }) } as never,
+          {
+            realm: { id: realmId } as never,
+            client: { id: clientId, requireConsent } as never,
+            userId,
+            params: { scope: 'openid ' + scope, prompt: 'none' },
+            resolved: effective.join(' '),
+            force: false,
+            declines,
+          },
+        );
+        return approved;
+      }
+
+      async function expectRefused() {
+        for (const scope of forms) {
+          expect(await silent(scope)).toEqual(['openid']);
+        }
+        expect(
+          await withoutDeclinedScopes(
+            prisma as never,
+            realmId,
+            userId,
+            clientId,
+            ['openid', ...forms],
+          ),
+        ).toEqual(['openid']);
+      }
+
+      it.each([alias, wildcard])(
+        'refuses %s with a plain default, approves, then refuses again',
+        async (mapping) => {
+          prisma.userConsent.findUnique.mockResolvedValue(null);
+          prisma.consentCategory.findMany.mockResolvedValue([
+            { ...category, scopes: [mapping] },
+          ]);
+          const request = {
+            ...mockConsentRequest,
+            scopes: ['openid', alias, plain],
+          };
+          const body = { policy_snapshot: 'hashed-token-123' };
+          expect(await approve(realmId, request, body)).toEqual(['openid']);
+          useLatestGrant();
+          await expectRefused();
+          expect(
+            await approve(realmId, request, {
+              ...body,
+              consent_categories: category.id,
+            }),
+          ).toEqual(request.scopes);
+          expect(useLatestGrant().declinedCategories).toEqual({});
+          expect(await silent(alias)).toEqual(request.scopes);
+          expect(await silent(plain)).toEqual(['openid', plain]);
+          expect(await silent(wildcard)).toEqual(
+            requireConsent ? null : ['openid', wildcard, plain],
+          );
+          expect(
+            await approve(
+              realmId,
+              { ...request, scopes: ['openid', wildcard, plain] },
+              body,
+            ),
+          ).toEqual(['openid']);
+          useLatestGrant();
+          await expectRefused();
+          expect(logout.notifySessionsEnded).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('honors a saved alias refusal even if a plain default survived in the old grant', async () => {
+        prisma.consentCategory.findMany.mockResolvedValue([
+          { ...category, scopes: [alias] },
+        ]);
+        prisma.userConsent.findUnique.mockResolvedValue({
+          ...consent,
+          scopes: ['openid', plain],
+        });
+        prisma.userConsentHistory.findMany.mockResolvedValue([
+          {
+            action: 'granted',
+            metadata: {
+              policyVersions: {},
+              declinedCategories: {
+                category: {
+                  version: '1',
+                  policyId: 'version',
+                  scopes: [alias],
+                },
+              },
+            },
+          },
+        ]);
+        await expectRefused();
+        expect(prisma.userConsent.upsert).not.toHaveBeenCalled();
+        expect(prisma.userConsentHistory.create).not.toHaveBeenCalled();
+      });
+    });
+
+    it('withdraws every organization form from a saved alias grant in the portal', async () => {
+      prisma.consentCategory.findMany.mockResolvedValue([
+        { ...category, scopes: ['organization:acme'] },
+      ]);
+      const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+      Object.assign(prisma.userConsent, {
+        findFirst: jest.fn().mockResolvedValue({
+          ...consent,
+          id: 'old',
+          scopes: [
+            ...consent.scopes,
+            'organization',
+            'organization:acme',
+            'organization:*',
+          ],
+        }),
+        updateMany,
+      });
+      expect(
+        await service.withdrawCategory(
+          realmId,
+          userId,
+          clientId,
+          category.id,
+          {},
+        ),
+      ).toBe('Marketing');
+      expect(updateMany.mock.calls[0][0].data.scopes).toEqual(consent.scopes);
+    });
+
+    const refuseAll = (scope: string) =>
+      approve(
+        realmId,
+        { ...mockConsentRequest, scopes: [scope] },
+        {
+          policy_snapshot: 'hashed-token-123',
+        },
+      );
+
+    it('remembers failed requests without a grant, applies current mappings and resets on full revocation', async () => {
+      prisma.userConsent.findUnique.mockResolvedValue(null);
+      const mail = { ...category, id: 'mail', key: 'mail', scopes: ['email'] };
+      prisma.consentCategory.findMany.mockResolvedValue([category, mail]);
+      const read = (requested: string[], effective = requested) =>
+        service.consentedScopes(
+          userId,
+          clientId,
+          requested,
+          realmId,
+          effective,
+        );
+      for (const scope of ['profile', 'email']) {
+        expect(await refuseAll(scope)).toEqual([]);
+        const latest =
+          prisma.userConsentHistory.create.mock.calls.at(-1)![0].data;
+        expect(latest).toMatchObject({
+          action: 'updated',
+          scopes: [],
+        });
+        expect(latest.policyVersion).toBeUndefined();
+        expect(Object.keys(latest.metadata)).toEqual(['declinedCategories']);
+        prisma.userConsentHistory.findMany.mockResolvedValue([latest]);
+        // Without a grant a client that requires consent always asks again.
+        expect(await read([scope])).toBeNull();
+      }
+      expect(prisma.userConsent.upsert).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+      expect(await read([])).toBeNull();
+      expect(await read(['openid', 'email'])).toBeNull();
+      expect(await read(['email'], ['email', 'groups'])).toBeNull();
+      prisma.consentCategory.findMany.mockResolvedValue([
+        { ...category, scopes: ['profile', 'phone'] },
+        mail,
+      ]);
+      expect(
+        (await service.authorizationDeclines(realmId, userId, clientId))
+          ?.excluded,
+      ).toEqual(new Set(['profile', 'phone', 'email']));
+      prisma.consentCategory.findMany.mockResolvedValueOnce([
+        { ...category, policies: [{ id: 'v2', version: '2' }] },
+      ]);
+      expect(await read(['profile'])).toBeNull();
+      await service.revokeConsent(realmId, userId, clientId);
+      const revoked =
+        prisma.userConsentHistory.create.mock.calls.at(-1)![0].data;
+      expect(revoked).toMatchObject({ action: 'revoked', scopes: [] });
+      prisma.userConsentHistory.findMany.mockResolvedValue([revoked]);
+      expect(await read(['profile'])).toBeNull();
+      expect(
+        await service.authorizationDeclines(realmId, userId, clientId),
+      ).toBeUndefined();
+    });
+
+    it.each(['browser', 'device'])(
+      'preserves refusal history through the first unrelated %s grant',
+      async (source) => {
+        prisma.userConsent.findUnique.mockResolvedValue(null);
+        await refuseAll('profile');
+        const history = prisma.userConsentHistory.create.mock.calls[0][0].data;
+        prisma.userConsentHistory.findMany.mockResolvedValue([history]);
+        if (source === 'device') {
+          await service.grantConsent(realmId, userId, clientId, ['openid']);
+        } else {
+          await approve(
+            realmId,
+            { ...mockConsentRequest, scopes: ['openid'] },
+            {},
+          );
+        }
+        const metadata = useLatestGrant();
+        expect(metadata.declinedCategories).toEqual(
+          history.metadata.declinedCategories,
+        );
+        expect(metadata.acceptedAt).toBeUndefined();
+        expect(
+          await service.consentedScopes(
+            userId,
+            clientId,
+            consent.scopes,
+            realmId,
+          ),
+        ).toEqual(['openid']);
+        await approve(realmId, mockConsentRequest, {
+          policy_snapshot: 'hashed-token-123',
+          consent_categories: category.id,
+        });
+        expect(useLatestGrant().declinedCategories).toEqual({});
+      },
+    );
+
+    it.each([
+      ['openid organization:other', true],
+      ['organization:*', true],
+      ['openid organization', true],
+      ['openid phone', true],
+      ['openid phone:read', false],
+      [null, false],
+    ] as const)(
+      'checks live refresh scopes (%s) on a failed first authorization',
+      async (scope, matches) => {
+        prisma.userConsent.findUnique.mockResolvedValue(null);
+        prisma.consentCategory.findMany.mockResolvedValue([
+          { ...category, scopes: ['organization:acme', 'phone'] },
+        ]);
+        prisma.refreshToken.findMany.mockResolvedValue([{ scope }]);
+        prisma.$queryRaw.mockResolvedValue([{ id: 'ended' }]);
+        prisma.$transaction.mockImplementation(async (run) => {
+          const result = await run(prisma);
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+          return result;
+        });
+        expect(await refuseAll('organization:acme')).toEqual([]);
+        expect(prisma.refreshToken.findMany).toHaveBeenCalledWith({
+          where: {
+            clientId: 'my-app',
+            revoked: false,
+            expiresAt: { gt: expect.any(Date) },
+            session: {
+              userId,
+              user: { realmId },
+              expiresAt: { gt: expect.any(Date) },
+            },
+          },
+          select: { scope: true },
+        });
+        expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(
+          Number(matches),
+        );
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(Number(matches));
+        expect(logout.notifySessionsEnded).toHaveBeenCalledTimes(
+          Number(matches),
+        );
+        if (matches)
+          expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+            where: {
+              clientId: 'my-app',
+              session: { userId, user: { realmId } },
+            },
+            data: { revoked: true, rotatedAt: null },
+          });
+      },
+    );
+
+    it.each([1, 2, 3])(
+      'rereads the grant in a fresh transaction after %i lost updates',
+      async (conflicts) => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => {});
+        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        Object.assign(prisma.userConsent, { updateMany });
+        for (let i = 0; i < conflicts; i++)
+          updateMany.mockResolvedValueOnce({ count: 0 });
+        let attempts = 0;
+        prisma.$transaction.mockImplementation(async (run) => {
+          attempts++;
+          prisma.userConsent.findUnique.mockResolvedValueOnce({
+            ...consent,
+            id: 'grant',
+            client: { clientId: 'my-app' },
+            updatedAt: new Date(attempts),
+            scopes: ['profile', 'kept-' + attempts],
+          });
+          const result = await run(prisma);
+          expect(logout.notifySessionsEnded).not.toHaveBeenCalled();
+          return result;
+        });
+        try {
+          expect(await refuseAll('profile')).toEqual([]);
+          expect(attempts).toBe(Math.min(conflicts + 1, 3));
+          expect(updateMany).toHaveBeenLastCalledWith({
+            where: { id: 'grant', updatedAt: new Date(attempts) },
+            data: { scopes: ['kept-' + attempts] },
+          });
+          const committed = conflicts === 3 ? 0 : 1;
+          expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(
+            committed,
+          );
+          expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(
+            committed,
+          );
+          expect(logout.notifySessionsEnded).toHaveBeenCalledTimes(committed);
+          expect(warn.mock.calls).toEqual(
+            committed
+              ? []
+              : [['Consent withdrawal conflicted on all three attempts']],
+          );
+        } finally {
+          warn.mockRestore();
+        }
+      },
+    );
+
     it('records a refusal of the entire previous grant once, without issuing a code or forgetting the refusal', async () => {
       const request = { ...mockConsentRequest, scopes: ['profile'] };
       const updateMany = jest.fn().mockResolvedValue({ count: 1 });
@@ -269,9 +645,6 @@ describe('ConsentService', () => {
         approve(realmId, request, {
           policy_snapshot: 'hashed-token-123',
         });
-      prisma.userConsent.findUnique.mockResolvedValueOnce(null);
-      expect(await refuse()).toEqual([]);
-      expect(prisma.userConsentHistory.create).not.toHaveBeenCalled();
       prisma.userConsent.findUnique.mockResolvedValueOnce({
         ...consent,
         id: 'grant',
@@ -1154,8 +1527,9 @@ describe('ConsentService', () => {
   describe('category tagging', () => {
     it('resolveCategoryKeys queries enabled categories by scope/key fallback', async () => {
       prisma.consentCategory.findMany.mockResolvedValue([
-        { key: 'marketing' },
-        { key: 'profile' },
+        { key: 'marketing', scopes: ['profile'] },
+        { key: 'profile', scopes: [] },
+        { key: 'openid', scopes: ['email'] },
       ]);
 
       const keys = await service.resolveCategoryKeys(realmId, [
@@ -1165,20 +1539,8 @@ describe('ConsentService', () => {
 
       expect(keys).toEqual(['marketing', 'profile']);
       expect(prisma.consentCategory.findMany).toHaveBeenCalledWith({
-        where: {
-          realmId,
-          enabled: true,
-          OR: [
-            { scopes: { hasSome: ['openid', 'profile'] } },
-            {
-              AND: [
-                { scopes: { isEmpty: true } },
-                { key: { in: ['openid', 'profile'] } },
-              ],
-            },
-          ],
-        },
-        select: { key: true },
+        where: { realmId, enabled: true },
+        select: { key: true, scopes: true },
         orderBy: { key: 'asc' },
       });
     });
@@ -1196,7 +1558,9 @@ describe('ConsentService', () => {
         clientId,
         scopes: ['profile'],
       });
-      prisma.consentCategory.findMany.mockResolvedValue([{ key: 'profile' }]);
+      prisma.consentCategory.findMany.mockResolvedValue([
+        { key: 'profile', scopes: [] },
+      ]);
 
       await service.grantConsent(realmId, userId, clientId, ['profile']);
 

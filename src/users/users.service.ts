@@ -751,17 +751,21 @@ export class UsersService {
         where: { userId_clientId: { userId, clientId: client.id } },
         select: { id: true },
       });
-      if (!existing) return { revoked: 0 };
       await this.consentService.revokeConsent(realm.id, userId, client.id);
-      return { revoked: 1 };
+      return { revoked: existing ? 1 : 0 };
     }
 
     const all = await this.prisma.userConsent.findMany({
       where: { userId },
       select: { clientId: true },
     });
-    for (const c of all) {
-      await this.consentService.revokeConsent(realm.id, userId, c.clientId);
+    const refused = await this.prisma.userConsentHistory.groupBy({
+      by: ['clientId'],
+      where: { userId, action: 'updated', scopes: { isEmpty: true } },
+    });
+    const ids = new Set([...all, ...refused].map((c) => c.clientId));
+    for (const id of ids) {
+      await this.consentService.revokeConsent(realm.id, userId, id);
     }
     return { revoked: all.length };
   }

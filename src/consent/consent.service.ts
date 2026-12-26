@@ -1,7 +1,9 @@
 import { baseScopeName } from '../scopes/organization-scope.js';
+import { splitScopes } from '../scopes/scope-names.js';
 import {
   activeDecision,
   activeDeclines,
+  categoryScopes,
   consentDecision,
   consentChoices,
   enabledCategories,
@@ -211,23 +213,58 @@ export class ConsentService {
     };
     return {
       approvedScopes: scopes,
-      // A failed authorization can only withdraw from a previous grant.
       // Do not grant new scopes or accept new policies on the error path.
       recordRefusal: async () => {
         if (!declined.length) return;
-        const afterCommit = await this.prisma.$transaction(async (db) => {
+        const withdraw = async (db: Prisma.TransactionClient) => {
           const { userId, clientId } = request;
-          const consent = await db.userConsent.findUnique({
+          const grant = await db.userConsent.findUnique({
             where: { userId_clientId: { userId, clientId } },
             include: { client: { select: { clientId: true } } },
           });
-          if (
-            consent &&
-            (await this.withdrawScopes(db, realmId, consent, declined, {}))
-          )
-            return revoke(db, consent.client.clientId);
-        });
-        afterCommit?.();
+          if (grant) {
+            const ok = await this.withdrawScopes(db, realmId, grant, declined);
+            if (ok === null) return null;
+            if (ok) return revoke(db, grant.client.clientId);
+            return;
+          }
+          const { entry } = await activeDecision(db, realmId, userId, clientId);
+          const refused = this.refusals(declined);
+          const declinedCategories = {
+            ...entry?.metadata?.declinedCategories,
+            ...refused,
+          };
+          const metadata = { declinedCategories };
+          await db.userConsentHistory.create({
+            data: { userId, clientId, action: 'updated', scopes: [], metadata },
+          });
+
+          // A client without mandatory consent can already have live tokens.
+          const oauthId = request.oauthParams['client_id'];
+          if (!oauthId) return;
+          const expiresAt = { gt: new Date() };
+          const tokens = await db.refreshToken.findMany({
+            where: {
+              clientId: oauthId,
+              revoked: false,
+              expiresAt,
+              session: { userId, user: { realmId }, expiresAt },
+            },
+            select: { scope: true },
+          });
+          if (!tokens.length) return;
+          const categories = await enabledCategories(db, realmId);
+          const rules = activeDeclines(categories, refused);
+          for (const { scope } of tokens) {
+            if (splitScopes(scope ?? '').some((s) => isDeclined(rules, s)))
+              return revoke(db, oauthId);
+          }
+        };
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const afterCommit = await this.prisma.$transaction(withdraw);
+          if (afterCommit !== null) return afterCommit?.();
+        }
+        this.logger.warn('Consent withdrawal conflicted on all three attempts');
       },
       // A successful authorization commits the decision together with its code.
       recordConsent: async (
@@ -321,7 +358,7 @@ export class ConsentService {
     realmId: string,
     consent: UserConsent,
     declined: Choices,
-    context: ConsentContext,
+    context: ConsentContext = {},
   ) {
     const remove = new Set(declined.flatMap((c) => c.scopes));
     const scopes = consent.scopes.filter((s) => !remove.has(s));
@@ -330,7 +367,7 @@ export class ConsentService {
       where: { id: consent.id, updatedAt: consent.updatedAt },
       data: { scopes },
     });
-    if (!count) return false;
+    if (!count) return null;
     const { userId, clientId } = consent;
     const { entry } = await activeDecision(db, realmId, userId, clientId);
     const previous = entry?.metadata;
@@ -446,20 +483,15 @@ export class ConsentService {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<string[]> {
     if (scopes.length === 0) return [];
-    const names = [...new Set([...scopes, ...scopes.map(baseScopeName)])];
+    const names = new Set(scopes.map(baseScopeName));
     const categories = await db.consentCategory.findMany({
-      where: {
-        realmId,
-        enabled: true,
-        OR: [
-          { scopes: { hasSome: names } },
-          { AND: [{ scopes: { isEmpty: true } }, { key: { in: names } }] },
-        ],
-      },
-      select: { key: true },
+      where: { realmId, enabled: true },
+      select: { key: true, scopes: true },
       orderBy: { key: 'asc' },
     });
-    return categories.map((c) => c.key);
+    return categories
+      .filter((c) => categoryScopes(c).some((s) => names.has(s)))
+      .map((c) => c.key);
   }
 
   /**
@@ -545,7 +577,7 @@ export class ConsentService {
 
     // A request for unrelated scopes must not erase an earlier refusal.
     const metadata = context?.metadata as GrantMetadata | undefined;
-    if (existing) {
+    if (metadata?.declinedCategories || !metadata?.policyVersions) {
       const { entry: last, excluded } =
         options.previous ??
         (await activeDecision(
@@ -567,11 +599,11 @@ export class ConsentService {
           )
             metadata.declinedCategories[id] = decision;
         }
-      } else if (!metadata?.policyVersions) {
+      } else if (existing || previous?.declinedCategories) {
         // Device approval isn't acceptance of a policy. Retain the original
         // date even for a 1.6.1 grant with no history or version snapshot.
         // Keep 1.6.1 scope replacement unless preserving a partial grant.
-        if (excluded.size)
+        if (existing && excluded.size)
           scopes = [...new Set([...existing.scopes, ...scopes])];
         policyVersion ??= last?.policyVersion ?? undefined;
         context = {
@@ -586,7 +618,7 @@ export class ConsentService {
               declinedCategories: previous.declinedCategories,
             }),
             acceptedAt:
-              previous?.acceptedAt ?? existing.updatedAt.toISOString(),
+              previous?.acceptedAt ?? existing?.updatedAt.toISOString(),
           },
         };
       }
@@ -632,13 +664,14 @@ export class ConsentService {
         where: { userId, clientId },
       });
 
-      if (existing) {
+      const last = existing ? null : await latestDecision(db, userId, clientId);
+      if (existing || last?.metadata?.declinedCategories) {
         await this.recordConsentHistory(
           realmId,
           userId,
           clientId,
           'revoked',
-          existing.scopes,
+          existing?.scopes ?? [],
           undefined,
           context,
           db,

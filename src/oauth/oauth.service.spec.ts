@@ -745,7 +745,19 @@ describe('OAuthService', () => {
           expect(fields.has('code')).toBe(false);
         }
         expect(prisma.userConsent.upsert).not.toHaveBeenCalled();
-        expect(prisma.userConsentHistory.create).not.toHaveBeenCalled();
+        expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(1);
+        const refusal = prisma.userConsentHistory.create.mock.calls[0][0].data;
+        expect(refusal).toMatchObject({
+          action: 'updated',
+          scopes: [],
+        });
+        expect(refusal.policyVersion).toBeUndefined();
+        expect(refusal.metadata).toEqual({
+          declinedCategories: {
+            orders: { version: null, policyId: null, scopes: ['orders:read'] },
+          },
+        });
+        prisma.userConsentHistory.findMany.mockResolvedValue([refusal]);
         expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
         expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
         expect(
@@ -764,7 +776,11 @@ describe('OAuthService', () => {
         await service.authorizeWithUser(mockRealm, mockUser, params, retry!);
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
         expect(prisma.userConsent.upsert).toHaveBeenCalledTimes(1);
-        expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(1);
+        expect(prisma.userConsentHistory.create).toHaveBeenCalledTimes(2);
+        expect(
+          prisma.userConsentHistory.create.mock.calls[1][0].data.metadata
+            .declinedCategories,
+        ).toEqual({});
         expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
         expect(
           prisma.authorizationCode.create.mock.calls[0][0].data.scope,
@@ -802,7 +818,9 @@ describe('OAuthService', () => {
             },
           },
         ]);
-        tx.consentCategory.findMany.mockResolvedValue([{ key: 'profile' }]);
+        tx.consentCategory.findMany.mockResolvedValue([
+          { key: 'profile', scopes: [] },
+        ]);
         tx.$queryRaw.mockResolvedValue([{ id: 'ended' }]);
         prisma.$transaction.mockImplementation(async (run) => {
           const result = await run(tx);

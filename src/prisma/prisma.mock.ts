@@ -55,6 +55,7 @@ export function createMockPrismaService(): MockPrismaService {
     },
     refreshToken: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
