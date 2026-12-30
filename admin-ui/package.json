@@ -50,7 +50,7 @@
   },
   "overrides": {
     "@babel/core": "^7.29.6",
-    "minimatch@^10": "^11.0.1"
+    "minimatch@^10": "^11.0.25"
   },
   "engines": {
     "node": ">=22.22.0"
