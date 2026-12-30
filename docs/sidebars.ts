@@ -170,6 +170,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/microsoft-entra-id',
+          label: 'Microsoft Entra ID',
+        },
+        {
+          type: 'doc',
           id: 'guides/saml-identity-providers',
           label: 'SAML Identity Providers',
         },

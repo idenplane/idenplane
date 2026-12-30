@@ -71,7 +71,7 @@ An attribute mapper in FORCE mode overwrites the value at every sign-in, and rem
 
 For a user linked to a `WRITABLE` LDAP provider, the profile values a sign-in changes (with those `syncUserProfile` refreshes) are written to LDAP first, when an LDAP attribute mapper maps them: if the directory refuses, the sign-in fails and nothing changes. See [Writable LDAP providers](../configuration/options.md#writable-ldap-providers).
 
-Roles and groups change at sign-in only: a user removed from a group at the provider keeps the role here until they next sign in through the provider. To remove access as soon as the directory changes, also provision users with [SCIM](/guides/scim).
+Roles and groups change at sign-in only: a user removed from a group at the provider keeps the role here until they next sign in through the provider. [SCIM](/guides/scim) can also send directory changes to Idenplane between sign-ins. If you rely on it to remove access, check in your own setup how long a change takes to arrive and what happens to sessions that are already open.
 
 ### Admin console access
 
@@ -122,7 +122,7 @@ A mapper whose role, client, group or custom attribute does not exist is refused
 
 ### Provider notes
 
-- **Microsoft Entra ID**: add a *groups claim* to the token (App registration → Token configuration). Entra sends group **object IDs**, not names, in the `groups` claim (OIDC) or the `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` attribute (SAML): use the object ID as `claimValue`. A user in more than 200 groups (150 for SAML) gets a link to Microsoft Graph instead of the list, which mappers cannot follow: assign only the groups the application needs ("Groups assigned to the application"). App roles arrive in the `roles` claim.
+- **Microsoft Entra ID**: add a *groups claim* to the token (App registration → Token configuration). Entra sends group **object IDs**, not names, in the `groups` claim (OIDC) or the `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` attribute (SAML): use the object ID as `claimValue`. A user in more than 200 groups (150 for SAML) gets a link to Microsoft Graph instead of the list, which mappers cannot follow: assign only the groups the application needs ("Groups assigned to the application"). App roles arrive in the `roles` claim. For the whole setup, step by step, see [Connect Microsoft Entra ID](./microsoft-entra-id.mdx).
 - **Okta**: add a groups claim to the ID token (or the `groups` attribute statement of a SAML app), with a filter for the groups the realm needs. Okta sends group names.
 - **Google Workspace**: Google's OpenID Connect sign-in sends no groups. Use its SAML app with a group membership attribute.
 - **Keycloak**: realm roles are in `realm_access.roles`, client roles in `resource_access.{client}.roles`, groups in `groups` with a *Group Membership* mapper on the client.

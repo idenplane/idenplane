@@ -1,0 +1,160 @@
+---
+id: microsoft-entra-id
+title: Connect Microsoft Entra ID
+description: Let users sign in to Idenplane with their Microsoft Entra ID account (OpenID Connect), and give the members of an Entra group a role, step by step.
+---
+
+# Connect Microsoft Entra ID
+
+This guide connects one Microsoft Entra ID tenant to one Idenplane realm with OpenID Connect. At the end:
+
+- users of the tenant sign in to Idenplane with their Microsoft account;
+- members of one Entra group get a role in Idenplane. After a user leaves the group, the role is removed at their next sign-in through Entra.
+
+*Checked with Idenplane 1.7.0 and a Microsoft Entra ID tenant on 30 December 2026. See [what was tested](#what-was-tested) for the limits. Microsoft may rename items in its admin center.*
+
+## Before you start
+
+You need:
+
+- a Microsoft Entra ID tenant, and an account there that can register applications and create groups;
+- an Idenplane realm, and an admin who can change it;
+- a realm role to give. This guide uses `developer`; create it under **Roles** if it does not exist.
+
+The examples use these values. Replace them with your own:
+
+| Placeholder | What it is |
+|---|---|
+| `https://iam.example.com` | the address of your Idenplane server |
+| `acme` | the realm |
+| `entra` | the alias of the provider in Idenplane. It is part of the redirect URI. |
+| `<tenant-id>` | **Directory (tenant) ID** in Entra |
+| `<client-id>` | **Application (client) ID** in Entra |
+| `<group-object-id>` | **Object ID** of the Entra group |
+
+## 1. Register the application in Entra
+
+In the [Microsoft Entra admin center](https://entra.microsoft.com), open **App registrations → New registration**:
+
+1. **Name**: for example `Idenplane`.
+2. **Supported account types**: accounts in this organizational directory only (single tenant).
+3. **Redirect URI**: choose **Web** and enter:
+
+   ```text
+   https://iam.example.com/realms/acme/broker/entra/callback
+   ```
+
+4. Select **Register**.
+
+The redirect URI must match exactly, including the realm and the alias. Entra accepts `http://` only for `localhost`, which is enough for a local test.
+
+From the application's **Overview**, copy the **Application (client) ID** and the **Directory (tenant) ID**.
+
+## 2. Send the user's groups
+
+In the application, open **Token configuration → Add groups claim**:
+
+1. Select **Security groups**.
+2. For the **ID** token, keep **Group ID**.
+3. Select **Add**.
+
+Entra sends each group as its **object ID**, not its name. Open the group under **Groups** and copy its **Object ID** for step 5.
+
+:::note
+Entra leaves the list out of the token for a user in more than 200 groups. See the [provider notes](./identity-provider-mappers.mdx#provider-notes).
+:::
+
+## 3. Create a client secret
+
+Open **Certificates & secrets → New client secret**, enter a description, choose when it expires, and select **Add**.
+
+Copy the **Value** now. Entra shows it only once. Do not copy the **Secret ID**: it is not the secret.
+
+:::warning
+Sign-in through Entra stops working when the secret expires. Note the date, and replace the secret in Idenplane before then.
+:::
+
+## 4. Add Entra to Idenplane
+
+In the admin console, open the realm, then **Identity Providers → Add Provider**:
+
+| Field | Value |
+|---|---|
+| **Alias** | `entra` |
+| **Display Name** | `Microsoft` |
+| **Provider Type** | OpenID Connect |
+| **Client ID** | `<client-id>` |
+| **Client Secret** | the **Value** from step 3 |
+| **Authorization URL** | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize` |
+| **Token URL** | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token` |
+| **Userinfo URL** | `https://graph.microsoft.com/oidc/userinfo` |
+| **JWKS URL** | `https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys` |
+| **Issuer** | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
+| **Default Scopes** | `openid email profile` |
+
+Fill in **JWKS URL** and **Issuer** even though the form does not require them. Idenplane reads the groups from the ID token only when it can verify that token.
+
+Leave **Trust email from provider** off.
+
+Save the provider. The realm's sign-in page now shows **Sign in with Microsoft**.
+
+## 5. Map the group to a role
+
+Open the provider you just added, then **Mappers → Add Mapper**:
+
+| Field | Value |
+|---|---|
+| **Mapper Name** | for example `developers` |
+| **Type** | Role |
+| **Sync Mode** | FORCE (every sign-in) |
+| **Claim** | `groups` |
+| **Value** | `<group-object-id>` |
+| **Role** | `developer` |
+
+With **FORCE**, Idenplane checks the group at every sign-in and takes the role back from a user who has left it. See [sync modes](./identity-provider-mappers.mdx#sync-modes).
+
+## 6. Test the access
+
+Use two test users in Entra: one in the group, one outside it. Sign in with each one in a new private browser window, so that your own Microsoft session is not used. Then open the user in the Idenplane admin console and check the roles.
+
+| Test | Expected result |
+|---|---|
+| The member signs in | The sign-in works and the user has `developer` |
+| The other user signs in | The sign-in works and the user does not have `developer` |
+| Remove the member from the group, then sign in again | `developer` is gone |
+| Add the member back, then sign in again | `developer` is back |
+
+At the first sign-in, Microsoft may ask the user to change a temporary password, to set up a second factor, or to let the application read their basic profile.
+
+## Good to know
+
+- **Roles change at sign-in only.** A user removed from the group keeps the role in Idenplane until their next sign-in through Entra. [SCIM provisioning](./scim.mdx#microsoft-entra-id) can also send directory changes to Idenplane, but it was not tested for this guide. If you rely on it to remove access, check in your own setup how long a change takes to arrive and what happens to sessions that are already open.
+- **Everyone in the tenant can sign in** with the settings above, with or without a mapped group. The mapper decides the role, not who may sign in.
+- **Some users arrive without an email address.** The test users had none in Entra, and could still sign in.
+
+## If it does not work
+
+| What you see | What to check |
+|---|---|
+| `AADSTS50011` | The redirect URI in Entra differs from `https://iam.example.com/realms/acme/broker/entra/callback`. |
+| `AADSTS7000215` | The client secret is wrong. Usually the **Secret ID** was copied in place of the **Value**. |
+| The user signs in but has no role | The groups claim is missing (step 2), **JWKS URL** or **Issuer** is empty (step 4), or the mapper has the group's name in place of its object ID (step 5). |
+| The role stays after the user leaves the group | Sign in again. If it is still there, wait a few minutes for Entra to apply the change, and check that the mapper uses **FORCE**. |
+
+## What was tested
+
+On 30 December 2026, with Idenplane 1.7.0 on `localhost`, one Entra tenant and two test users:
+
+- **The connection to Entra.** All four tests in step 6 passed. The provider and the mapper used the values in steps 4 and 5, but they were created through the admin API. Only the client secret was entered in the admin console.
+- **The admin console forms.** A separate provider and a Role mapper with FORCE were created and saved in the admin console. That provider was disabled and had dummy values, so it never contacted Entra.
+
+Not tested:
+
+- a sign-in through a provider and a mapper that were both created in the admin console;
+- a server on a public `https://` address;
+- the errors under [If it does not work](#if-it-does-not-work), an expired client secret, and a user in more than 200 groups;
+- SAML and SCIM with this tenant, including how fast SCIM applies a change and whether open sessions end.
+
+## Use SAML instead
+
+Entra can also connect to Idenplane with SAML 2.0. See [Sign in with a SAML identity provider](./saml-identity-providers.mdx#microsoft-entra-id-azure-ad). This guide covers OpenID Connect only.
