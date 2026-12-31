@@ -109,7 +109,6 @@
     "source-map-support": "^0.5.21",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
-    "ts-loader": "^9.6.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3",
@@ -131,7 +130,7 @@
     "mysql2": "^3.23.1",
     "minimatch@^9": "^11.0.25",
     "minimatch@^10": "^11.0.25",
-    "glob@>=9 <14.0.2": "^14.0.6",
+    "glob@>=9 <15.0.14": "^15.0.20",
     "@nestjs/cli": {
       "minimatch": "^11.0.25"
     }
