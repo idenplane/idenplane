@@ -4,17 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idenplane"
-version = "0.7.0"
-description = "Server-side Python SDK for Idenplane: access-token verification for APIs (FastAPI, Flask) and the admin API"
+version = "0.8.0"
+description = "Server-side Python SDK for Idenplane: browser sign-in for Django, access-token verification for APIs (FastAPI, Flask) and the admin API"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "Idenplane Maintainers", email = "maintainers@idenplane.com" },
 ]
-keywords = ["idenplane", "iam", "oidc", "oauth2", "sso", "identity", "auth", "sdk", "jwt", "fastapi", "flask"]
+keywords = ["idenplane", "iam", "oidc", "oauth2", "sso", "identity", "auth", "sdk", "jwt", "fastapi", "flask", "django"]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Framework :: Django :: 5.2",
+    "Framework :: Django :: 6.1",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
@@ -37,6 +39,7 @@ dependencies = [
 [project.optional-dependencies]
 fastapi = ["fastapi>=0.110"]
 flask = ["flask>=3.0"]
+django = ["django>=5.2"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -47,6 +50,7 @@ dev = [
     "fastapi>=0.110",
     "httpx>=0.27",
     "flask>=3.0",
+    "django>=5.2",
 ]
 
 [project.urls]
@@ -90,6 +94,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B011", "N802"]
+# Django reads these class attributes; it never changes them.
+"idenplane/integrations/django/models.py" = ["RUF012"]
+"idenplane/integrations/django/migrations/*" = ["RUF012"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -104,6 +111,16 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 warn_return_any = true
 warn_unreachable = true
+
+# Django has no type hints of its own, so its classes, decorators and models are Any.
+[[tool.mypy.overrides]]
+module = ["django.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["idenplane.integrations.django.*"]
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

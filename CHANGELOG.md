@@ -13,12 +13,17 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **SMTP sender address:** a realm's `smtpFrom` must be one email address, with or without a name: `noreply@example.com` or `Acme <noreply@example.com>`. Email from a realm with any other value, such as `noreply@example.com Acme` or an address in quotes, is no longer sent, and saving one returns HTTP 400. After the upgrade, `GET /admin/upgrade/health` lists the realms to correct in the `smtp_senders` warning.
 
+### Added
+
+- **Browser sign-in for Django, in the Python SDK 0.8.0.** `idenplane[django]` signs users in with the Authorization Code flow and PKCE, links them by issuer and user ID, turns roles into Django permissions, and ends the Django session on back-channel logout. `@sign_in_required(max_age=..., acr=...)` protects sensitive views. Django 5.2 or later. `idenplane.oidc.OIDCClient` does the same checks for other frameworks. See [Django](https://docs.idenplane.com/guides/sdks/python-django).
+
 ### Changed
 
 - **The SMTP sender address is checked when it is saved**, and a failed test email says when an address is not valid. Before, some malformed senders were guessed at.
 
 ### Fixed
 
+- **Webhooks and back-channel logout calls carry a `Content-Length` header.** Receivers such as Django and Flask read the chunked body sent before as empty, so logout calls failed there unless a proxy buffered them.
 - **A Keycloak realm with an SMTP server can be imported.** The import used to fail and roll back. The sender's display name is kept, the SMTP password is encrypted, and `warnings` says when the export does not hold it. The console's sender address field accepts a name: `Acme <noreply@example.com>`.
 
 ### Security
