@@ -144,6 +144,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/sdks/python-django',
+          label: 'Django',
+        },
+        {
+          type: 'doc',
           id: 'guides/sdks/cli',
           label: 'CLI',
         },

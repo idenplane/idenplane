@@ -6,7 +6,7 @@ description: Protect a Python API (FastAPI, Flask, any framework) with Idenplane
 
 # Python SDK
 
-`idenplane` is the official server-side Python SDK for Idenplane. It verifies Idenplane access tokens in Python APIs (with FastAPI and Flask integrations), and wraps OIDC discovery and admin management (users, roles, groups) against the Idenplane Admin API with a fully-typed, `mypy --strict`-clean client.
+`idenplane` is the official server-side Python SDK for Idenplane. It verifies Idenplane access tokens in Python APIs (with FastAPI and Flask integrations), signs users in to Django sites, and wraps OIDC discovery and admin management (users, roles, groups) against the Idenplane Admin API with a fully-typed, `mypy --strict`-clean client.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ description: Protect a Python API (FastAPI, Flask, any framework) with Idenplane
 |---|---|
 | Python | 3.10+ |
 
-The runtime dependencies are `requests`, `PyJWT[crypto]` and `typing-extensions`. The FastAPI and Flask integrations are extras: `idenplane[fastapi]`, `idenplane[flask]`.
+The runtime dependencies are `requests`, `PyJWT[crypto]` and `typing-extensions`. The framework integrations are extras: `idenplane[fastapi]`, `idenplane[flask]`, `idenplane[django]`.
 
 ---
 
@@ -67,6 +67,12 @@ with Client(Config.from_env()) as client:
 Use a scoped admin API key for automation. Set `admin_api_key` (or `IDENPLANE_ADMIN_API_KEY`) to send it in `x-admin-api-key`. The server's `ADMIN_API_KEY` also works in that header. For an interactive admin session, set `admin_token` (or `IDENPLANE_ADMIN_TOKEN`) to the admin console session JWT. When the server requires [admin MFA](https://docs.idenplane.com/security/admin-mfa), the admin must enroll and complete the second factor to use the Admin API. The SDK sends it as a Bearer token when no API key is configured. Public OIDC discovery needs neither credential.
 
 The `Client` owns a single `requests.Session`, reused across calls for connection pooling. Use it as a context manager (as above) so the session is closed automatically, or call `client.close()` yourself.
+
+---
+
+## Signing users in to a Django site
+
+`idenplane[django]` adds browser sign-in, permissions from roles, step-up and back-channel logout. See [Django](./python-django.mdx).
 
 ---
 

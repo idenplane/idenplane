@@ -1,0 +1,234 @@
+---
+id: python-django
+title: Django
+description: Sign users in to a Django site with Idenplane. Authorization Code flow with PKCE, permissions from roles, step-up sign-in and back-channel logout, with the official Python SDK
+---
+
+# Django
+
+`idenplane[django]` signs users in to a Django site through Idenplane. It gives you:
+
+- sign-in, callback and sign-out views (Authorization Code flow with PKCE);
+- an authentication backend that creates or finds the Django user and turns Idenplane roles into Django permissions;
+- a decorator for views that need a recent or a stronger sign-in;
+- back-channel logout: signing out of Idenplane ends the Django session.
+
+To accept access tokens in an API instead, see [Protecting an API](./python.mdx#protecting-an-api-with-access-tokens).
+
+## Requirements
+
+| Requirement | Version |
+|---|---|
+| Python | 3.10+ |
+| Django | 5.2+ |
+| `idenplane` | 0.8.0+ |
+
+Your site needs a database and Django's sessions. Every `SESSION_ENGINE` works, signed cookies included.
+
+## 1. Create the client
+
+[Create realm `my-realm` and a test user](../first-app.mdx), then a client:
+
+| Setting | Value |
+|---|---|
+| Client ID | `my-site` |
+| Client type | Confidential |
+| Redirect URI | `http://localhost:8000/auth/callback/` |
+| Post-logout redirect URI | `http://localhost:8000/` |
+| Back-channel logout URI | `http://localhost:8000/auth/backchannel-logout/` |
+
+Copy the client secret. The back-channel logout URI is called by the Idenplane server, not by the browser, so use an address that the server can reach. If Idenplane runs in Docker and the site on your computer, that is `http://host.docker.internal:8000/auth/backchannel-logout/`, and `host.docker.internal` must be in `ALLOWED_HOSTS`.
+
+## 2. Set up Django
+
+```bash
+python -m pip install "idenplane[django]"
+```
+
+In `settings.py`:
+
+```python
+import os
+
+INSTALLED_APPS = [
+    # ... your apps and Django's
+    "idenplane.integrations.django",
+]
+
+MIDDLEWARE = [
+    # ... Django's, with SessionMiddleware before AuthenticationMiddleware
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "idenplane.integrations.django.middleware.SignInMiddleware",  # after it
+]
+
+AUTHENTICATION_BACKENDS = ["idenplane.integrations.django.backends.IdenplaneBackend"]
+LOGIN_URL = "idenplane:login"
+LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "/"
+
+IDENPLANE = {
+    "ISSUER": "http://localhost:3000/realms/my-realm",
+    "CLIENT_ID": "my-site",
+    "CLIENT_SECRET": os.environ["IDENPLANE_CLIENT_SECRET"],
+    "ROLE_PERMISSIONS": {
+        "editor": ["blog.add_post", "blog.change_post"],
+    },
+}
+```
+
+In `urls.py`:
+
+```python
+from django.urls import include, path
+
+urlpatterns = [
+    # ...
+    path("auth/", include("idenplane.integrations.django.urls")),
+]
+```
+
+Then:
+
+```bash
+python manage.py migrate
+python manage.py check
+```
+
+`check` reports mistakes in these settings, such as a missing middleware.
+
+## 3. Protect a view
+
+Django's own `login_required`, `LoginRequiredMixin` and `permission_required` work as usual. A visitor goes to Idenplane, signs in, and comes back to the page.
+
+```python
+from django.contrib.auth.decorators import login_required, permission_required
+from django.shortcuts import render
+
+
+@login_required
+def dashboard(request):
+    return render(request, "dashboard.html")
+
+
+@login_required
+@permission_required("blog.change_post", raise_exception=True)
+def edit_post(request, pk): ...
+```
+
+Sign out with a form. A link does not work, so that another site cannot sign your users out:
+
+```html
+<form method="post" action="{% url 'idenplane:logout' %}">
+  {% csrf_token %}
+  <button>Sign out</button>
+</form>
+```
+
+This ends the Django session and the user's Idenplane session. Idenplane then ends their sessions in the other applications that have a back-channel logout URI.
+
+## Users
+
+The first time someone signs in, a Django user is created and linked to the Idenplane user by issuer and user ID (`iss` and `sub`). The link is never made by username or email address: anyone who could choose those would get another user's account.
+
+- **The username is taken:** the new user gets the username with their ID added.
+- **Name and email address** are copied at every sign-in. The email address is copied only when Idenplane has verified it and no other Django user has it.
+- **Custom user model:** subclass `IdenplaneBackend`, override `create_user` or `update_user`, and name your class in `AUTHENTICATION_BACKENDS`.
+- **Inactive users** (`is_active = False`) cannot sign in.
+
+### Users you already have
+
+Link each one to their Idenplane user ID before they sign in:
+
+```bash
+python manage.py idenplane_link_user alice 3f6c1f0e-5a0b-4a55-9a43-1f1f5d1c2b7e
+```
+
+Set `"CREATE_USERS": False` to let only linked users in.
+
+To keep password sign-in for some users, for example in the Django admin, add `"django.contrib.auth.backends.ModelBackend"` to `AUTHENTICATION_BACKENDS`.
+
+## Permissions
+
+`ROLE_PERMISSIONS` maps a role to Django permissions. A key is a realm role, or `(client ID, role)` for a client role:
+
+```python
+IDENPLANE = {
+    # ...
+    "ROLE_PERMISSIONS": {
+        "editor": ["blog.change_post"],
+        ("my-site", "publisher"): ["blog.publish_post"],
+    },
+    "STAFF_ROLES": ["site-admin"],
+    "SUPERUSER_ROLES": [],
+}
+```
+
+Permissions given in Django, to the user or their groups, still count.
+
+**When a role changes:** the roles are read at each sign-in. A role you remove in Idenplane stops giving permissions at the user's next sign-in. To apply it at once, end the user's sessions in Idenplane: back-channel logout then signs them out of the site. A change to `ROLE_PERMISSIONS` applies when the site restarts.
+
+`STAFF_ROLES` and `SUPERUSER_ROLES` decide `is_staff` and `is_superuser` at every sign-in, also for users who had the flag before. Leave them out to manage the flags in Django.
+
+## Ask for a recent or stronger sign-in
+
+```python
+from idenplane.integrations.django.decorators import sign_in_required
+from idenplane.oidc import ACR_MFA
+
+
+@sign_in_required(max_age=300, acr=ACR_MFA)
+def transfer(request): ...
+```
+
+`max_age` is the greatest age of the sign-in in seconds, with 30 seconds of clock skew. `acr` is the lowest level accepted: `ACR_PASSWORD`, `ACR_MFA` or `ACR_WEBAUTHN`. Otherwise the browser goes to Idenplane and comes back to the same page. Async views work too.
+
+- **Decorate the page with the form as well** as the view that receives it. The browser comes back with `GET`, so a submitted form would be lost.
+- **When the level is not reached,** the user gets an error page with status `403`, not an endless redirect. They stay signed in at the level they had.
+- **Users without a second factor:** by default the server signs them in with the password only, so they get that `403` until they add one in their [account console](../account-console.mdx). Set [`ENFORCE_ACR_ON_FRESH_LOGIN=true`](../../configuration/environment-variables.md) on the server to have it ask them to add one during the sign-in.
+
+`request.idenplane` holds the current sign-in (`acr`, `auth_time`), or `None` for a visitor or a user who signed in another way.
+
+## Back-channel logout
+
+When the Idenplane session ends (the user signs out of another application, or an administrator ends the session), the server calls the back-channel logout URI with a signed token. The site then signs that browser out at its next request.
+
+The server sends each call once. If the site is down at that moment, the Django session lasts until it expires, so keep `SESSION_COOKIE_AGE` reasonable.
+
+:::note
+Idenplane 1.7.0 and earlier send these calls without a `Content-Length` header, which Django reads as an empty body. Upgrade the server, or put a proxy that buffers requests in front of the site. nginx does so by default.
+:::
+
+## In production
+
+- **Behind a proxy that ends TLS,** set Django's [`SECURE_PROXY_SSL_HEADER`](https://docs.djangoproject.com/en/5.2/ref/settings/#secure-proxy-ssl-header). Otherwise the redirect URI starts with `http://` and Idenplane refuses it.
+- Set `SESSION_COOKIE_SECURE = True`. Leave `SESSION_COOKIE_SAMESITE` at `"Lax"`: with `"Strict"` the browser comes back from Idenplane without its session.
+- Run `python manage.py idenplane_clear_sessions` regularly, as you run `clearsessions`. It deletes the records of expired sign-ins.
+- To change the error page, add `templates/idenplane/error.html` to your project. It gets `error`, a short code, and `next`. The reason for a refused sign-in is in the `idenplane.django` log.
+
+## Settings
+
+| Key of `IDENPLANE` | Default | Meaning |
+|---|---|---|
+| `ISSUER` | required | The realm's issuer |
+| `CLIENT_ID` | required | The client |
+| `CLIENT_SECRET` | `None` | Leave out for a public client |
+| `SCOPES` | `openid profile email roles` | A list. Without `roles` the user has no roles |
+| `ROLE_PERMISSIONS` | `{}` | Role to Django permissions |
+| `STAFF_ROLES`, `SUPERUSER_ROLES` | `None` | Roles that set the flag; `None` leaves it alone |
+| `CREATE_USERS` | `True` | `False` lets only linked users sign in |
+| `TIMEOUT_SECONDS` | `10` | For each request to the server |
+| `ALLOW_INSECURE_HTTP` | `False` | Accept an `http://` issuer that is not on this computer |
+
+## What is checked
+
+- `state` must belong to a sign-in this browser started in the last 30 minutes, and works once.
+- The ID token's signature, `iss`, `aud`, `azp`, `exp`, `iat` and `nonce`, and that it is an ID token.
+- The access token's signature and issuer, and that it is the same user's, before its roles are read.
+- A logout token's signature, type, issuer, audience, age and event. One that is sent again cannot end a later sign-in.
+- `next` must be a page of the same site.
+
+No token is stored in the browser's session. The ID token is kept in the site's database, because Idenplane needs it at sign-out.
+
+## Another framework
+
+The integration is built on `idenplane.oidc.OIDCClient`, which does the same checks without Django: `begin()`, `complete()`, `logout_url()` and `verify_logout_token()`.
