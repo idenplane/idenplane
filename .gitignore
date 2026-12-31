@@ -44,6 +44,8 @@ pgdata
 .auto-claude-security.json
 .auto-claude-status
 .claude_settings.json
+.jules/
+.Jules/
 .worktrees/
 GEMINI.md
 *.local.md
