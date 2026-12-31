@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- **SMTP sender address:** a realm's `smtpFrom` must be one email address, with or without a name: `noreply@example.com` or `Acme <noreply@example.com>`. Email from a realm with any other value, such as `noreply@example.com Acme` or an address in quotes, is no longer sent, and saving one returns HTTP 400. After the upgrade, `GET /admin/upgrade/health` lists the realms to correct in the `smtp_senders` warning.
+
+### Changed
+
+- **The SMTP sender address is checked when it is saved**, and a failed test email says when an address is not valid. Before, some malformed senders were guessed at.
+
+### Security
+
+- **Nodemailer 11.4.1.** Fixes GHSA-6jq5-7362-344c: a hostile SMTP server could block the server process during CRAM-MD5 authentication.
+
 ## [1.7.0] - 2026-12-26
 
 A minor release about the admin console: actions say what happened, and features that only the admin API had now have a page. It also starts enforcing several settings that earlier releases stored without applying.

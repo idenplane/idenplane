@@ -21790,6 +21790,8 @@ components:
           type: string
         smtpFrom:
           type: string
+          description: 'Sender of the realm''s SMTP email: one address, with or without a name'
+          example: Acme <noreply@example.com>
         smtpSecure:
           type: boolean
           default: false
@@ -22286,6 +22288,8 @@ components:
           type: string
         smtpFrom:
           type: string
+          description: 'Sender of the realm''s SMTP email: one address, with or without a name'
+          example: Acme <noreply@example.com>
         smtpSecure:
           type: boolean
           default: false

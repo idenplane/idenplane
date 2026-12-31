@@ -378,3 +378,55 @@ describe('UpgradeHealthService.checkInvalidPolicies', () => {
     });
   });
 });
+
+describe('UpgradeHealthService.checkSmtpSenders', () => {
+  const build = async (findMany: jest.Mock) => {
+    const { UpgradeHealthService } =
+      await import('./upgrade-health.service.js');
+    return new UpgradeHealthService({ realm: { findMany } } as never);
+  };
+  const realm = (name: string, smtpFrom: string) => ({
+    name,
+    smtpHost: 'smtp.example.com',
+    smtpFrom,
+  });
+
+  it('passes when every sender can be sent from', async () => {
+    const svc = await build(
+      jest
+        .fn()
+        .mockResolvedValue([
+          realm('plain', 'noreply@example.com'),
+          realm('named', 'Acme <noreply@example.com>'),
+          realm('default', ''),
+        ]),
+    );
+    await expect(svc.checkSmtpSenders()).resolves.toMatchObject({
+      name: 'smtp_senders',
+      status: 'pass',
+    });
+  });
+
+  it('names the realms whose sender is not an address', async () => {
+    const svc = await build(
+      jest
+        .fn()
+        .mockResolvedValue([
+          realm('good', 'noreply@example.com'),
+          realm('legacy', 'noreply@example.com Acme'),
+        ]),
+    );
+    const check = await svc.checkSmtpSenders();
+    expect(check.status).toBe('warn');
+    expect(check.message).toContain('1 realm(s)');
+    expect(check.details).toBe('legacy ("noreply@example.com Acme")');
+  });
+
+  it('only warns, never fails, when the query errors', async () => {
+    const svc = await build(jest.fn().mockRejectedValue(new Error('boom')));
+    await expect(svc.checkSmtpSenders()).resolves.toMatchObject({
+      name: 'smtp_senders',
+      status: 'warn',
+    });
+  });
+});

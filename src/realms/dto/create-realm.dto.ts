@@ -24,6 +24,7 @@ import {
   EmailProviderType,
   EmailProviderConfigDto,
 } from '../../email/dto/email-config.dto.js';
+import { IsEmailSender } from '../../email/email-sender.js';
 import { SmsProviderType } from '../../sms/dto/sms-config.dto.js';
 import { RealmSmsProviderConfigDto } from './sms-config.dto.js';
 import { CAPTCHA_PROVIDERS } from '../../captcha/captcha-config.js';
@@ -122,9 +123,14 @@ export class CreateRealmDto {
   @IsString()
   smtpPassword?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      "Sender of the realm's SMTP email: one address, with or without a name",
+    example: 'Acme <noreply@example.com>',
+  })
   @IsOptional()
   @IsString()
+  @IsEmailSender()
   smtpFrom?: string;
 
   @ApiPropertyOptional({ default: false })

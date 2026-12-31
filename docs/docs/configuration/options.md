@@ -116,7 +116,7 @@ See [Custom Themes](../guides/custom-themes.mdx).
 | `smtpSecure` | boolean | `false` | Implicit TLS (port 465). With `false`, STARTTLS is used when the server offers it |
 | `smtpUser` | string | — | SMTP username |
 | `smtpPassword` | string | — | SMTP password (encrypted at rest) |
-| `smtpFrom` | string | — | Sender address |
+| `smtpFrom` | string | `noreply@<smtpHost>` | Sender: one address, with or without a name (`noreply@example.com` or `Acme <noreply@example.com>`). Anything else is refused with `400` |
 | `emailProvider` | string | `smtp` | `smtp`, `resend`, `sendgrid`, `mailgun` or `postmark` |
 | `emailProviderConfig` | object | — | The chosen API provider's settings |
 
