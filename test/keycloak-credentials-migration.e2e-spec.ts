@@ -11,6 +11,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { CryptoService } from '../src/crypto/crypto.service';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 
 /**
@@ -155,6 +156,50 @@ describe('Keycloak OTP and federated identity migration (e2e)', () => {
         where: { realmId: seeded.realm.id, username: { startsWith: 'batch-' } },
       }),
     ).toBe(18);
+  });
+
+  it('creates a realm with the SMTP server of the export', async () => {
+    const name = `${REALM}-smtp`;
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/admin/migration/keycloak')
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({
+          data: {
+            realm: name,
+            smtpServer: {
+              host: 'smtp.example.test',
+              port: '465',
+              ssl: 'true',
+              starttls: 'false',
+              from: 'noreply@example.test',
+              fromDisplayName: 'Acme, Inc.',
+              auth: 'true',
+              user: 'mailer',
+              password: 'kc-smtp-example',
+            },
+          },
+        })
+        .expect(200);
+      expect(res.body.errors).toEqual([]);
+      expect(res.body.summary.realms.created).toBe(1);
+
+      const realm = await ctx.prisma.realm.findUniqueOrThrow({
+        where: { name },
+      });
+      expect(realm).toMatchObject({
+        smtpHost: 'smtp.example.test',
+        smtpPort: 465,
+        smtpSecure: true,
+        smtpFrom: '"Acme, Inc." <noreply@example.test>',
+        smtpUser: 'mailer',
+      });
+      const crypto = app.get(CryptoService);
+      expect(realm.smtpPassword).not.toBe('kc-smtp-example');
+      expect(crypto.decryptSecret(realm.smtpPassword)).toBe('kc-smtp-example');
+    } finally {
+      await ctx.prisma.realm.deleteMany({ where: { name } });
+    }
   });
 
   it('reports rollback in preview and import when a user cannot be read', async () => {

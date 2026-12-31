@@ -5,6 +5,7 @@ import {
   GROUP_MAPPER,
   USER_ATTRIBUTE_MAPPER,
 } from '../user-federation/ldap-mappers.js';
+import { keycloakExportedSecret } from './keycloak-masked-secret.js';
 import type {
   KeycloakComponent,
   KeycloakRealmExport,
@@ -15,9 +16,6 @@ export const KEYCLOAK_USER_STORAGE = 'org.keycloak.storage.UserStorageProvider';
 /** Provider type of an LDAP provider's mappers (its sub-components). */
 export const KEYCLOAK_LDAP_MAPPER =
   'org.keycloak.storage.ldap.mappers.LDAPStorageMapper';
-
-/** Keycloak's mask for a secret in an admin console export. */
-const MASKED = '**********';
 
 export interface KeycloakLdapMapper {
   name: string;
@@ -160,12 +158,9 @@ function ldapProvider(
   syncPeriod = Math.max(60, syncPeriod);
 
   const anonymous = get('authType') === 'none';
-  const secret = get('bindCredential');
   const bindCredential = anonymous
     ? ''
-    : !secret || secret === MASKED || /^\$\{vault\./.test(secret)
-      ? null
-      : secret;
+    : keycloakExportedSecret(get('bindCredential'));
   if (bindCredential === null) {
     warn(
       'the bind credential is not in the export (masked or in a vault); imported disabled: set it and enable the provider',

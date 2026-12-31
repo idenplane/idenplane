@@ -81,6 +81,20 @@ Keycloak exports always carry `ssoSessionIdleTimeout` (30 minutes by default), s
 
 Keycloak's `rememberMe` is off by default, so most imported realms get remember-me off: a sign-in with "remember me" is not remembered. Set `ssoSessionMaxLifespanRememberMe` after the import to turn it on.
 
+### Email (SMTP)
+
+| Keycloak (`smtpServer`) | Idenplane |
+|----------|-----------|
+| `host`, `port` | `smtpHost`, `smtpPort` (without a port: 25, or 465 with `ssl`, as in Keycloak) |
+| `from`, `fromDisplayName` | `smtpFrom`, for example `"Acme" <noreply@example.com>` |
+| `ssl` | `smtpSecure` |
+| `starttls` | Not a setting: STARTTLS is used when the server offers it |
+| `auth`, `user`, `password` | `smtpUser` and `smtpPassword` (encrypted at rest), when `auth` is on |
+
+Keycloak masks the password in an admin console export. The import then leaves it out and says so in `warnings`: set it in the realm's email settings, and send a test email. `warnings` also names OAuth sign-in to the SMTP server (`authType` `token`), `replyTo` and `envelopeFrom`, which are not imported.
+
+In 1.7.0 and earlier, importing a realm with an SMTP server failed and created nothing.
+
 ### Second factors
 
 Since 0.28.0 (`mfaRequired` since 0.29.0) the importer reads the realm's browser flow (the flow `browserFlow` names, `browser` by default, with the sub-flows it runs; disabled steps are left out) and its required actions:

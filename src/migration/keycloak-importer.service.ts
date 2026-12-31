@@ -52,6 +52,7 @@ import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { keycloakOtp } from './keycloak-credentials.js';
 import { keycloakSecondFactors } from './keycloak-second-factors.js';
+import { keycloakSmtp } from './keycloak-smtp.js';
 import { parRequestUriLifespan } from '../oauth/par.service.js';
 import { totpSecret } from '../mfa/totp-secret.js';
 import {
@@ -382,6 +383,10 @@ export class KeycloakImporterService {
       for (const message of secondFactors.warnings) {
         report.warnings.push({ entity: 'realm', message });
       }
+      const smtp = keycloakSmtp(data);
+      for (const message of smtp.warnings) {
+        report.warnings.push({ entity: 'realm', message });
+      }
       // Keycloak's keys stay with Keycloak: the realm gets new ones, of
       // RS256 and of every algorithm the realm and its clients sign with.
       const signing = keycloakSigningAlgorithms(data);
@@ -427,14 +432,8 @@ export class KeycloakImporterService {
           ...keycloakRememberMe(data),
           ...keycloakParLifespan(data),
           ...locales.settings,
-          ...(data.smtpServer?.host && {
-            smtpHost: data.smtpServer.host,
-            smtpPort: parseInt(data.smtpServer.port ?? '587', 10),
-            smtpFrom: data.smtpServer.from,
-            smtpUser: data.smtpServer.user,
-            smtpPassword: data.smtpServer.password,
-            smtpSsl: data.smtpServer.ssl === 'true',
-          }),
+          ...smtp.settings,
+          smtpPassword: this.crypto.encryptSecret(smtp.settings.smtpPassword),
           // Keycloak exports always carry bruteForceProtected; an explicit
           // false is kept. Absent, the realm gets Idenplane's secure default.
           ...(data.bruteForceProtected === false

@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Keycloak realm with an SMTP server can be imported.** The import used to fail and roll back. The sender's display name is kept, the SMTP password is encrypted, and `warnings` says when the export does not hold it. The console's sender address field accepts a name: `Acme <noreply@example.com>`.
+
 ## [1.7.0] - 2026-12-26
 
 A minor release about the admin console: actions say what happened, and features that only the admin API had now have a page. It also starts enforcing several settings that earlier releases stored without applying.
