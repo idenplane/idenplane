@@ -285,6 +285,8 @@ Both return `200` only when the provider accepted the message. A realm without u
 
 The SMTP provider (`nodemailer` under the hood) only treats itself as configured when `smtpHost` is non-empty. Double check `smtpPort` (587 for STARTTLS, 465 for implicit SSL) matches `smtpSecure`. Authentication is only attempted if `smtpUser` is set; leaving it blank sends unauthenticated, which most providers other than an internal relay will reject.
 
+`smtpFrom` must be one address, with or without a name: `noreply@example.com` or `Acme <noreply@example.com>`. Any other value is refused when you save it. A realm saved before this check, or imported from a file, can still hold one, and then sends no email: `GET /admin/upgrade/health` lists those realms in the `smtp_senders` warning.
+
 ---
 
 ## FAQ

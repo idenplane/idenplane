@@ -3,6 +3,7 @@ import { prismaMigrateStatus } from './migrate-status.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
 import { policyProblems } from '../authorization/policy-engine.js';
+import { isEmailSender } from '../email/email-sender.js';
 import { classifyIdpProviderType } from '../identity-providers/idp-provider-types.js';
 import { storedSamlConfig } from '../identity-providers/saml-config.js';
 import { adminMfaRequiredFromEnv } from '../admin-rbac/admin-principal.service.js';
@@ -170,6 +171,13 @@ export class UpgradeHealthService {
     const idpCheck = await this.checkIdentityProviderTypes();
     checks.push(idpCheck);
     if (idpCheck.status === 'pass') passed++;
+    else warnings++;
+
+    // 13. SMTP sender addresses that email cannot be sent from. Also only
+    // ever a warning.
+    const senderCheck = await this.checkSmtpSenders();
+    checks.push(senderCheck);
+    if (senderCheck.status === 'pass') passed++;
     else warnings++;
 
     const healthy = failures === 0;
@@ -542,6 +550,52 @@ export class UpgradeHealthService {
         name: 'identity_provider_types',
         status: 'warn',
         message: 'Could not check identity provider types',
+        details: (error as Error).message,
+      };
+    }
+  }
+
+  /**
+   * Warns about realms whose SMTP sender is not a usable address. Saving one
+   * is refused now, but rows stored by an earlier release, and imported
+   * realms, can hold one, and no email leaves such a realm.
+   */
+  async checkSmtpSenders(): Promise<UpgradeHealthCheck> {
+    try {
+      const realms = await this.prisma.realm.findMany({
+        where: {
+          smtpHost: { not: null },
+          smtpFrom: { not: null },
+          emailProvider: 'smtp',
+        },
+        select: { name: true, smtpHost: true, smtpFrom: true },
+        orderBy: { name: 'asc' },
+      });
+      const broken = realms.filter(
+        (r) => r.smtpHost && r.smtpFrom && !isEmailSender(r.smtpFrom),
+      );
+      if (broken.length === 0) {
+        return {
+          name: 'smtp_senders',
+          status: 'pass',
+          message: 'Every SMTP sender address is valid',
+        };
+      }
+      return {
+        name: 'smtp_senders',
+        status: 'warn',
+        message:
+          `${broken.length} realm(s) have an SMTP sender address that email cannot be sent from. ` +
+          'Set it to one address, such as noreply@example.com or Acme <noreply@example.com>.',
+        details: broken
+          .map((r) => `${r.name} (${JSON.stringify(r.smtpFrom)})`)
+          .join(', '),
+      };
+    } catch (error) {
+      return {
+        name: 'smtp_senders',
+        status: 'warn',
+        message: 'Could not check SMTP sender addresses',
         details: (error as Error).message,
       };
     }

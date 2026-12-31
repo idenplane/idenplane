@@ -20,6 +20,7 @@ import {
   EmailDeliveryException,
   safeEmailDeliveryMessage,
 } from './email-delivery.exception.js';
+import { defaultEmailSender } from './email-sender.js';
 import { sanitizeEmailHtml } from './email-html-sanitizer.js';
 
 type RealmEmailData = {
@@ -296,7 +297,9 @@ export class EmailService {
       EmailProviderType.SMTP) as EmailProviderType;
 
     if (providerType === EmailProviderType.SMTP) {
-      return realm.smtpFrom ?? `noreply@${realm.smtpHost ?? 'localhost'}`;
+      return (
+        realm.smtpFrom ?? defaultEmailSender(realm.smtpHost ?? 'localhost')
+      );
     }
 
     const config =

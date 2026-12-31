@@ -52,7 +52,8 @@ export function safeEmailDeliveryMessage(err: unknown): string {
     reason =
       'could not connect to the mail server. Check the host, port and TLS setting.';
   } else if (code === 'EENVELOPE') {
-    reason = 'the mail server refused the sender or recipient address.';
+    reason =
+      'the sender or recipient address is not valid, or the mail server refused it.';
   } else {
     reason =
       'the email provider did not accept the message. The server log has the details.';
