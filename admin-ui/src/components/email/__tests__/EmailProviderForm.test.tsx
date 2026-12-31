@@ -85,6 +85,32 @@ describe('EmailProviderForm', () => {
     });
   });
 
+  it('saves an SMTP sender with a display name', async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(body));
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <EmailProviderForm
+        realm={makeRealm({
+          emailProvider: 'smtp',
+          smtpHost: 'smtp.example.com',
+          smtpFrom: 'Acme <noreply@example.com>',
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(
+      await screen.findByText('Email settings saved successfully.'),
+    ).toBeInTheDocument();
+    expect(body).toMatchObject({ smtpFrom: 'Acme <noreply@example.com>' });
+  });
+
   describe('test email', () => {
     const smtpRealm = () =>
       makeRealm({

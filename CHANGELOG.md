@@ -17,6 +17,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **The SMTP sender address is checked when it is saved**, and a failed test email says when an address is not valid. Before, some malformed senders were guessed at.
 
+### Fixed
+
+- **A Keycloak realm with an SMTP server can be imported.** The import used to fail and roll back. The sender's display name is kept, the SMTP password is encrypted, and `warnings` says when the export does not hold it. The console's sender address field accepts a name: `Acme <noreply@example.com>`.
+
 ### Security
 
 - **Nodemailer 11.4.1.** Fixes GHSA-6jq5-7362-344c: a hostile SMTP server could block the server process during CRAM-MD5 authentication.
