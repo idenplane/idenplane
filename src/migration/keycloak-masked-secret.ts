@@ -3,7 +3,7 @@
  * Keycloak masks secrets as "**********" in an admin console export and
  * writes a reference (`${vault.name}`) for one kept in a vault.
  */
-export function keycloakExportedSecret(
+export function exportedSecret(
   value: string | null | undefined,
 ): string | null {
   if (!value || value === '**********' || /^\$\{vault\./.test(value)) {

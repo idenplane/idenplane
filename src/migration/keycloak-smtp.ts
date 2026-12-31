@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { keycloakExportedSecret } from './keycloak-masked-secret.js';
+import { exportedSecret } from './keycloak-masked-secret.js';
 import type { KeycloakRealmExport } from './keycloak-types.js';
 
 /** The realm columns a Keycloak `smtpServer` sets. */
@@ -43,7 +43,7 @@ export function keycloakSmtp(data: KeycloakRealmExport): {
     );
   } else if (smtp.auth === 'true') {
     settings.smtpUser = smtp.user || null;
-    settings.smtpPassword = keycloakExportedSecret(smtp.password);
+    settings.smtpPassword = exportedSecret(smtp.password);
     if (!settings.smtpPassword) {
       warnings.push(
         'The SMTP password is not in the export (masked or in a vault): set it in the realm email settings, or the realm cannot send email',
