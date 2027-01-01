@@ -15,6 +15,7 @@ import { CsrfService } from '../src/common/csrf/csrf.service';
 import { GlobalExceptionFilter } from '../src/common/filters/http-exception.filter';
 import { registerAdminApiV1Alias } from '../src/common/http/admin-api-v1';
 import { applySecurityHeaders } from '../src/common/security/http-security-headers';
+import { EmailService } from '../src/email/email.service';
 import { LoginController } from '../src/login/login.controller';
 import { OAuthController } from '../src/oauth/oauth.controller';
 import { OrganizationHomeRealmService } from '../src/organizations/organization-home-realm.service';
@@ -85,6 +86,7 @@ describe('Server pages (HTTP integration)', () => {
         }
         if (provider === FlowRuntimeService)
           return { showLoginPage: () => false };
+        if (provider === EmailService) return { isConfigured: () => true };
         if (provider === OrganizationHomeRealmService) {
           return {
             identityProviderByHint: () => null,
