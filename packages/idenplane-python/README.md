@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.8.0-blue" alt="v0.8.0" />
+  <img src="https://img.shields.io/badge/version-0.8.1-blue" alt="v0.8.1" />
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />

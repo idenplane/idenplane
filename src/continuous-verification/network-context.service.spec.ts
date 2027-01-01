@@ -102,6 +102,41 @@ describe('NetworkContextService', () => {
   // ── IP lookup ──────────────────────────────────────────────────────────────
 
   describe('lookupIp', () => {
+    it('checks the current Tor list even when the geo-IP answer is cached', async () => {
+      process.env['GEOIP_PROVIDER'] = 'ip-api';
+      fetchMock.mockResolvedValue(
+        okResponse({ status: 'success', country: 'Germany' }),
+      );
+      const isTorExit = jest
+        .fn()
+        .mockReturnValueOnce(false)
+        .mockReturnValueOnce(true)
+        .mockReturnValueOnce(null);
+      service = new NetworkContextService(prisma, { isTorExit } as never);
+
+      const first = await service.lookupIp('8.8.8.8');
+      expect(await service.lookupIp('8.8.8.8')).toMatchObject({
+        country: 'Germany',
+        isTor: true,
+      });
+      expect((await service.lookupIp('8.8.8.8')).isTor).toBe(false);
+      expect(first.isTor).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks public addresses with no provider or a failed lookup', async () => {
+      const isTorExit = jest.fn().mockReturnValue(true);
+      service = new NetworkContextService(prisma, { isTorExit } as never);
+      expect((await service.lookupIp('10.1.1.1')).isTor).toBe(false);
+      expect(isTorExit).not.toHaveBeenCalled();
+      expect((await service.lookupIp('8.8.8.8')).isTor).toBe(true);
+      process.env['GEOIP_PROVIDER'] = 'ip-api';
+      fetchMock.mockRejectedValue(new Error('timeout'));
+      expect((await service.lookupIp('1.1.1.1')).isTor).toBe(true);
+      expect((await service.lookupIp('1.1.1.1')).isTor).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
       '127.0.0.1',
       '::1',

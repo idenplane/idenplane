@@ -98,6 +98,11 @@ export class EmailOtpService {
     user: Pick<User, 'email' | 'emailVerified'>,
   ): Promise<boolean> {
     if (!user.email || !user.emailVerified) return false;
+    return this.canSend(realm);
+  }
+
+  /** Whether email delivery is set up for the realm. */
+  canSend(realm: Pick<Realm, 'name'>): Promise<boolean> {
     return this.emailService.isConfigured(realm.name);
   }
 

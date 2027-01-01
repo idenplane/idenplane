@@ -48,6 +48,53 @@ describe('CRITICAL_TABLES', () => {
   });
 });
 
+describe('UpgradeHealthService.checkTorExitList', () => {
+  it.each(['pass', 'warn'] as const)(
+    'counts the local list status as a %s',
+    async (status) => {
+      const { UpgradeHealthService } =
+        await import('./upgrade-health.service.js');
+      const message =
+        status === 'pass'
+          ? 'Tor exit list not configured'
+          : 'Check TOR_EXIT_LIST';
+      const tor = { health: () => ({ status, message }) };
+      const service = new UpgradeHealthService(
+        {} as never,
+        undefined,
+        tor as never,
+      );
+      // Stub the other checks, including the one that runs prisma migrate status.
+      for (const name of Object.getOwnPropertyNames(
+        UpgradeHealthService.prototype,
+      )) {
+        if (
+          name.startsWith('check') &&
+          name !== 'checkHealth' &&
+          name !== 'checkTorExitList'
+        ) {
+          Object.assign(service, {
+            [name]: () => ({ name, status: 'pass', message: 'ok' }),
+          });
+        }
+      }
+      const result = await service.checkHealth();
+      expect(result.checks).toHaveLength(15);
+      expect(result.checks).toContainEqual({
+        name: 'tor_exit_list',
+        status,
+        message,
+      });
+      expect(result.healthy).toBe(true);
+      expect(result.summary).toEqual({
+        passed: status === 'pass' ? 15 : 14,
+        warnings: status === 'warn' ? 1 : 0,
+        failures: 0,
+      });
+    },
+  );
+});
+
 describe('UpgradeHealthService.checkBruteForceProtection', () => {
   // Imported lazily so the CRITICAL_TABLES block above stays schema-only.
   const build = async (findMany: jest.Mock) => {

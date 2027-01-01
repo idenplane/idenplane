@@ -425,14 +425,9 @@ export class ContinuousRiskAssessmentService {
    * The session's network context: the one captured for it at sign-in
    * (SessionRiskEnrollment) or by an earlier evaluation, else captured now.
    *
-   * VPN, proxy, Tor and hosting come from NetworkContextService's geo-IP
-   * lookup, where the provider has them (ip-api does; MaxMind does not, and
-   * without a provider, GEOIP_PROVIDER=none, they stay false). They used to
-   * be hard-coded false here.
-   *
-   * The capture is reused rather than repeated on every evaluation: a
-   * session keeps the address it was created from, so a new lookup would
-   * give the same answer while sending the address to the provider again.
+   * The capture combines proxy and hosting flags from geo-IP, the local
+   * Tor exit list and application reports (including VPNs). Reusing it
+   * avoids sending the session address to the provider on every evaluation.
    */
   private async buildNetworkContextData(
     context: ContinuousSessionContext,

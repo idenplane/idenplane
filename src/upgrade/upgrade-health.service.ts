@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { TorExitListService } from '../common/tor/tor-exit-list.service.js';
 import { prismaMigrateStatus } from './migrate-status.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
@@ -68,6 +69,7 @@ export class UpgradeHealthService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly redis?: RedisService,
+    private readonly tor?: TorExitListService,
   ) {}
 
   /**
@@ -180,6 +182,12 @@ export class UpgradeHealthService {
     if (senderCheck.status === 'pass') passed++;
     else warnings++;
 
+    // 14. An unavailable Tor exit list leaves the signal unknown.
+    const torCheck = this.checkTorExitList();
+    checks.push(torCheck);
+    if (torCheck.status === 'pass') passed++;
+    else warnings++;
+
     const healthy = failures === 0;
 
     this.logger.log(
@@ -193,6 +201,14 @@ export class UpgradeHealthService {
       checks,
       summary: { passed, warnings, failures },
     };
+  }
+
+  checkTorExitList(): UpgradeHealthCheck {
+    const result = this.tor?.health() ?? {
+      status: 'pass',
+      message: 'Tor exit list not configured',
+    };
+    return { name: 'tor_exit_list', ...result };
   }
 
   /**

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TorExitListModule } from '../common/tor/tor-exit-list.module.js';
 import { ContinuousRiskAssessmentService } from './continuous-risk.service.js';
 import { ContinuousVerificationController } from './continuous-verification.controller.js';
 import { DevicePostureService } from './device-posture.service.js';
@@ -22,6 +23,7 @@ import { ThemeModule } from '../theme/theme.module.js';
 
 @Module({
   imports: [
+    TorExitListModule,
     PrismaModule,
     EmailModule,
     SessionsModule,

@@ -1,3 +1,4 @@
+import { TorExitListService } from '../common/tor/tor-exit-list.service.js';
 import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -61,7 +62,8 @@ export interface NetworkContextPolicies {
  * per session and detect geolocation changes.
  *
  * ip-api groups VPNs, proxies and Tor exits under one proxy flag.
- * Only an application report can identify a VPN or Tor exit separately.
+ * The local exit list can identify Tor independently of geo-IP. Applications
+ * can also report Tor exits and VPNs.
  */
 @Injectable()
 export class NetworkContextService {
@@ -71,7 +73,10 @@ export class NetworkContextService {
   private readonly ipCache = new Map<string, IpLookupResult | null>();
   private readonly maxCacheSize = 1_000;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tor?: TorExitListService,
+  ) {}
 
   // ── Public API ───────────────────────────────────────────────────────────────
 
@@ -338,6 +343,12 @@ export class NetworkContextService {
       return this.privateIpResult(ip);
     }
 
+    // A cached geo-IP answer can outlive many versions of the exit list.
+    const result = await this.lookupGeoIp(ip);
+    return this.tor?.isTorExit(ip) ? { ...result, isTor: true } : result;
+  }
+
+  private async lookupGeoIp(ip: string): Promise<IpLookupResult> {
     if (this.ipCache.has(ip)) {
       return this.ipCache.get(ip) ?? this.privateIpResult(ip);
     }

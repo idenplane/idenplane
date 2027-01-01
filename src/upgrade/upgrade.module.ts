@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TorExitListModule } from '../common/tor/tor-exit-list.module.js';
 import { UpgradeController } from './upgrade.controller.js';
 import { UpgradeService } from './upgrade.service.js';
 import { RollbackService } from './rollback.service.js';
@@ -10,7 +11,7 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { UpgradeEnabledGuard } from './guards/upgrade-enabled.guard.js';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, TorExitListModule],
   controllers: [UpgradeController],
   providers: [
     UpgradeService,
