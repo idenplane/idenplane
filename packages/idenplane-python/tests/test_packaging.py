@@ -25,7 +25,7 @@ DISTRIBUTIONS = {
     "typing_extensions": "typing-extensions",
 }
 # Integrations import their framework only when used, through an extra.
-OPTIONAL = {"fastapi", "starlette", "flask", "werkzeug"}
+OPTIONAL = {"fastapi", "starlette", "flask", "werkzeug", "django", "asgiref"}
 
 
 def _declared() -> dict[str, str]:

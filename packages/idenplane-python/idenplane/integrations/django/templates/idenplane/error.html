@@ -1,0 +1,21 @@
+{% load i18n %}<!doctype html>
+{# Override it with templates/idenplane/error.html in your project. Context: error (a code), next. #}
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% translate "Sign-in did not complete" %}</title>
+  </head>
+  <body>
+    <h1>{% translate "Sign-in did not complete" %}</h1>
+    <p>
+      {% if error == "access_denied" %}{% translate "The sign-in was cancelled." %}
+      {% elif error == "unknown_state" or error == "invalid_grant" %}{% translate "The sign-in expired or was already used." %}
+      {% elif error == "unmet_authentication_requirements" %}{% translate "This page needs a stronger sign-in, such as a second factor." %}
+      {% elif error == "temporarily_unavailable" %}{% translate "The sign-in service cannot be reached. Try again in a moment." %}
+      {% elif error == "user_disabled" or error == "user_not_linked" or error == "user_conflict" or error == "email_not_verified" %}{% translate "Your account cannot be used here. Contact the administrator." %}
+      {% else %}{% translate "Something went wrong." %}{% endif %}
+    </p>
+    <p><a href="{% url 'idenplane:login' %}{% if next %}?next={{ next|urlencode:'' }}{% endif %}">{% translate "Sign in again" %}</a></p>
+  </body>
+</html>

@@ -1,6 +1,9 @@
 // Realm settings and user data that an upgrade must carry across, beyond the
 // sign-in basics of seed.mjs. MODE=seed runs on the previous release, so it
 // uses only API calls that release has. MODE=verify runs after the upgrade.
+// Releases before 1.7.0 also stored settings that later ones refuse; those are
+// seeded where the previous release still takes them (run the workflow with
+// previous_image idenplane/idenplane:1.6.1 to cover them).
 //
 //   IDENPLANE_URL, ADMIN_API_KEY
 //   MODE            seed | verify
@@ -108,21 +111,26 @@ async function seed() {
     await admin('POST', `/organizations/${slug}/members`, { userId: state.ids.carol });
   }
 
-  // Consent categories: stored by 1.6.1, but shown on the form only since 1.7.
+  // Consent categories: 1.6.1 stores them and ignores the choice on the form.
+  // Since 1.7.0 the form offers them, so carol ticks the optional one.
   const category = (body) => admin('POST', '/consent-categories', body);
   await category({ key: 'basic', displayName: 'Basic profile', required: true, scopes: ['profile'] });
   state.ids.contact = (await category({ key: 'contact', displayName: 'Contact', scopes: ['email'] })).id;
-  const consented = await signIn(state, 'consent-app', 'carol', { allowCategories: [] });
+  const consented = await signIn(state, 'consent-app', 'carol', { allowCategories: [state.ids.contact] });
   assert(scopesOf(consented.tokens).includes('email'), 'carol did not grant email on the previous release');
   state.refreshToken = consented.tokens.refresh_token;
 
-  // Registration fields, one with a pattern that no engine should run: the
-  // previous releases stored it unchecked.
+  // Registration fields, one with a pattern that no engine should run:
+  // releases before 1.7.0 stored it unchecked, later ones answer 400.
   for (const field of [
     { name: 'company', displayName: 'Company', required: true, validationPattern: '[A-Z][a-z]+' },
     { name: 'legacy_code', displayName: 'Legacy code', validationPattern: '(a+)+$' },
   ]) {
     const r = await registration('POST', '/admin/fields', field, true);
+    if (r.status === 400 && field.name === 'legacy_code') {
+      log('the previous release refuses an unsafe pattern: not seeded');
+      continue;
+    }
     assert(r.status === 201, `registration field ${field.name}: ${r.status} ${r.text.slice(0, 200)}`);
   }
 
@@ -134,7 +142,15 @@ async function seed() {
   const users = await scim(state.secrets.scim, 'GET', '/Users');
   assert(users.status === 200, `SCIM list on the previous release: ${users.status} ${users.text.slice(0, 200)}`);
 
-  state.ids.policy = (await admin('POST', '/risk-policies', { name: 'empty', conditions: {}, action: 'NO_ACTION' })).id;
+  // Releases before 1.7.0 stored empty conditions, later ones answer 400.
+  const riskPolicy = (conditions, expect) =>
+    idp.admin('POST', `/realms/${realm}/risk-policies`, { name: 'stored', conditions, action: 'NO_ACTION' }, { expect });
+  let policy = await riskPolicy({}, [201, 400]);
+  if (!policy.id) {
+    log('the previous release refuses empty risk conditions: a valid one is seeded');
+    policy = await riskPolicy({ signal: 'impossible_travel' }, [201]);
+  }
+  state.ids.policy = policy.id;
   state.ids.nhi = (await admin('POST', '/nhi', { name: 'sensor-1', identityType: 'IOT_DEVICE' })).id;
 
   const before = await signIn(state, 'web', 'carol', { scope: 'openid profile email organization:acme' });
@@ -223,7 +239,7 @@ async function verify() {
   });
 
   await check('risk policies and non-human identities can be read', async () => {
-    assert((await admin('GET', `/risk-policies/${state.ids.policy}`)).name === 'empty', 'risk policy');
+    assert((await admin('GET', `/risk-policies/${state.ids.policy}`)).name === 'stored', 'risk policy');
     assert((await admin('GET', `/nhi/${state.ids.nhi}`)).name === 'sensor-1', 'non-human identity');
   });
 

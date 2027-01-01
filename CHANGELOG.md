@@ -9,6 +9,37 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-01
+
+A minor release: browser sign-in for Django in the Python SDK, a guide for Microsoft Entra ID, and fixes for webhooks, back-channel logout, email and Keycloak import.
+- **Django:** `idenplane[django]` adds sign-in, permissions from roles, step-up sign-in and back-channel logout to a Django site.
+- **Webhooks and back-channel logout** now reach applications that need a `Content-Length` header, such as Django and Flask.
+- **Email:** the SMTP sender address is checked. Read "Before you upgrade".
+- **SDK releases that go with this version:** the Python SDK 0.8.0. The Go SDK and the iOS SDK are tagged 1.8.0 with no change.
+
+### Before you upgrade
+
+- **Database:** no migration.
+- **SMTP sender address:** a realm's `smtpFrom` must be one email address, with or without a name: `noreply@example.com` or `Acme <noreply@example.com>`. Email from a realm with any other value, such as `noreply@example.com Acme` or an address in quotes, is no longer sent, and saving one returns HTTP 400. Check your realms before you upgrade. After the upgrade, `GET /admin/upgrade/health` lists the realms to correct in the `smtp_senders` warning.
+
+### Added
+
+- **Browser sign-in for Django, in the Python SDK 0.8.0.** `idenplane[django]` signs users in with the Authorization Code flow and PKCE, links them by issuer and user ID, turns roles into Django permissions, and ends the Django session on back-channel logout. `@sign_in_required(max_age=..., acr=...)` protects sensitive views. Django 5.2 or later. `idenplane.oidc.OIDCClient` does the same checks for other frameworks. See [Django](https://docs.idenplane.com/guides/sdks/python-django).
+- **A guide for Microsoft Entra ID.** Sign users in with their Microsoft work account and give the members of an Entra group an Idenplane role. See [Microsoft Entra ID](https://docs.idenplane.com/guides/microsoft-entra-id).
+
+### Changed
+
+- **The SMTP sender address is checked when it is saved**, and a failed test email says when an address is not valid. Before, some malformed senders were guessed at.
+
+### Fixed
+
+- **Webhooks and back-channel logout calls carry a `Content-Length` header.** Receivers such as Django and Flask read the chunked body sent before as empty, so logout calls failed there unless a proxy buffered them.
+- **A Keycloak realm with an SMTP server can be imported.** The import used to fail and roll back. The sender's display name is kept, the SMTP password is encrypted, and `warnings` says when the export does not hold it. The console's sender address field accepts a name: `Acme <noreply@example.com>`.
+
+### Security
+
+- **Nodemailer 11.4.1.** Fixes GHSA-6jq5-7362-344c: a hostile SMTP server could block the server process during CRAM-MD5 authentication.
+
 ## [1.7.0] - 2026-12-26
 
 A minor release about the admin console: actions say what happened, and features that only the admin API had now have a page. It also starts enforcing several settings that earlier releases stored without applying.
@@ -2396,7 +2427,9 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/idenplane/idenplane/releases/tag/v1.8.0
+[1.7.0]: https://github.com/idenplane/idenplane/releases/tag/v1.7.0
 [1.6.1]: https://github.com/idenplane/idenplane/releases/tag/v1.6.1
 [1.6.0]: https://github.com/idenplane/idenplane/releases/tag/v1.6.0
 [1.5.0]: https://github.com/idenplane/idenplane/releases/tag/v1.5.0

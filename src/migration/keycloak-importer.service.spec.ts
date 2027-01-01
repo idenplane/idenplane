@@ -291,6 +291,34 @@ describe('KeycloakImporterService', () => {
       expect(report.summary.realms.created).toBe(1);
     });
 
+    it('encrypts the SMTP password and reports what is missing', async () => {
+      const smtpServer = {
+        host: 'smtp.example.com',
+        auth: 'true',
+        user: 'mailer',
+        password: 'kc-smtp-example',
+      };
+      await service.importRealm(
+        { ...mockKeycloakExport, smtpServer },
+        { dryRun: false },
+      );
+      const { data } = prisma.realm.create.mock.lastCall[0];
+      expect(data.smtpUser).toBe('mailer');
+      expect(data.smtpPassword).toBe('sealed:kc-smtp-example');
+
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          smtpServer: { ...smtpServer, password: '**********' },
+        },
+        { dryRun: true },
+      );
+      expect(report.warnings).toContainEqual({
+        entity: 'realm',
+        message: expect.stringContaining('SMTP password is not in the export'),
+      });
+    });
+
     it("maps Keycloak's session idle timeout, and leaves it off when absent", async () => {
       await service.importRealm(
         { ...mockKeycloakExport, ssoSessionIdleTimeout: 900 },

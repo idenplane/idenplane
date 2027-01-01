@@ -610,7 +610,12 @@ describe('EmailService', () => {
     };
 
     it('sends through the given SMTP settings', async () => {
-      await service.sendSmtpTestMessage(config, 'to@test.com', 'Hi', '<p>x</p>');
+      await service.sendSmtpTestMessage(
+        config,
+        'to@test.com',
+        'Hi',
+        '<p>x</p>',
+      );
 
       expect(nodemailer.createTransport).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -660,7 +665,7 @@ describe('EmailService', () => {
 
   describe('safeEmailDeliveryMessage', () => {
     it.each([
-      [{ code: 'EENVELOPE' }, /refused the sender or recipient/],
+      [{ code: 'EENVELOPE' }, /sender or recipient address is not valid, or/],
       [{ code: 'ETIMEDOUT' }, /could not connect/],
       [new Error('Postmark API error 422: {"Message":"x"}'), /did not accept/],
       ['a string', /did not accept/],

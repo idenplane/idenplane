@@ -282,7 +282,8 @@ function SmtpFields({
 
       <Field label={t('sender.address')} hint={t('sender.addressHint')}>
         <input
-          type="email"
+          type="text"
+          inputMode="email"
           value={form.smtpFrom}
           {...field('smtpFrom')}
           onChange={(e) => setForm((f) => ({ ...f, smtpFrom: e.target.value }))}

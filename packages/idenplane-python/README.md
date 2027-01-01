@@ -6,11 +6,11 @@
 
 <p align="center">
   <strong>Official server-side Python SDK for <a href="https://idenplane.com">Idenplane</a></strong><br />
-  <sub>Access-token verification for Python APIs (FastAPI, Flask), OIDC discovery and admin user management against the Idenplane Admin API.</sub>
+  <sub>Browser sign-in for Django, access-token verification for Python APIs (FastAPI, Flask), OIDC discovery and admin user management against the Idenplane Admin API.</sub>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.0-blue" alt="v0.7.0" />
+  <img src="https://img.shields.io/badge/version-0.8.0-blue" alt="v0.8.0" />
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />
@@ -30,7 +30,7 @@ source .venv/bin/activate
 python -m pip install idenplane
 ```
 
-Requires Python 3.10 or newer. The runtime dependencies are `requests`, `PyJWT[crypto]` and `typing-extensions`. The FastAPI and Flask integrations are extras: `pip install "idenplane[fastapi]"` or `"idenplane[flask]"`.
+Requires Python 3.10 or newer. The runtime dependencies are `requests`, `PyJWT[crypto]` and `typing-extensions`. The framework integrations are extras: `pip install "idenplane[fastapi]"`, `"idenplane[flask]"` or `"idenplane[django]"`.
 
 The admin examples need `idenplane` 0.6.1 or later. 0.6.0 added `admin_api_key` and the server’s current pagination and password reset formats (`users.list` sends `first`/`max`), but on Python 3.11 and later it fails at import without `typing-extensions`, which 0.6.1 declares. Custom attributes need 0.7.0 or later: earlier versions sent them inline, which the server rejects.
 
@@ -71,6 +71,10 @@ with Client(Config.from_env()) as client:
 Use a scoped admin API key for automation. Set `admin_api_key` (or `IDENPLANE_ADMIN_API_KEY`) to send it in `x-admin-api-key`. The server's `ADMIN_API_KEY` also works in that header. For an interactive admin session, set `admin_token` (or `IDENPLANE_ADMIN_TOKEN`) to the admin console session JWT. When the server requires [admin MFA](https://docs.idenplane.com/security/admin-mfa), the admin must enroll and complete the second factor to use the Admin API. The SDK sends it as a Bearer token when no API key is configured. Public OIDC discovery needs neither credential.
 
 ---
+
+## Signing users in to a Django site
+
+`idenplane[django]` (Django 5.2 or newer) adds sign-in with the Authorization Code flow and PKCE, Django permissions from Idenplane roles, a decorator for views that need a recent or stronger sign-in, and back-channel logout. Follow the [Django guide](https://docs.idenplane.com/guides/sdks/python-django).
 
 ## Protecting an API with access tokens
 

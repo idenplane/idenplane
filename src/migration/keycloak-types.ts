@@ -136,6 +136,10 @@ export interface KeycloakSmtpServer {
   ssl?: string;
   starttls?: string;
   auth?: string;
+  /** `basic` (the default) or `token` (OAuth). */
+  authType?: string;
+  replyTo?: string;
+  envelopeFrom?: string;
   user?: string;
   password?: string;
 }

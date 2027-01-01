@@ -444,6 +444,7 @@ class TokenVerifier:
 
         self._lock = threading.Lock()  # guards the fields below
         self._fetch_lock = threading.Lock()  # serialises network fetches
+        self._metadata: dict[str, Any] = {}
         self._jwks_uri: str | None = None
         self._introspection_endpoint: str | None = None
         self._keys: list[_Key] = []
@@ -512,7 +513,19 @@ class TokenVerifier:
                 )
             _check_url(endpoint, "introspection_endpoint", self._allow_insecure_http)
             self._introspection_endpoint = endpoint
+        self._metadata = doc
         self._jwks_uri = jwks_uri
+
+    def _endpoint(self, name: str) -> str:
+        """An endpoint of the discovery document, fetched when needed."""
+        if self._jwks_uri is None:
+            with self._fetch_lock:
+                self._discover()
+        url = self._metadata.get(name)
+        if not isinstance(url, str) or not url:
+            raise IdenplaneError(f"discovery document has no {name}")
+        _check_url(url, name, self._allow_insecure_http)
+        return url
 
     def _fetch_keys(self) -> None:
         """Fetch the JWKS (call with ``_fetch_lock`` held)."""
@@ -634,6 +647,27 @@ class TokenVerifier:
                 raise TokenVerificationError("token is not a JWT")
             return self._introspect(token, thumbprint)
 
+        payload = self._decode(token, require=["exp", "iss", "sub"], header_type=self._header_type)
+        self._check_issuer_and_audience(payload)
+        if payload.get("typ") != ACCESS_TOKEN_TYPE:
+            raise TokenVerificationError(f"not an access token (typ {payload.get('typ')!r})")
+        _check_binding(payload, thumbprint)
+        if self._introspect_always:
+            introspected = self._introspect(token, thumbprint)
+            if _bound_thumbprint(introspected.raw) != _bound_thumbprint(payload):
+                raise _DPoPError("The access token has inconsistent DPoP bindings")
+        return AccessTokenClaims(raw=payload)
+
+    def _decode(
+        self,
+        token: str,
+        *,
+        require: list[str],
+        header_type: str | None = None,
+        what: str = "access token",
+    ) -> dict[str, Any]:
+        """The claims of a JWT the realm signed that is valid now. The caller
+        checks what kind of token it is, its issuer and its audience."""
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as exc:
@@ -644,10 +678,10 @@ class TokenVerifier:
             raise TokenVerificationError("token uses an algorithm that is not allowed")
         if "crit" in header:
             raise TokenVerificationError("token has critical header parameters")
-        if self._header_type is not None and not _same_media_type(
-            str(header.get("typ", "")), self._header_type
+        if header_type is not None and not _same_media_type(
+            str(header.get("typ", "")), header_type
         ):
-            raise TokenVerificationError(f"token header typ is not {self._header_type}")
+            raise TokenVerificationError(f"token header typ is not {header_type}")
         kid = header.get("kid")
         if kid is not None and not isinstance(kid, str):
             raise TokenVerificationError("token kid is not a string")
@@ -656,33 +690,24 @@ class TokenVerifier:
         if self._jwks_uri is None:  # pragma: no cover - _key always discovers
             raise IdenplaneError("discovery did not complete")
         try:
-            payload = jwt.decode(
+            payload: dict[str, Any] = jwt.decode(
                 token,
                 key.key,
                 algorithms=[alg],
                 leeway=self._leeway,
                 options={
-                    "require": ["exp", "iss", "sub"],
-                    "verify_aud": False,  # checked below: any of the audiences
-                    "verify_iss": False,  # checked below: exact match
+                    "require": require,
+                    "verify_aud": False,  # checked by the caller: any of the audiences
+                    "verify_iss": False,  # checked by the caller: exact match
                 },
             )
         except jwt.ExpiredSignatureError as exc:
-            raise TokenExpiredError("access token has expired") from exc
+            raise TokenExpiredError(f"{what} has expired") from exc
         except jwt.InvalidSignatureError as exc:
             raise TokenVerificationError("token signature is invalid") from exc
         except jwt.PyJWTError as exc:
             raise TokenVerificationError(f"token is invalid: {exc}") from exc
-
-        self._check_issuer_and_audience(payload)
-        if payload.get("typ") != ACCESS_TOKEN_TYPE:
-            raise TokenVerificationError(f"not an access token (typ {payload.get('typ')!r})")
-        _check_binding(payload, thumbprint)
-        if self._introspect_always:
-            introspected = self._introspect(token, thumbprint)
-            if _bound_thumbprint(introspected.raw) != _bound_thumbprint(payload):
-                raise _DPoPError("The access token has inconsistent DPoP bindings")
-        return AccessTokenClaims(raw=payload)
+        return payload
 
     def _check_issuer_and_audience(self, payload: Mapping[str, Any]) -> None:
         iss = payload.get("iss")
@@ -900,7 +925,9 @@ def _authorization_token(
     scheme, _, token = (values[0] if values else "").partition(" ")
     use_dpop = dpop_enabled and scheme.lower() == "dpop"
     if not use_dpop and scheme.lower() != "bearer":
-        raise AuthorizationError(401, "unauthorized", "An access token is required", dpop=dpop_enabled)
+        raise AuthorizationError(
+            401, "unauthorized", "An access token is required", dpop=dpop_enabled
+        )
     token = token.lstrip(" ")
     if not _is_b64token(token):
         kind = "DPoP" if use_dpop else "bearer"

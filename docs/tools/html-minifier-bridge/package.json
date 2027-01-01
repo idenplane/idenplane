@@ -1,0 +1,11 @@
+{
+  "name": "html-minifier-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Passes html-minifier-terser calls to the maintained html-minifier package",
+  "license": "MIT",
+  "main": "index.js",
+  "dependencies": {
+    "html-minifier": "^5.8.0"
+  }
+}

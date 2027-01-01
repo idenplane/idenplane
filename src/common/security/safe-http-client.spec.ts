@@ -1,12 +1,13 @@
 jest.mock('node:dns/promises', () => ({ lookup: jest.fn() }));
 
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import {
   assertNotLinkLocalTarget,
   resolveSafeHost,
   resolveSafeTarget,
+  postBackchannelLogout,
   safeGet,
   safePost,
   SsrfBlockedError,
@@ -17,12 +18,14 @@ const mockLookup = lookup as unknown as jest.Mock;
 describe('safePost / safeGet redirects', () => {
   let server: Server;
   let base: string;
+  let received: IncomingHttpHeaders;
   const previous = process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'];
 
   beforeAll(async () => {
     // A loopback receiver: an IP literal, so no DNS lookup is involved.
     process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = 'true';
     server = createServer((req, res) => {
+      received = req.headers;
       if (req.url === '/moved') {
         res.writeHead(302, { Location: '/final' });
         res.end();
@@ -53,6 +56,20 @@ describe('safePost / safeGet redirects', () => {
       statusCode: 200,
       body: 'at /final',
     });
+  });
+
+  it('sends the length of the body, never a chunked body', async () => {
+    const body = '{"name":"عمر"}'; // longer in bytes than in characters
+    for (const send of [
+      () => safePost(`${base}/moved`, body, {}),
+      () => postBackchannelLogout(`${base}/ok`, body),
+    ]) {
+      await send();
+      expect(received['content-length']).toBe(String(Buffer.byteLength(body)));
+      expect(received['transfer-encoding']).toBeUndefined();
+    }
+    await safeGet(`${base}/ok`);
+    expect(received['content-length']).toBeUndefined();
   });
 
   it('refuses a redirect when followRedirects is false', async () => {

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
+import { defaultEmailSender } from '../email-sender.js';
 import { EmailProvider } from './email-provider.interface.js';
 
 export interface SmtpConfig {
@@ -32,7 +33,7 @@ export class SmtpEmailProvider implements EmailProvider {
     });
 
     await transporter.sendMail({
-      from: this.config.from || `noreply@${this.config.host}`,
+      from: this.config.from || defaultEmailSender(this.config.host),
       to,
       subject,
       html,

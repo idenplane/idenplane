@@ -144,6 +144,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/sdks/python-django',
+          label: 'Django',
+        },
+        {
+          type: 'doc',
           id: 'guides/sdks/cli',
           label: 'CLI',
         },
@@ -167,6 +172,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/oracle-apex',
           label: 'Oracle APEX',
+        },
+        {
+          type: 'doc',
+          id: 'guides/microsoft-entra-id',
+          label: 'Microsoft Entra ID',
         },
         {
           type: 'doc',

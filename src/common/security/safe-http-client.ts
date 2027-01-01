@@ -454,7 +454,12 @@ function sendPinnedRequest(
       port: url.port !== '' ? Number(url.port) : isHttps ? 443 : 80,
       path: `${url.pathname}${url.search}`,
       method,
-      headers,
+      // Without a length Node sends the body chunked, which WSGI applications
+      // (Django, Flask) and some gateways read as an empty body.
+      headers:
+        body === null
+          ? headers
+          : { ...headers, 'Content-Length': String(Buffer.byteLength(body)) },
       lookup: pinnedLookup,
       family,
       signal: controller.signal,
