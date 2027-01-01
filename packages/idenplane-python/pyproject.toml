@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idenplane"
-version = "0.8.0"
+version = "0.8.1"
 description = "Server-side Python SDK for Idenplane: browser sign-in for Django, access-token verification for APIs (FastAPI, Flask) and the admin API"
 readme = "README.md"
 requires-python = ">=3.10"
