@@ -15,6 +15,7 @@ from . import django_helpers as helpers
 helpers.configure()
 
 import requests  # noqa: E402
+from django.conf import settings  # noqa: E402
 from django.contrib.auth import get_user_model  # noqa: E402
 from django.contrib.auth.models import Group, Permission  # noqa: E402
 from django.core.management import CommandError, call_command  # noqa: E402
@@ -512,6 +513,35 @@ class BackchannelLogoutTests(RealmTestCase):
 
     def test_only_post(self) -> None:
         assert self.client.get("/auth/backchannel-logout/").status_code == 405
+
+
+@override_settings(
+    MIDDLEWARE=[
+        *settings.MIDDLEWARE,
+        "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    ]
+)
+class LoginRequiredMiddlewareTests(RealmTestCase):
+    """A site where every view needs a signed-in user unless it says otherwise."""
+
+    def test_a_visitor_signs_in_and_comes_back(self) -> None:
+        response = self.client.get("/public/")
+        assert response["Location"] == "/auth/login/?next=/public/"
+        started = self.client.get(response["Location"])
+        assert started["Location"].startswith(helpers.AUTH_URI + "?")
+        assert self.finish(started["Location"])["Location"] == "/public/"
+        assert self.client.get("/public/").status_code == 200
+
+    def test_a_refused_sign_in_shows_the_error_page(self) -> None:
+        assert self.client.get("/auth/callback/", {"state": "unknown"}).status_code == 400
+
+    def test_backchannel_logout_reaches_the_view(self) -> None:
+        self.sign_in()
+        assert self.send_logout(self.realm.logout_token()).status_code == 200
+        assert self.client.get("/public/").status_code == 302
+
+    def test_signing_out_twice_ends_at_the_same_page(self) -> None:
+        assert self.client.post("/auth/logout/")["Location"] == "/"
 
 
 class MiddlewareTests(RealmTestCase):

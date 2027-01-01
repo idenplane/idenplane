@@ -7,6 +7,7 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib import auth
+from django.contrib.auth.decorators import login_not_required
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render, resolve_url
 from django.urls import reverse
@@ -36,6 +37,7 @@ PENDING_SECONDS = 30 * 60
 MAX_PENDING = 5
 
 
+@login_not_required  # or LoginRequiredMiddleware sends it to itself
 @never_cache
 @require_GET
 def login(request: HttpRequest) -> HttpResponse:
@@ -70,6 +72,7 @@ def login(request: HttpRequest) -> HttpResponse:
     return HttpResponseRedirect(started.url)
 
 
+@login_not_required
 @never_cache
 @require_GET
 def callback(request: HttpRequest) -> HttpResponse:
@@ -99,6 +102,7 @@ def callback(request: HttpRequest) -> HttpResponse:
     return HttpResponseRedirect(item["next"])
 
 
+@login_not_required  # the session may have ended already
 @never_cache
 @require_POST
 def logout(request: HttpRequest) -> HttpResponse:
@@ -121,6 +125,7 @@ def logout(request: HttpRequest) -> HttpResponse:
     return HttpResponseRedirect(url)
 
 
+@login_not_required
 @csrf_exempt  # called by the server; the signed token is what authenticates it
 @sensitive_post_parameters("logout_token")
 @never_cache
