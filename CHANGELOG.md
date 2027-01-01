@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Continuous verification** can check Tor exits locally with `TOR_EXIT_LIST` (off by default). Use the Tor Project list, a mirror or a local file. A match adds 15 points to the network signal without sending the user's IP to the list provider.
+
 ### Fixed
 
 - **"Forgot password?" is hidden when a realm cannot send email.** The page used to say that a reset link was sent when none could be. Opened directly, it now says that reset by email is not available. A custom theme with its own `login.hbs` can hide the link with `passwordResetUnavailable`.

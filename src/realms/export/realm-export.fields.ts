@@ -1006,6 +1006,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',
+  TorExitList: 'public Tor exit list shared by all replicas, not realm data',
   RevokedToken: 'token deny-list; ' + RUNTIME,
   AdminRevokedToken: 'admin token deny-list; ' + RUNTIME,
   AdminRealmAssignment:

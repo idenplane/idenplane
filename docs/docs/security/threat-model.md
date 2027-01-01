@@ -233,6 +233,7 @@ Each table lists the STRIDE category (S spoofing, T tampering, R repudiation, I 
 | T | Forged webhook deliveries | HMAC-SHA256 signatures; secrets encrypted at rest | — |
 | I | Event data to third parties | Admin-event redaction of sensitive fields | Receivers get PII by design |
 | I | User IPs to a geo-IP service | `GEOIP_PROVIDER` defaults to `none`. `maxmind` looks up addresses locally. `ip-api-pro` uses HTTPS (`src/common/geoip/`) | Both external providers receive the user's IP. Only `ip-api` sends it over plain HTTP |
+| T | Incorrect Tor exit list affects continuous verification | Off by default. With `TOR_EXIT_LIST=tor-project`, one server downloads the list over HTTPS from `onionoo.torproject.org`. Matching is local and sends no user IP. Expired lists are ignored | An HTTP mirror can be tampered with. IPv6 exits are inferred from relay addresses and policies. A match adds 15 points to the network signal without blocking access by itself. VPNs are not detected |
 
 ### 11. Container and Kubernetes host
 

@@ -915,6 +915,14 @@
           "type": "string",
           "description": "Path to the MaxMind ASN database."
         },
+        "TOR_EXIT_LIST": {
+          "type": "string",
+          "description": "Local Tor exit detection. Use none (default), tor-project for Onionoo, an HTTP or HTTPS URL, or an absolute file path."
+        },
+        "TOR_EXIT_LIST_MAX_AGE_HOURS": {
+          "type": "string",
+          "description": "Maximum age of the Tor exit list in hours, an integer from 2 to 168 (default 24)."
+        },
         "PWNED_PASSWORDS_API_URL": {
           "type": "string",
           "description": "Base URL of the breached-password range API."

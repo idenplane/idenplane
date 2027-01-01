@@ -2296,6 +2296,17 @@ model DevicePostureRecord {
 
 // ─── NETWORK CONTEXT RECORDS ─────────────────────────────
 
+/// The leader shares one download with all replicas. The source is a SHA-256 hash.
+model TorExitList {
+  id          Int      @id @default(1)
+  source      String
+  addresses   String[]
+  publishedAt DateTime @map("published_at")
+  fetchedAt   DateTime @map("fetched_at")
+
+  @@map("tor_exit_list")
+}
+
 /**
  * Network context for a session at a point in time.
  * Evaluated for VPN, corporate network, geolocation, and IP reputation.

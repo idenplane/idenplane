@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TorExitListModule } from '../common/tor/tor-exit-list.module.js';
 import { NetworkContextService } from './network-context.service.js';
 import { SessionRiskEnrollment } from './session-risk-enrollment.service.js';
 
@@ -8,6 +9,7 @@ import { SessionRiskEnrollment } from './session-risk-enrollment.service.js';
  * and services of ContinuousVerificationModule.
  */
 @Module({
+  imports: [TorExitListModule],
   providers: [SessionRiskEnrollment, NetworkContextService],
   exports: [SessionRiskEnrollment],
 })

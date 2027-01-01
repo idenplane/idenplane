@@ -286,7 +286,7 @@ For scroll samples, `scrollVelocity` is in pixels per second. It takes precedenc
 
 The admin `POST network-context` endpoint requires a session in the realm and a valid IPv4 or IPv6 address in `ipAddress`. Missing or invalid addresses return HTTP 400. Send latitude and longitude together. Reports can supply missing details such as the ISP, ASN, country, city or coordinates. They cannot clear flags or overwrite data from the IP lookup.
 
-ip-api uses one `proxy` flag for VPNs, proxies and Tor exits. Only application reports can set `vpnDetected` and `torExitNode` separately. Reports can also set `proxyDetected` and `datacenter`.
+ip-api uses one `proxy` flag for VPNs, proxies and Tor exits. The server can identify Tor exits locally with `TOR_EXIT_LIST`. Reports can set `vpnDetected`, `torExitNode`, `proxyDetected` and `datacenter`.
 
 See [Continuous verification](/guides/authentication#continuous-verification) for the policy editor, signal names and read-only policy tests.
 
