@@ -46,6 +46,11 @@ describe('Hosted page text in the page language (e2e)', () => {
     app = ctx.app as INestApplication<App>;
     useThemeViews(app);
     seeded = await ctx.seedTestRealm(REALM);
+    // The forgot-password form appears only where email is set up.
+    await ctx.prisma.realm.update({
+      where: { id: seeded.realm.id },
+      data: { smtpHost: 'smtp.example.test', smtpFrom: 'idp@example.test' },
+    });
     const arabic = await ctx.seedTestRealm(ARABIC_REALM);
     await ctx.prisma.realm.update({
       where: { id: arabic.realm.id },

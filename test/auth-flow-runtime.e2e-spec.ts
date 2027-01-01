@@ -421,7 +421,7 @@ describe('Auth-flow runtime (e2e)', () => {
     expect(page.status).toBe(503);
 
     // A built-in login form post (valid CSRF) is refused too.
-    const forgot = await browser.get(`/realms/${REALM}/forgot-password`);
+    await browser.get(`/realms/${REALM}/forgot-password`);
     const legacy = await browser.post(`/realms/${REALM}/login`, {
       username: 'testuser',
       password: PASSWORD,
@@ -429,7 +429,7 @@ describe('Auth-flow runtime (e2e)', () => {
       redirect_uri: 'http://localhost:3000/callback',
       response_type: 'code',
       state: 'xyz',
-      _csrf: csrfFrom(forgot.text),
+      _csrf: browser.jar.get(`XSRF-TOKEN-${REALM}`) ?? '',
     });
     expect(legacy.status).toBe(503);
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);

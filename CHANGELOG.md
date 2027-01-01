@@ -11,6 +11,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **"Forgot password?" is hidden when a realm cannot send email.** The page used to say that a reset link was sent when none could be. Opened directly, it now says that reset by email is not available. A custom theme with its own `login.hbs` can hide the link with `passwordResetUnavailable`.
 - **Python SDK: sign-in works with Django's `LoginRequiredMiddleware`.** The integration's sign-in page redirected to itself, and back-channel logout calls did not reach the site. With SDK 0.8.0, wrap `login`, `callback`, `logout` and `backchannel_logout` in `login_not_required` yourself.
 
 ## [1.8.0] - 2027-01-01
