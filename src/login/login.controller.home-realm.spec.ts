@@ -97,7 +97,7 @@ describe('LoginController home-realm discovery', () => {
       any, // oauthService
       any, // consentService
       any, // verificationService
-      any, // emailService
+      { isConfigured: () => Promise.resolve(true) } as any, // emailService
       prisma as any,
       any, // crypto
       config as any,

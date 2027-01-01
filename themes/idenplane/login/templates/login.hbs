@@ -31,7 +31,9 @@
       <input type="checkbox" id="rememberMe" name="rememberMe" value="true">
       <label for="rememberMe">{{msg "loginRememberMe"}}</label>
     </div>
+    {{#unless passwordResetUnavailable}}
     <a href="{{#if forgotPasswordUrl}}{{forgotPasswordUrl}}{{else}}/realms/{{realmName}}/forgot-password{{/if}}" style="color: #4f46e5; text-decoration: none; font-size: 0.85rem;">{{msg "loginForgotPassword"}}</a>
+    {{/unless}}
   </div>
 
   <input type="hidden" name="_csrf" value="{{csrfToken}}">

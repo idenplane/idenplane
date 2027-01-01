@@ -121,6 +121,8 @@ export const SERVER_MESSAGES = {
     'This verification link is invalid or has expired.',
   msgPasswordResetSent:
     'If an account with that email exists, we sent a password reset link.',
+  msgPasswordResetNoEmail:
+    'Password reset by email is not available. Ask your administrator for help.',
   msgMissingResetToken: 'Missing reset token.',
   msgResetLinkInvalid: 'This reset link is invalid or has expired.',
   msgMissingRequiredFields: 'Missing required fields.',

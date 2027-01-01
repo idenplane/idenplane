@@ -464,6 +464,7 @@ describe('LoginController CAPTCHA', () => {
     });
 
     it('keeps query OAuth parameters when DTO fields are unset and seals the resume cookie', async () => {
+      emailService.isConfigured.mockResolvedValue(true);
       const request = Object.assign(req(), {
         query: { client_id: 'app', state: 'resume' },
       });
@@ -553,6 +554,15 @@ describe('LoginController CAPTCHA', () => {
         '/realms/acme/forgot-password?client_id=app&state=a%26b',
       );
     });
+
+    it.each([true, false])(
+      'tells the page whether a reset link can be sent (email set up: %s)',
+      async (configured) => {
+        emailService.isConfigured.mockResolvedValue(configured);
+        await controller.showLoginForm(realm(), {}, req(), res());
+        expect(rendered().vars['passwordResetUnavailable']).toBe(!configured);
+      },
+    );
 
     it('shows the signed-out notice on login', async () => {
       await controller.showLoginForm(realm(), { signedOut: '1' }, req(), res());
@@ -877,14 +887,16 @@ describe('LoginController CAPTCHA', () => {
         ...over,
       }) as unknown as ForgotPasswordDto;
 
-    it('renders no widget with captchaOnResetPassword off', () => {
-      controller.showForgotPasswordForm(realm(), {}, req(), res());
+    beforeEach(() => emailService.isConfigured.mockResolvedValue(true));
+
+    it('renders no widget with captchaOnResetPassword off', async () => {
+      await controller.showForgotPasswordForm(realm(), {}, req(), res());
       expect(rendered().vars['captcha']).toBeNull();
       expect(rendered().options).toBeUndefined();
     });
 
-    it('always renders the widget with captchaOnResetPassword on', () => {
-      controller.showForgotPasswordForm(
+    it('always renders the widget with captchaOnResetPassword on', async () => {
+      await controller.showForgotPasswordForm(
         realm({ captchaOnResetPassword: true, captchaOnLogin: false }),
         {},
         req(),
@@ -895,6 +907,38 @@ describe('LoginController CAPTCHA', () => {
         provider: 'hcaptcha',
       });
       expect(rendered().options?.cspSources).toBeDefined();
+    });
+
+    it('shows no widget and says why when the realm cannot send email', async () => {
+      emailService.isConfigured.mockResolvedValue(false);
+      await controller.showForgotPasswordForm(
+        realm({ captchaOnResetPassword: true }),
+        { info: 'sent' },
+        req(),
+        res(),
+      );
+      expect(rendered().vars).toMatchObject({
+        passwordResetUnavailable: true,
+        captcha: null,
+        info: '',
+      });
+      expect(rendered().vars['error']).toContain('not available');
+    });
+
+    it('asks no provider and looks nothing up when the realm cannot send email', async () => {
+      emailService.isConfigured.mockResolvedValue(false);
+      const response = res();
+      await controller.handleForgotPassword(
+        realm({ captchaOnResetPassword: true }),
+        body(),
+        req(),
+        response,
+      );
+      expect(response.redirect).toHaveBeenCalledWith(
+        '/realms/acme/forgot-password',
+      );
+      expect(captcha.verifyToken).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });
 
     it('does not call the provider with captchaOnResetPassword off', async () => {
