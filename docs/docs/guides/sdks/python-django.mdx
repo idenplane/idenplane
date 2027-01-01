@@ -98,7 +98,7 @@ python manage.py check
 
 ## 3. Protect a view
 
-Django's own `login_required`, `LoginRequiredMixin` and `permission_required` work as usual. A visitor goes to Idenplane, signs in, and comes back to the page.
+Django's own `login_required`, `LoginRequiredMixin` and `permission_required` work as usual. A visitor goes to Idenplane, signs in, and comes back to the page. `LoginRequiredMiddleware`, which protects every view, works from SDK 0.8.1.
 
 ```python
 from django.contrib.auth.decorators import login_required, permission_required
