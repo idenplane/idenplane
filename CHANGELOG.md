@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Continuous verification** can check Tor exits locally with `TOR_EXIT_LIST` (off by default). Use the Tor Project list, a mirror or a local file. A match adds 15 points to the network signal without sending the user's IP to the list provider.
+
 ## [1.8.0] - 2027-01-01
 
 A minor release: browser sign-in for Django in the Python SDK, a guide for Microsoft Entra ID, and fixes for webhooks, back-channel logout, email and Keycloak import.

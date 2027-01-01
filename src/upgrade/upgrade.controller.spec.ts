@@ -466,7 +466,7 @@ describe('UpgradeController', () => {
             message: 'All migrations applied',
           },
         ],
-        summary: { passed: 7, warnings: 0, failures: 0 },
+        summary: { passed: 15, warnings: 0, failures: 0 },
       };
 
       mockUpgradeHealthService.checkHealth.mockResolvedValue(mockResult);
@@ -489,7 +489,7 @@ describe('UpgradeController', () => {
             message: 'Cannot connect',
           },
         ],
-        summary: { passed: 6, warnings: 0, failures: 1 },
+        summary: { passed: 14, warnings: 0, failures: 1 },
       };
 
       mockUpgradeHealthService.checkHealth.mockResolvedValue(mockResult);
