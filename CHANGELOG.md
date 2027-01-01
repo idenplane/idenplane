@@ -9,14 +9,25 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-01
+
+A minor release: local detection of Tor exits, no password reset link where email is not set up, and a fix for Django sites that protect every page.
+- **Tor exits:** `TOR_EXIT_LIST` lets continuous verification recognise them without sending user addresses anywhere. Off by default.
+- **Password reset:** the sign-in page no longer offers a reset link on a realm that cannot send email.
+- **SDK releases that go with this version:** the Python SDK 0.8.1, a fix for Django sites that use `LoginRequiredMiddleware`. The Go SDK and the iOS SDK are tagged 1.9.0 with no change.
+
+### Before you upgrade
+
+- **Database:** one migration, applied on startup. It adds a table, `tor_exit_list`, and changes no existing data.
+
 ### Added
 
-- **Continuous verification** can check Tor exits locally with `TOR_EXIT_LIST` (off by default). Use the Tor Project list, a mirror or a local file. A match adds 15 points to the network signal without sending the user's IP to the list provider.
+- **Continuous verification** can check Tor exits locally with `TOR_EXIT_LIST` (off by default). Use the Tor Project list, a mirror or a local file. A match adds 15 points to the network signal without sending the user's IP to the list provider. See [Continuous verification](https://docs.idenplane.com/guides/authentication#continuous-verification).
 
 ### Fixed
 
 - **"Forgot password?" is hidden when a realm cannot send email.** The page used to say that a reset link was sent when none could be. Opened directly, it now says that reset by email is not available. A custom theme with its own `login.hbs` can hide the link with `passwordResetUnavailable`.
-- **Python SDK: sign-in works with Django's `LoginRequiredMiddleware`.** The integration's sign-in page redirected to itself, and back-channel logout calls did not reach the site. With SDK 0.8.0, wrap `login`, `callback`, `logout` and `backchannel_logout` in `login_not_required` yourself.
+- **Python SDK 0.8.1: sign-in works with Django's `LoginRequiredMiddleware`.** The integration's sign-in page redirected to itself, and back-channel logout calls did not reach the site. With SDK 0.8.0, wrap `login`, `callback`, `logout` and `backchannel_logout` in `login_not_required` yourself.
 
 ## [1.8.0] - 2027-01-01
 
@@ -2436,7 +2447,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/idenplane/idenplane/releases/tag/v1.9.0
 [1.8.0]: https://github.com/idenplane/idenplane/releases/tag/v1.8.0
 [1.7.0]: https://github.com/idenplane/idenplane/releases/tag/v1.7.0
 [1.6.1]: https://github.com/idenplane/idenplane/releases/tag/v1.6.1
