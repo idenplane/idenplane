@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **Python SDK: sign-in works with Django's `LoginRequiredMiddleware`.** The integration's sign-in page redirected to itself, and back-channel logout calls did not reach the site. With SDK 0.8.0, wrap `login`, `callback`, `logout` and `backchannel_logout` in `login_not_required` yourself.
+
 ## [1.8.0] - 2027-01-01
 
 A minor release: browser sign-in for Django in the Python SDK, a guide for Microsoft Entra ID, and fixes for webhooks, back-channel logout, email and Keycloak import.
