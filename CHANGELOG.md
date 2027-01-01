@@ -13,6 +13,11 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Continuous verification** can check Tor exits locally with `TOR_EXIT_LIST` (off by default). Use the Tor Project list, a mirror or a local file. A match adds 15 points to the network signal without sending the user's IP to the list provider.
 
+### Fixed
+
+- **"Forgot password?" is hidden when a realm cannot send email.** The page used to say that a reset link was sent when none could be. Opened directly, it now says that reset by email is not available. A custom theme with its own `login.hbs` can hide the link with `passwordResetUnavailable`.
+- **Python SDK: sign-in works with Django's `LoginRequiredMiddleware`.** The integration's sign-in page redirected to itself, and back-channel logout calls did not reach the site. With SDK 0.8.0, wrap `login`, `callback`, `logout` and `backchannel_logout` in `login_not_required` yourself.
+
 ## [1.8.0] - 2027-01-01
 
 A minor release: browser sign-in for Django in the Python SDK, a guide for Microsoft Entra ID, and fixes for webhooks, back-channel logout, email and Keycloak import.

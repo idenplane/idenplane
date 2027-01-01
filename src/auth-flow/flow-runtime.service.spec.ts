@@ -229,7 +229,7 @@ describe('FlowRuntimeService.dispatch', () => {
       events as never,
       theme as never,
       { formToken: () => 'csrf' } as never,
-      {} as never, // emailOtp
+      { canSend: () => Promise.resolve(true) } as never, // emailOtp
       {} as never, // magicLinks
       {} as never, // broker
     );

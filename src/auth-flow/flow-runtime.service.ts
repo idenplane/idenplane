@@ -2218,6 +2218,7 @@ export class FlowRuntimeService {
         login_hint: pinned?.username ?? state.loginHint ?? '',
         registerUrl: `/realms/${realm.name}/register${registerQs ? `?${registerQs}` : ''}`,
         forgotPasswordUrl: `/realms/${realm.name}/forgot-password${forgotPasswordQs ? `?${forgotPasswordQs}` : ''}`,
+        passwordResetUnavailable: !(await this.emailOtp.canSend(realm)),
         // Only the providers of this step (or its fallback): a social step.
         identityProviders,
         csrfToken,

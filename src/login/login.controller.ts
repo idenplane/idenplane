@@ -384,9 +384,7 @@ export class LoginController {
     const organizationSso = await this.homeRealm.isActive(realm.id);
     // Passwordless sign-in (magicLinkEnabled, emailOtpLoginEnabled): the
     // buttons appear only where emails can be sent.
-    const emailCanBeSent =
-      (realm.magicLinkEnabled || realm.emailOtpLoginEnabled) &&
-      (await this.emailService.isConfigured(realm.name));
+    const emailCanBeSent = await this.emailService.isConfigured(realm.name);
     const passwordlessLink = !!(emailCanBeSent && realm.magicLinkEnabled);
     const passwordlessCode = !!(emailCanBeSent && realm.emailOtpLoginEnabled);
     this.themeRender.render(
@@ -424,6 +422,7 @@ export class LoginController {
           'forgot-password',
           this.oauthParams(query),
         ),
+        passwordResetUnavailable: !emailCanBeSent,
         identityProviders,
         organizationSso,
         passwordlessLink,
@@ -2258,17 +2257,20 @@ export class LoginController {
   // ─── FORGOT / RESET PASSWORD ────────────────────────────
 
   @Get('forgot-password')
-  showForgotPasswordForm(
+  async showForgotPasswordForm(
     @CurrentRealm() realm: Realm,
     @Query() query: Record<string, string>,
     @Req() req: Request,
     @Res() res: Response,
   ) {
     const csrfToken = this.csrfService.formToken(realm.name, req, res);
+    // Without email delivery no link can be sent: say so, without the form.
+    const unavailable = !(await this.emailService.isConfigured(realm.name));
     // With captchaOnResetPassword the page always shows the widget.
-    const captcha = realm.captchaOnResetPassword
-      ? captchaProviderWidget(realm)
-      : null;
+    const captcha =
+      realm.captchaOnResetPassword && !unavailable
+        ? captchaProviderWidget(realm)
+        : null;
     this.themeRender.render(
       res,
       realm,
@@ -2277,8 +2279,11 @@ export class LoginController {
       {
         pageTitle: serverText('pageTitleForgotPassword'),
         captcha,
-        info: query['info'] ?? '',
-        error: query['error'] ?? '',
+        passwordResetUnavailable: unavailable,
+        info: unavailable ? '' : (query['info'] ?? ''),
+        error: unavailable
+          ? serverText('msgPasswordResetNoEmail')
+          : (query['error'] ?? ''),
         csrfToken,
         loginUrl: this.hostedUrl(realm, 'login', this.oauthParams(query)),
         formUrl: this.hostedUrl(
@@ -2312,6 +2317,11 @@ export class LoginController {
       '/forgot-password',
       oauth,
     );
+    // Before any account lookup, so the answer never depends on the address.
+    // The page says that no link can be sent.
+    if (!(await this.emailService.isConfigured(realm.name))) {
+      return res.redirect(this.hostedUrl(realm, 'forgot-password', oauth));
+    }
     const email = body.email;
     const sent = this.hostedUrl(realm, 'forgot-password', {
       ...oauth,

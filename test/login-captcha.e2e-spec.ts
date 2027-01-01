@@ -471,6 +471,15 @@ describe('CAPTCHA on sign-in and forgot password (e2e)', () => {
   });
 
   describe('forgot-password page', () => {
+    // The form appears only where email is set up.
+    const setEmail = (configured: boolean) => {
+      jest
+        .spyOn(ctx.app.get(EmailService), 'isConfigured')
+        .mockResolvedValue(configured);
+    };
+    beforeAll(() => setEmail(true));
+    afterAll(() => setEmail(false));
+
     const forgot = async (extra: Record<string, string> = {}) => {
       const browser = new Browser(ctx.app);
       const page = await browser.get(`/realms/${REALM}/forgot-password`);
@@ -527,6 +536,67 @@ describe('CAPTCHA on sign-in and forgot password (e2e)', () => {
         const { location } = await forgot({ 'h-captcha-response': 'good' });
         expect(location).toContain('info=');
         expect(received).toHaveLength(1);
+      });
+    });
+
+    describe('on a realm that cannot send email', () => {
+      const UNAVAILABLE = 'Password reset by email is not available.';
+      beforeAll(async () => {
+        setEmail(false);
+        await configure({ captchaOnResetPassword: true });
+      });
+      afterAll(async () => {
+        await configure({ captchaOnResetPassword: false });
+        setEmail(true);
+      });
+
+      it.each(['idenplane', 'midnight'])(
+        'hides the link and explains instead of showing the form (%s theme)',
+        async (theme) => {
+          await setTheme(theme);
+          try {
+            const browser = new Browser(ctx.app);
+            const login = await browser.get(`/realms/${REALM}/login`);
+            expect(login.status).toBe(200);
+            expect(login.text).not.toContain('/forgot-password');
+
+            const page = await browser.get(`/realms/${REALM}/forgot-password`);
+            expect(page.status).toBe(200);
+            expect(page.text).toContain(UNAVAILABLE);
+            expect(page.text).not.toContain('id="forgot-password-form"');
+            expect(hasWidget(page.text)).toBe(false);
+            expect(page.text).toContain(`/realms/${REALM}/login`);
+
+            setEmail(true);
+            const shown = await browser.get(`/realms/${REALM}/login`);
+            expect(shown.text).toContain('/forgot-password');
+          } finally {
+            setEmail(false);
+            await setTheme('idenplane');
+          }
+        },
+      );
+
+      it('answers a posted form the same for any address and creates no reset', async () => {
+        const post = async (email: string) => {
+          const browser = new Browser(ctx.app);
+          await browser.get(`/realms/${REALM}/forgot-password`);
+          const res = await browser.post(`/realms/${REALM}/forgot-password`, {
+            email,
+            _csrf: browser.jar.get(`XSRF-TOKEN-${REALM}`) ?? '',
+          });
+          return [res.status, res.headers.location];
+        };
+        const tokens = () =>
+          ctx.prisma.verificationToken.count({
+            where: { userId: seeded.user.id, type: 'password_reset' },
+          });
+        const before = await tokens();
+        const known = await post(seeded.user.email as string);
+        expect(known).toEqual([302, `/realms/${REALM}/forgot-password`]);
+        expect(await post('nobody@example.com')).toEqual(known);
+        expect(await tokens()).toBe(before);
+        expect(received).toHaveLength(0);
       });
     });
   });
